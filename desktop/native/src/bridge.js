@@ -3,7 +3,9 @@
   const pending = new Map();
   const listeners = new Set();
   document.addEventListener("dragover", event => {
-    if (event.dataTransfer?.types.includes("Files")) event.preventDefault();
+    if (!event.dataTransfer?.types.includes("Files")) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "copy";
   });
   document.addEventListener("drop", event => {
     if (!event.dataTransfer?.files.length) return;

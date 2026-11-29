@@ -858,15 +858,30 @@ unsafe extern "C" fn ns_restart(app: *mut c_void) {
 }
 
 #[no_mangle]
-unsafe extern "C" fn ns_import(app: *mut c_void, path: *const c_char) {
+unsafe extern "C" fn ns_import(app: *mut c_void, path: *const c_char, apply: bool) -> bool {
     let app = &mut *app.cast::<App>();
     let path = CStr::from_ptr(path).to_string_lossy();
     let style_before = app.skins.style();
     match app.skins.import(Path::new(path.as_ref())) {
-        Ok(()) => {
-            app.publish_skins(style_before != app.skins.style());
-            app.publish(json!({"type":"feedback","data":"已导入字幕皮肤"}));
+        Ok(id) => {
+            let selection = if apply {
+                app.request(0, "selectSkin", &json!(id)).map(|_| ())
+            } else {
+                Ok(())
+            };
+            if !apply || selection.is_err() {
+                app.publish_skins(style_before != app.skins.style());
+            }
+            match selection {
+                Err(error) => app.status(&format!("已导入皮肤，应用失败：{error}")),
+                Ok(()) if apply => app.status("已导入并应用字幕皮肤"),
+                Ok(()) => app.status("已导入字幕皮肤"),
+            }
+            true
         }
-        Err(error) => app.publish(json!({"type":"feedback","data":error.to_string()})),
+        Err(error) => {
+            app.status(&error.to_string());
+            false
+        }
     }
 }

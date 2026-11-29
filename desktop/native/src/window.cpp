@@ -5,6 +5,7 @@
 #include <windows.h>
 #include <windowsx.h>
 #include <dcomp.h>
+#include <ole2.h>
 #include <dwmapi.h>
 #include <commdlg.h>
 #include <shellapi.h>
@@ -25,7 +26,7 @@ using Microsoft::WRL::ComPtr;
 extern "C" void ns_message(void*, int, const char*);
 extern "C" void ns_drain(void*);
 extern "C" void ns_restart(void*);
-extern "C" void ns_import(void*, const char*);
+extern "C" bool ns_import(void*, const char*, bool);
 extern "C" void ns_editing(void*, bool, bool);
 extern "C" void ns_menu_items(void*, void*, void (*)(void*, int, const char*, const char*, bool, bool));
 extern "C" void ns_menu_command(void*, const char*);
@@ -204,6 +205,64 @@ struct Host {
     }
 };
 
+bool import_dropped_files(Host& host, HDROP drop) {
+    bool imported = false;
+    const UINT count = std::min<UINT>(32, DragQueryFileW(drop, 0xffffffff, nullptr, 0));
+    for (UINT i = 0; i < count; ++i) {
+        const auto size = DragQueryFileW(drop, i, nullptr, 0);
+        if (!size) continue;
+        std::wstring path(size + 1, L'\0');
+        if (DragQueryFileW(drop, i, path.data(), size + 1)) {
+            if (ns_import(host.app, utf8(path.c_str()).c_str(), true)) imported = true;
+        }
+    }
+    return imported;
+}
+
+class FileDropTarget final : public Microsoft::WRL::RuntimeClass<
+    Microsoft::WRL::RuntimeClassFlags<Microsoft::WRL::ClassicCom>, IDropTarget> {
+    View& view;
+    bool contains_files{};
+    FORMATETC format{CF_HDROP, nullptr, DVASPECT_CONTENT, -1, TYMED_HGLOBAL};
+
+    bool can_copy(DWORD effect) const {
+        return view.wanted && !view.through && (effect & DROPEFFECT_COPY);
+    }
+
+public:
+    explicit FileDropTarget(View& target) : view(target) {}
+
+    HRESULT STDMETHODCALLTYPE DragEnter(IDataObject* data, DWORD keys, POINTL point, DWORD* effect) override {
+        contains_files = data && data->QueryGetData(&format) == S_OK;
+        return DragOver(keys, point, effect);
+    }
+
+    HRESULT STDMETHODCALLTYPE DragOver(DWORD, POINTL, DWORD* effect) override {
+        *effect = contains_files && can_copy(*effect) ? DROPEFFECT_COPY : DROPEFFECT_NONE;
+        return S_OK;
+    }
+
+    HRESULT STDMETHODCALLTYPE DragLeave() override {
+        contains_files = false;
+        return S_OK;
+    }
+
+    HRESULT STDMETHODCALLTYPE Drop(IDataObject* data, DWORD, POINTL, DWORD* effect) override {
+        const bool copy = can_copy(*effect);
+        contains_files = false;
+        *effect = DROPEFFECT_NONE;
+        STGMEDIUM medium{};
+        if (copy && data && SUCCEEDED(data->GetData(&format, &medium))) {
+            if (medium.tymed == TYMED_HGLOBAL && medium.hGlobal &&
+                import_dropped_files(*view.host, reinterpret_cast<HDROP>(medium.hGlobal))) {
+                *effect = DROPEFFECT_COPY;
+            }
+            ReleaseStgMedium(&medium);
+        }
+        return S_OK;
+    }
+};
+
 void View::hide() {
     ShowWindow(hwnd, SW_HIDE);
     wanted = false;
@@ -306,14 +365,7 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpar
     case WM_CONTEXTMENU: host.menu(); return 0;
     case WM_DROPFILES: {
         const auto drop = reinterpret_cast<HDROP>(wparam);
-        const UINT count = std::min<UINT>(32, DragQueryFileW(drop, 0xffffffff, nullptr, 0));
-        for (UINT i = 0; i < count; ++i) {
-            const auto size = DragQueryFileW(drop, i, nullptr, 0);
-            if (!size) continue;
-            std::wstring path(size + 1, L'\0');
-            if (DragQueryFileW(drop, i, path.data(), size + 1))
-                ns_import(host.app, utf8(path.c_str()).c_str());
-        }
+        if (!view->through) import_dropped_files(host, drop);
         DragFinish(drop);
         return 0;
     }
@@ -428,7 +480,7 @@ LRESULT CALLBACK dispatch_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lp
             data->cbData < 2 || data->cbData > 65536) return FALSE;
         const auto path = static_cast<const char*>(data->lpData);
         if (path[data->cbData - 1] != '\0') return FALSE;
-        ns_import(host->app, path);
+        ns_import(host->app, path, false);
         return TRUE;
     }
     case Editing: if (!host->exiting) ns_editing(host->app, host->settings.wanted, host->hovering_caption); return 0;
@@ -441,7 +493,7 @@ LRESULT CALLBACK dispatch_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lp
         dialog.lpstrFile = file;
         dialog.nMaxFile = _countof(file);
         dialog.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
-        if (GetOpenFileNameW(&dialog)) ns_import(host->app, utf8(file).c_str());
+        if (GetOpenFileNameW(&dialog)) ns_import(host->app, utf8(file).c_str(), false);
         return 0;
     }
     case Tray:
@@ -668,7 +720,7 @@ HRESULT Host::init(View& view, unsigned serial, ICoreWebView2Controller* control
                             LPWSTR path{};
                             if (SUCCEEDED(files->GetValueAtIndex(i, &item)) && item &&
                                 SUCCEEDED(item.As(&file)) && SUCCEEDED(file->get_Path(&path)) && path) {
-                                ns_import(app, utf8(path).c_str());
+                                ns_import(app, utf8(path).c_str(), true);
                                 CoTaskMemFree(path);
                             }
                         }
@@ -738,7 +790,7 @@ extern "C" int ns_import_running(const char* path) {
 }
 
 extern "C" int ns_run(void* app, const char* runtime, const char* state, bool standalone, bool owns) {
-    if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED))) return 1;
+    if (FAILED(OleInitialize(nullptr))) return 1;
     {
         Host host;
         host.app = app;
@@ -766,7 +818,7 @@ extern "C" int ns_run(void* app, const char* runtime, const char* state, bool st
         host.settings.hwnd = CreateWindowExW(WS_EX_TOOLWINDOW, ClassName,
             L"实时字幕设置", WS_POPUP, 0, 0, 900, 300, nullptr, nullptr, module, &host.settings);
         if (!host.dispatch || !host.caption.hwnd || !host.settings.hwnd) {
-            CoUninitialize();
+            OleUninitialize();
             return 1;
         }
         const DWM_WINDOW_CORNER_PREFERENCE corners = DWMWCP_ROUNDSMALL;
@@ -774,6 +826,11 @@ extern "C" int ns_run(void* app, const char* runtime, const char* state, bool st
             host.settings.hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &corners, sizeof(corners)));
         const COLORREF no_system_border = DWMWA_COLOR_NONE;
         DwmSetWindowAttribute(host.settings.hwnd, DWMWA_BORDER_COLOR, &no_system_border, sizeof(no_system_border));
+        // A composition WebView has no child window to receive Explorer's drop.
+        const auto caption_drop = Microsoft::WRL::Make<FileDropTarget>(host.caption);
+        const auto settings_drop = Microsoft::WRL::Make<FileDropTarget>(host.settings);
+        const bool caption_registered = caption_drop && SUCCEEDED(RegisterDragDrop(host.caption.hwnd, caption_drop.Get()));
+        const bool settings_registered = settings_drop && SUCCEEDED(RegisterDragDrop(host.settings.hwnd, settings_drop.Get()));
         DragAcceptFiles(host.caption.hwnd, TRUE);
         DragAcceptFiles(host.settings.hwnd, TRUE);
         center(host.caption.hwnd, 900, 300);
@@ -811,11 +868,13 @@ extern "C" int ns_run(void* app, const char* runtime, const char* state, bool st
         }
         running = nullptr;
         wake_window.store(nullptr);
+        if (settings_registered) RevokeDragDrop(host.settings.hwnd);
+        if (caption_registered) RevokeDragDrop(host.caption.hwnd);
         DestroyWindow(host.settings.hwnd);
         DestroyWindow(host.caption.hwnd);
         DestroyWindow(host.dispatch);
     }
-    CoUninitialize();
+    OleUninitialize();
     return 0;
 }
 

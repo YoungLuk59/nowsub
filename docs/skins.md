@@ -1,6 +1,6 @@
 # NowSub 字幕皮肤
 
-发布文件使用 `名称-v0.1.123.skin.nowsub` 的格式，版本与包内清单一致。文件为 ZIP，根目录包含 `manifest.json`，并在其中指定横向矩形 PNG 封面。导入后，NowSub 在用户的 `skins/` 库目录保存独立副本，同名文件自动编号。
+发布文件使用 `名称-v0.1.123.skin.nowsub` 的格式，版本与包内清单一致。文件为 ZIP，根目录包含 `manifest.json`，并在其中指定横向矩形 PNG 封面。导入后，NowSub 在用户的 `skins/` 库目录保存独立副本，同名文件自动编号。把皮肤包拖进字幕浮窗或设置窗体时，会从已入库的副本应用皮肤。
 
 ```json
 {
@@ -43,6 +43,6 @@
 
 宿主向本机设置页注入 `window.nowsub.skin.get()`、`window.nowsub.skin.set({ edge: 6 })` 和 `window.nowsub.skin.subscribe(callback)`。快照包含当前皮肤、设置项定义和当前值。更新只提交变化的键，宿主按清单校验类型和粒度。当前格式使用清单的样式和控件声明。
 
-`skins/strawberry-milk` 保存了「草莓奶油」的清单、对话框、封面、WOFF2 和字体许可。将目录中的文件直接压缩到 ZIP 根目录，即可生成 `草莓奶油-v0.1.0.skin.nowsub`。皮肤使用 [荆南麦圆体](https://github.com/maoken-fonts/KNMaiyuan)（SIL OFL 1.1）。
+`skins/strawberry-milk` 保存了「草莓奶油」的清单、对话框、封面、WOFF2 和字体许可。将目录中的文件直接压缩到 ZIP 根目录，即可生成 `草莓奶油-v0.1.1.skin.nowsub`。皮肤使用 [荆南麦圆体](https://github.com/maoken-fonts/KNMaiyuan)（SIL OFL 1.1）。
 
 「月夜来信」「薄荷汽水」「蜂蜜布丁」的源文件分别位于 `skins/moon-letter`、`skins/mint-soda` 和 `skins/honey-pudding`。打包时与「草莓奶油」共用麦圆体 WOFF2 和 OFL 许可，将字体与许可放进各个包的根目录。

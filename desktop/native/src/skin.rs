@@ -108,7 +108,7 @@ impl Library {
         }
     }
 
-    pub fn import(&mut self, source: &Path) -> Result<()> {
+    pub fn import(&mut self, source: &Path) -> Result<String> {
         let manifest = read(source)?;
         let directory = self.root.join("skins");
         fs::create_dir_all(&directory)?;
@@ -146,7 +146,11 @@ impl Library {
                 let size = io::copy(&mut src, &mut out)?;
                 drop(out);
                 ensure!(size <= MAX_PACKAGE, "字幕皮肤包超出大小限制");
-                read(&target)?;
+                let copied = read(&target)?;
+                ensure!(
+                    copied["id"] == manifest["id"] && copied["version"] == manifest["version"],
+                    "皮肤文件在导入期间发生了变化"
+                );
                 Ok::<_, anyhow::Error>(())
             })();
             if result.is_err() {
@@ -154,7 +158,7 @@ impl Library {
             }
             result?;
             self.scan();
-            return Ok(());
+            return Ok(manifest["id"].as_str().unwrap().to_owned());
         }
         anyhow::bail!("无法为皮肤分配文件名")
     }
