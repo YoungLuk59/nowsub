@@ -41,23 +41,18 @@ try {
         $env:NOWSUB_WEBVIEW2_SDK = $sdk
     }
     New-Item -ItemType Directory -Force $modules | Out-Null
-    & cargo build --locked --workspace --release --jobs 1 --target-dir $TargetDirectory
+    & cargo build --locked --workspace --exclude nowsub-core --release --jobs 1 --target-dir $TargetDirectory
     if ($LASTEXITCODE) { throw 'Rust build failed' }
     if ($Test) {
         & cargo test --locked --workspace --release --jobs 1 --target-dir $TargetDirectory -- --test-threads=1
         if ($LASTEXITCODE) { throw 'Rust tests failed' }
     }
     $rust = Join-Path $TargetDirectory 'release'
-    Copy-Item -LiteralPath (Join-Path $rust 'nowsub-core.exe') -Destination $runtime
     Copy-Item -LiteralPath (Join-Path $rust 'nowsub_input_device.dll') -Destination (Join-Path $modules 'device.in.nowsub')
     Copy-Item -LiteralPath (Join-Path $rust 'nowsub_input_pcm.dll') -Destination (Join-Path $modules 'pcm.in.nowsub')
     Copy-Item -LiteralPath (Join-Path $rust 'nowsub_input_aud_io.dll') -Destination (Join-Path $modules 'aud-io.in.nowsub')
     Copy-Item -LiteralPath (Join-Path $rust 'nowsub_asr_sensevoice.dll') -Destination (Join-Path $modules 'sensevoice.asr.nowsub')
-    $translation = Join-Path $runtime 'components/translation'
-    New-Item -ItemType Directory -Force $translation | Out-Null
-    Copy-Item -LiteralPath (Join-Path $rust 'nowsub_translate_local.dll') -Destination (Join-Path $translation 'local.tr.nowsub')
-    $bergamot = Join-Path $translation 'bergamot'
-    New-Item -ItemType Directory -Force $bergamot | Out-Null
+    Copy-Item -LiteralPath (Join-Path $rust 'nowsub_translate_local.dll') -Destination (Join-Path $modules 'local.tr.nowsub')
     $bergamotPackage = 'bergamottranslatorsharp.0.7.0.nupkg'
     $archive = Join-Path $build $bergamotPackage
     $checksum = 'E5726C239305D6E867F183F6C96A16A25C9B86C5ECF258615AD47006C3CA2228'
@@ -69,19 +64,17 @@ try {
     $package = [IO.Compression.ZipFile]::OpenRead($archive)
     try {
         $dll = $package.GetEntry('runtimes/win-x64/native/bergamot.dll')
-        [IO.Compression.ZipFileExtensions]::ExtractToFile($dll, (Join-Path $bergamot 'bergamot.dll'), $true)
+        [IO.Compression.ZipFileExtensions]::ExtractToFile($dll, (Join-Path $modules 'bergamot.dll'), $true)
     } finally { $package.Dispose() }
-    Copy-Item -LiteralPath (Join-Path $rust 'nowsub-translate-bergamot.exe') -Destination $bergamot
+    Copy-Item -LiteralPath (Join-Path $rust 'nowsub-translate-bergamot.exe') -Destination $modules
     if ($TranslationSources) {
-        Copy-Item -LiteralPath $TranslationSources -Destination (Join-Path $translation 'sources.json')
+        Copy-Item -LiteralPath $TranslationSources -Destination (Join-Path $modules 'translation-sources.json')
     }
     $providerRoots = @{ 'zh-ja' = $ZhJaRuntime; 'ja-zh' = $JaZhRuntime }
     foreach ($provider in $providerRoots.Keys) {
         if (!$providerRoots[$provider]) { continue }
-        $destination = Join-Path $translation $provider
-        New-Item -ItemType Directory -Force $destination | Out-Null
         $program = $provider + '-onnx.exe'
-        Copy-Item -LiteralPath (Join-Path $providerRoots[$provider] $program) -Destination $destination
+        Copy-Item -LiteralPath (Join-Path $providerRoots[$provider] $program) -Destination $modules
     }
 
     Copy-Item -LiteralPath (Join-Path $rust 'NowSub.exe') -Destination $runtime
@@ -106,6 +99,14 @@ try {
     }
 
     if ($Models) {
+        $state = Join-Path $runtime 'nowsub-data'
+        $settingsPath = Join-Path $state 'nowsub.json'
+        $settings = if (Test-Path -LiteralPath $settingsPath) {
+            Get-Content -LiteralPath $settingsPath -Raw | ConvertFrom-Json -AsHashtable
+        } else { @{} }
+        if (!$settings.Contains('assets')) { $settings.assets = @{} }
+        $cache = Join-Path $state 'assets'
+        New-Item -ItemType Directory -Force -Path $cache | Out-Null
         $files = @{
             'sense-voice/model.int8.onnx' = 'c71f0ce00bec95b07744e116345e33d8cbbe08cef896382cf907bf4b51a2cd51'
             'sense-voice/tokens.txt' = 'f449eb28dc567533d7fa59be34e2abca8784f771850c78a47fb731a31429a1dc'
@@ -114,12 +115,16 @@ try {
         foreach ($relative in $files.Keys) {
             $source = Join-Path $Models $relative
             if ((Get-FileHash -LiteralPath $source).Hash -ne $files[$relative]) { throw "Model checksum mismatch: $relative" }
-            $destination = Join-Path (Join-Path $runtime 'models') $relative
-            New-Item -ItemType Directory -Force (Split-Path -Parent $destination) | Out-Null
+            $md5 = (Get-FileHash -LiteralPath $source -Algorithm MD5).Hash.ToLowerInvariant()
+            $destination = Join-Path $cache $md5
             if (Test-Path -LiteralPath $destination) {
                 if ((Get-FileHash -LiteralPath $destination).Hash -ne $files[$relative]) { throw "Existing model differs: $relative" }
             } else { Copy-Item -LiteralPath $source -Destination $destination }
+            $settings.assets[$files[$relative]] = $md5
         }
+        $staged = Join-Path $state '.nowsub-import.tmp'
+        $settings | ConvertTo-Json -Depth 64 | Set-Content -LiteralPath $staged -Encoding utf8NoBOM
+        [IO.File]::Move($staged, $settingsPath, $true)
     }
     Write-Output $runtime
 } finally {

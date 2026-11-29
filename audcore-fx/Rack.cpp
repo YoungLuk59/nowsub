@@ -140,8 +140,7 @@ struct Effect {
 
     bool launch() {
         const auto directory = runtimeDirectory();
-        if (!directory.is_absolute() || ending.load() || !fs::is_directory(directory)
-            || !fs::is_regular_file(directory / L"nowsub-core.exe")) return false;
+        if (!directory.is_absolute() || ending.load() || !fs::is_directory(directory)) return false;
         const auto desktop = desktopExecutable(directory);
         if (desktop.empty()) return false;
         if (preview.running()) return true;

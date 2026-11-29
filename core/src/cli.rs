@@ -4,7 +4,7 @@ pub const DEFAULT_DEVICE: &str = "";
 pub const LIVE_LANGUAGES: [&str; 6] = ["auto", "zh", "ja", "yue", "en", "ko"];
 
 #[derive(Parser, Debug, Clone)]
-#[command(name = "nowsub-core", about = "NowSub 本机实时字幕服务", version)]
+#[command(name = "NowSub --service", about = "NowSub 本机实时字幕服务")]
 pub struct Args {
     /// 独立服务的本机监听端口。
     #[arg(long, default_value_t = 45261)]
@@ -59,15 +59,15 @@ pub struct Args {
     pub test_wav: Option<String>,
 
     /// SenseVoice ONNX 模型路径（model.int8.onnx）
-    #[arg(long, default_value = "models/sense-voice/model.int8.onnx")]
+    #[arg(long, default_value = "")]
     pub model: String,
 
     /// tokens.txt 路径
-    #[arg(long, default_value = "models/sense-voice/tokens.txt")]
+    #[arg(long, default_value = "")]
     pub tokens: String,
 
     /// silero VAD onnx 路径
-    #[arg(long, default_value = "models/silero_vad.onnx")]
+    #[arg(long, default_value = "")]
     pub vad_model: String,
 
     /// onnxruntime 线程数

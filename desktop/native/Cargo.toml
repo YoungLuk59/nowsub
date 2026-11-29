@@ -12,6 +12,9 @@ path = "src/main.rs"
 anyhow = "1"
 base64 = "0.22"
 fs2 = "0.4"
+md-5 = "0.10"
+nowsub-core = { path = "../../core" }
+nowsub-state = { path = "../../state" }
 image-webp = "0.2.4"
 png = "0.18"
 serde_json = "1"

@@ -629,9 +629,8 @@ impl App {
 }
 
 fn read_language(state: &Path) -> String {
-    fs::read_to_string(state.join("language.json"))
-        .ok()
-        .and_then(|text| serde_json::from_str::<String>(&text).ok())
+    nowsub_state::get(state, "language")
+        .and_then(|value| value.as_str().map(str::to_owned))
         .filter(|lang| LANGUAGES.contains(&lang.as_str()))
         .unwrap_or_else(|| "auto".into())
 }
@@ -649,11 +648,10 @@ mod language_tests {
         assert_eq!(read_language(&state), "ja");
         save_language(&state, "en").unwrap();
         assert_eq!(read_language(&state), "en");
-        fs::write(state.join("language.json"), r#""fr""#).unwrap();
+        nowsub_state::set(&state, "language", json!("fr")).unwrap();
         assert_eq!(read_language(&state), "auto");
-        fs::write(state.join("language.json"), "{").unwrap();
-        assert_eq!(read_language(&state), "auto");
-        fs::remove_file(state.join("language.json")).unwrap();
+        fs::remove_file(state.join("nowsub.json")).unwrap();
+        fs::remove_file(state.join(".nowsub-lock")).unwrap();
         fs::remove_dir(state).unwrap();
     }
 }
@@ -674,9 +672,7 @@ fn parse_spout_size(value: &Value) -> Option<(i32, i32)> {
 }
 
 fn save_setting(state: &Path, name: &str, value: &Value) -> Result<()> {
-    let staged = state.join(format!("{name}-{}.tmp", std::process::id()));
-    fs::write(&staged, serde_json::to_vec_pretty(value)?)?;
-    fs::rename(staged, state.join(format!("{name}.json")))?;
+    nowsub_state::set(state, name, value.clone())?;
     Ok(())
 }
 
@@ -787,24 +783,24 @@ fn app_main(args: &[String], paths: Paths, language: &str) -> Result<i32> {
     }
     if args.iter().any(|arg| arg == "--download-models") {
         use std::io::Write;
-        let models = option(args, "--models-dir")?
-            .map(PathBuf::from)
-            .unwrap_or_else(|| paths.models());
-        fs::create_dir_all(&models)?;
+        let destination = option(args, "--models-dir")?.map(PathBuf::from);
+        let log_root = destination.as_ref().unwrap_or(&paths.state);
+        fs::create_dir_all(log_root)?;
         let log = option(args, "--download-log")?
             .map(PathBuf::from)
-            .unwrap_or_else(|| models.join("model-download.log"));
+            .unwrap_or_else(|| log_root.join("model-download.log"));
         let file =
             std::sync::Mutex::new(fs::OpenOptions::new().append(true).create(true).open(log)?);
         let report = |message: String| {
             let _ = writeln!(file.lock().unwrap(), "{message}");
         };
-        let result = download::run(
-            &models,
-            &models::recognition(),
-            &report,
-            &AtomicBool::new(false),
-        );
+        let assets = models::recognition();
+        let cancel = AtomicBool::new(false);
+        let result = if let Some(dir) = destination {
+            download::run(&dir, &assets, &report, &cancel)
+        } else {
+            download::run_cached(&paths.state, &assets, &report, &cancel, &|_, _| {})
+        };
         if let Err(e) = result {
             report(e.to_string());
             return Ok(1);
@@ -886,19 +882,15 @@ fn app_main(args: &[String], paths: Paths, language: &str) -> Result<i32> {
         let sender = sender.clone();
         Arc::new(move |text| send_notice(&sender, Notice::Service(text)))
     });
-    let mut window = fs::read(paths.state.join("caption-window.json")).ok()
-        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok()).filter(Value::is_object)
+    let mut window = nowsub_state::get(&paths.state, "caption-window").filter(Value::is_object)
         .unwrap_or_else(|| json!({"frame":false,"taskbar":true,"locked":false,"clickThrough":false,"background":"transparent"}));
     window["visible"] = json!(window["visible"].as_bool().unwrap_or(true));
     window["topmost"] = json!(window["topmost"].as_bool().unwrap_or(true));
     window["opacity"] = json!(window["opacity"].as_u64().unwrap_or(100).clamp(1, 100));
-    let spout_enabled = fs::read(paths.state.join("spout.json"))
-        .ok()
-        .and_then(|bytes| serde_json::from_slice::<bool>(&bytes).ok())
+    let spout_enabled = nowsub_state::get(&paths.state, "spout")
+        .and_then(|value| value.as_bool())
         .unwrap_or(false);
-    let (spout_width, spout_height) = fs::read(paths.state.join("spout-size.json"))
-        .ok()
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+    let (spout_width, spout_height) = nowsub_state::get(&paths.state, "spout-size")
         .and_then(|value| parse_spout_size(&value))
         .unwrap_or(DEFAULT_SPOUT_SIZE);
     let mut skins = skin::Library::open(&paths.state);

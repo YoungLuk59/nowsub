@@ -4,11 +4,11 @@
 
 ```powershell
 $download = Start-Process -FilePath .\NowSub.exe -ArgumentList '--download-models' -Wait -PassThru
-Get-Content .\models\model-download.log -Tail 12
+Get-Content "$env:LOCALAPPDATA\NowSub\model-download.log" -Tail 12
 $download.ExitCode
 ```
 
-默认写入状态目录的 `models/`。安装版的状态目录为 `%LOCALAPPDATA%\NowSub`，便携版为程序旁的 `nowsub-data`。支持 `--models-dir` 和 `--download-log` 指定目录及日志。有效的本地文件直接复用。
+模型统一存到状态目录的 `assets/`，用内容 MD5 命名，无文件扩展名。安装版状态位于 `%LOCALAPPDATA%\NowSub`，便携版位于程序旁的 `nowsub-data`。可用 `--download-log` 指定日志。手动为外部引擎准备模型时可用 `--models-dir` 导出其需要的文件名。
 
 大文件使用 4 MiB 分块。多条连接从同一个队列领取实际文件块，完成后沿原连接继续领取。失败的块重排队。每个下载域名的两个连接从系统 DNS 的不同结果开始，HTTPS 仍校验原域名。使用系统代理时会按实际代理连接取址，目标 CDN 的 IP 由代理决定。整文件通过固定 SHA-256 后才会替换本地文件。
 
@@ -20,7 +20,7 @@ $download.ExitCode
 
 还核验了 [SenseVoice 备用权重](https://huggingface.co/twmht/sherpa-onnx-sense-voice-small/blob/main/model.int8.onnx)、[Silero VAD 备用仓库](https://huggingface.co/LlamaPal/silero-vad/blob/main/silero_vad.onnx)及其 HF Mirror，以及 [Silero VAD GitHub Raw 直链](https://raw.githubusercontent.com/maxwhipw/marmalade-stt-android/main/app/src/main/assets/vad/silero_vad.onnx)。
 
-运行目录下的 `models/` 包含以下三个文件。也可以用构建脚本的 `-Models` 参数从已有目录找到并校验这些文件。
+构建脚本的 `-Models` 参数接收包含以下三个文件的来源目录，校验后可预填测试用便携状态目录。
 
 | 相对路径 | SHA-256 |
 | --- | --- |

@@ -17,8 +17,8 @@ use std::sync::Arc;
 use clap::Parser;
 use cli::Args;
 
-fn main() -> anyhow::Result<()> {
-    let args = Args::parse();
+pub fn run(args: impl IntoIterator<Item = std::ffi::OsString>) -> anyhow::Result<()> {
+    let args = Args::parse_from(args);
 
     if args.list_devices {
         for (id, name) in audio::InputModule::load(&args)?.list()? {

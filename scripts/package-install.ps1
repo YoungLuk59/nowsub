@@ -19,7 +19,6 @@ if ($version -notmatch '^\d+\.\d+\.\d+$') {
 }
 $files = [ordered]@{
     'nowsub.exe' = $app
-    'nowsub-core.exe' = Join-Path $RuntimeDirectory 'nowsub-core.exe'
     'modules/device.in.nowsub' = Join-Path $RuntimeDirectory 'modules/device.in.nowsub'
     'modules/pcm.in.nowsub' = Join-Path $RuntimeDirectory 'modules/pcm.in.nowsub'
     'modules/sensevoice.asr.nowsub' = Join-Path $RuntimeDirectory 'modules/sensevoice.asr.nowsub'
@@ -43,25 +42,10 @@ foreach ($file in @('onnxruntime.dll', 'onnxruntime_providers_shared.dll')) {
         if (Test-Path -LiteralPath $source -PathType Leaf) { $files[$relative] = $source }
     }
 }
-$translation = 'components/translation'
-$translationSources = "$translation/sources.json"
-$catalog = Join-Path $RuntimeDirectory $translationSources
-if (Test-Path -LiteralPath $catalog -PathType Leaf) { $files[$translationSources] = $catalog }
-$translator = "$translation/local.tr.nowsub"
-$translatorSource = Join-Path $RuntimeDirectory $translator
-if (Test-Path -LiteralPath $translatorSource -PathType Leaf) {
-    $files[$translator] = $translatorSource
-}
-foreach ($direction in @('zh-ja', 'ja-zh')) {
-    $relative = "$translation/$direction/$direction-onnx.exe"
-    $program = Join-Path $RuntimeDirectory $relative
-    if (Test-Path -LiteralPath $program -PathType Leaf) { $files[$relative] = $program }
-}
-if (Test-Path -LiteralPath (Join-Path $RuntimeDirectory "$translation/bergamot") -PathType Container) {
-    foreach ($name in @('bergamot.dll', 'nowsub-translate-bergamot.exe')) {
-        $relative = "$translation/bergamot/$name"
-        $files[$relative] = Join-Path $RuntimeDirectory $relative
-    }
+foreach ($name in 'translation-sources.json', 'local.tr.nowsub', 'zh-ja-onnx.exe', 'ja-zh-onnx.exe', 'bergamot.dll', 'nowsub-translate-bergamot.exe') {
+    $relative = "modules/$name"
+    $source = Join-Path $RuntimeDirectory $relative
+    if (Test-Path -LiteralPath $source -PathType Leaf) { $files[$relative] = $source }
 }
 foreach ($source in $files.Values) {
     if (!(Test-Path -LiteralPath $source -PathType Leaf)) { throw "Missing runtime file: $source" }
@@ -121,12 +105,9 @@ try {
     try {
         foreach ($entry in $files.GetEnumerator()) {
             $name = if ($entry.Key -eq 'nowsub.exe') { "$baseName-portable.exe" } else { $entry.Key }
-            $compression = if ($entry.Key -eq 'nowsub.exe') {
-                [IO.Compression.CompressionLevel]::NoCompression
-            } else {
-                [IO.Compression.CompressionLevel]::Fastest
-            }
-            [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $entry.Value, $name, $compression)
+            [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
+                $zip, $entry.Value, $name, [IO.Compression.CompressionLevel]::Fastest
+            )
         }
     } finally { $zip.Dispose() }
 

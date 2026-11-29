@@ -1,11 +1,13 @@
 use anyhow::{anyhow, bail, ensure, Result};
+use md5::Md5;
+use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{
     collections::VecDeque,
     fs::{self, File, OpenOptions},
     io::{self, Read, Seek, SeekFrom, Write},
     net::ToSocketAddrs,
-    path::Path,
+    path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, AtomicU64, Ordering},
         Condvar, Mutex,
@@ -46,11 +48,98 @@ pub fn run_with_progress(
         .open(root.join(".download.lock"))?;
     fs2::FileExt::try_lock_exclusive(&guard)
         .map_err(|_| anyhow!("模型正在由另一个 NowSub 实例下载"))?;
+    download_batch(root, models, report, cancel, progress, None)
+}
+
+pub fn cached_path(state: &Path, model: &Asset) -> Option<PathBuf> {
+    let index = nowsub_state::get(state, "assets")?;
+    let md5 = index[model.hash].as_str()?;
+    if md5.len() != 32 || !md5.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return None;
+    }
+    let path = state.join("assets").join(md5);
+    fs::metadata(&path)
+        .is_ok_and(|entry| entry.is_file() && entry.len() == model.size)
+        .then_some(path)
+}
+
+pub fn present_cached(state: &Path, models: &[Asset]) -> bool {
+    models.iter().all(|asset| cached_path(state, asset).is_some())
+}
+
+fn cache_lock(state: &Path, cancel: &AtomicBool) -> Result<File> {
+    fs::create_dir_all(state.join("assets"))?;
+    let guard = OpenOptions::new().create(true).truncate(false).read(true).write(true)
+        .open(state.join(".assets-lock"))?;
+    loop {
+        ensure!(!cancel.load(Ordering::Relaxed), "模型下载已取消");
+        match fs2::FileExt::try_lock_exclusive(&guard) {
+            Ok(()) => return Ok(guard),
+            Err(error) if error.kind() == fs2::lock_contended_error().kind() => {
+                thread::sleep(Duration::from_millis(30));
+            }
+            Err(error) => return Err(error.into()),
+        }
+    }
+}
+
+pub fn run_cached(
+    state: &Path, models: &[Asset], report: Report<'_>,
+    cancel: &AtomicBool, progress: Progress<'_>,
+) -> Result<()> {
+    let _guard = cache_lock(state, cancel)?;
+    download_batch(&state.join("assets"), models, report, cancel, progress, Some(state))
+}
+
+pub fn remove_cached(state: &Path, models: &[Asset], cancel: &AtomicBool) -> Result<()> {
+    let _guard = cache_lock(state, cancel)?;
+    for model in models {
+        if let Some(path) = cached_path(state, model) {
+            fs::remove_file(path)?;
+        }
+    }
+    nowsub_state::edit(state, |config| {
+        let Some(index) = config.get_mut("assets").and_then(Value::as_object_mut) else {
+            return false;
+        };
+        let old = index.len();
+        for model in models {
+            index.remove(model.hash);
+        }
+        index.len() != old
+    })?;
+    Ok(())
+}
+
+fn save_cached(state: &Path, source: &Path, model: &Asset, md5: &str) -> Result<()> {
+    let path = state.join("assets").join(md5);
+    if source != path {
+        fs::rename(source, &path)?;
+    }
+    nowsub_state::edit(state, |config| {
+        let index = config.entry("assets").or_insert_with(|| json!({}));
+        if !index.is_object() {
+            *index = json!({});
+        }
+        let index = index.as_object_mut().unwrap();
+        if index.get(model.hash).and_then(Value::as_str) == Some(md5) {
+            return false;
+        }
+        index.insert(model.hash.into(), json!(md5));
+        true
+    })?;
+    Ok(())
+}
+
+fn download_batch(
+    root: &Path, models: &[Asset], report: Report<'_>, cancel: &AtomicBool,
+    progress: Progress<'_>, cached: Option<&Path>,
+) -> Result<()> {
     for batch in models.chunks(2) {
         thread::scope(|scope| {
             let work: Vec<_> = batch
                 .iter()
-                .map(|asset| scope.spawn(move || install(root, asset, report, cancel, progress)))
+                .map(|asset| scope.spawn(move || install(root, asset, report, cancel, progress, cached)))
                 .collect();
             for worker in work {
                 worker.join().map_err(|_| anyhow!("模型下载任务中断"))??;
@@ -61,16 +150,17 @@ pub fn run_with_progress(
     Ok(())
 }
 
-fn valid(path: &Path, model: &Asset, cancel: &AtomicBool) -> Result<bool> {
+fn verified_md5(path: &Path, model: &Asset, cancel: &AtomicBool) -> Result<Option<String>> {
     let mut file = match File::open(path) {
         Ok(file) => file,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(error.into()),
     };
     if file.metadata()?.len() != model.size {
-        return Ok(false);
+        return Ok(None);
     }
     let mut hash = Sha256::new();
+    let mut md5 = Md5::new();
     let mut buffer = vec![0u8; 256 * 1024];
     loop {
         ensure!(!cancel.load(Ordering::Relaxed), "模型下载已取消");
@@ -79,8 +169,9 @@ fn valid(path: &Path, model: &Asset, cancel: &AtomicBool) -> Result<bool> {
             break;
         }
         hash.update(&buffer[..size]);
+        md5.update(&buffer[..size]);
     }
-    Ok(format!("{:x}", hash.finalize()) == model.hash)
+    Ok((format!("{:x}", hash.finalize()) == model.hash).then(|| format!("{:x}", md5.finalize())))
 }
 
 fn install(
@@ -89,10 +180,22 @@ fn install(
     report: Report<'_>,
     cancel: &AtomicBool,
     progress: Progress<'_>,
+    cached: Option<&Path>,
 ) -> Result<()> {
     let advance = |bytes| progress(model.path, bytes);
-    let target = root.join(model.path);
-    if valid(&target, model, cancel)? {
+    let target = if let Some(state) = cached {
+        if let Some(path) = cached_path(state, model) {
+            if let Some(md5) = verified_md5(&path, model, cancel)? {
+                save_cached(state, &path, model, &md5)?;
+                advance(model.size);
+                return Ok(());
+            }
+        }
+        root.join(model.hash)
+    } else {
+        root.join(model.path)
+    };
+    if cached.is_none() && verified_md5(&target, model, cancel)?.is_some() {
         advance(model.size);
         report(format!("模型已通过校验：{}", model.path));
         return Ok(());
@@ -104,24 +207,32 @@ fn install(
     );
     fs::create_dir_all(target.parent().unwrap())?;
     let stage = target.with_file_name(format!(
-        "{}.partial",
+        ".{}.partial",
         target.file_name().unwrap().to_string_lossy()
     ));
-    let result = (|| {
-        if ranges(model, &stage, report, cancel, &advance)? && valid(&stage, model, cancel)? {
+    let finish = |md5: &str| {
+        if let Some(state) = cached {
+            save_cached(state, &stage, model, md5)?;
+        } else {
             fs::rename(&stage, &target)?;
-            advance(model.size);
-            return Ok(());
+        }
+        advance(model.size);
+        Ok::<_, anyhow::Error>(())
+    };
+    let result = (|| {
+        if ranges(model, &stage, report, cancel, &advance)? {
+            if let Some(md5) = verified_md5(&stage, model, cancel)? {
+                return finish(&md5);
+            }
         }
         // 校验失败时用同一来源重取整份，避免继续混用有误的分块。
         for url in &model.sources {
             ensure!(!cancel.load(Ordering::Relaxed), "模型下载已取消");
             advance(0);
-            if whole(model, url, &stage, cancel, &advance).is_ok() && valid(&stage, model, cancel)?
-            {
-                fs::rename(&stage, &target)?;
-                advance(model.size);
-                return Ok(());
+            if whole(model, url, &stage, cancel, &advance).is_ok() {
+                if let Some(md5) = verified_md5(&stage, model, cancel)? {
+                    return finish(&md5);
+                }
             }
         }
         bail!("所有下载源均未能提供通过校验的模型：{}", model.path);

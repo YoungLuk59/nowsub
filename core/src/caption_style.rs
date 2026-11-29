@@ -1,8 +1,6 @@
 use serde::Serialize;
 use serde_json::Value;
-use std::fs;
-use std::io::{self, Write};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 pub const MAX_STYLE_MESSAGE: usize = 64 * 1024;
@@ -195,21 +193,14 @@ impl StyleState {
     pub fn load() -> Self {
         let path = std::env::var_os("NOWSUB_STATE_DIR")
             .map(PathBuf::from)
-            .filter(|path| path.is_absolute())
-            .map(|path| path.join("caption-style.json"));
+            .filter(|path| path.is_absolute());
         Self::at_path(path)
     }
 
     fn at_path(path: Option<PathBuf>) -> Self {
         let mut value = CaptionStyle::default();
-        if let Some(bytes) = path
-            .as_deref()
-            .and_then(|path| fs::read(path).ok())
-            .filter(|bytes| bytes.len() <= MAX_STYLE_MESSAGE)
-        {
-            if let Ok(patch) = serde_json::from_slice(&bytes) {
-                value.apply(&patch);
-            }
+        if let Some(patch) = path.as_deref().and_then(|root| nowsub_state::get(root, "caption-style")) {
+            value.apply(&patch);
         }
         Self {
             value,
@@ -245,7 +236,10 @@ impl StyleState {
                 || first.elapsed() >= Duration::from_secs(1)
             {
                 self.pending_save = None;
-                if let Err(error) = save(path, &self.value) {
+                let result = serde_json::to_value(&self.value)
+                    .map_err(std::io::Error::from)
+                    .and_then(|value| nowsub_state::set(path, "caption-style", value));
+                if let Err(error) = result {
                     eprintln!("[ws] 无法保存字幕样式：{error}");
                 }
             }
@@ -253,35 +247,17 @@ impl StyleState {
     }
 }
 
-fn save(path: &Path, style: &CaptionStyle) -> io::Result<()> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    let temporary = path.with_extension(format!("{}.tmp", std::process::id()));
-    let result = (|| {
-        let mut file = fs::File::create(&temporary)?;
-        serde_json::to_writer(&mut file, style)?;
-        file.write_all(b"\n")?;
-        file.sync_all()?;
-        drop(file);
-        fs::rename(&temporary, path)
-    })();
-    if result.is_err() {
-        let _ = fs::remove_file(temporary);
-    }
-    result
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+    use std::fs;
 
     #[test]
     fn style_changes_preserve_unspecified_fields_and_survive_restart() {
         let directory = std::env::temp_dir().join(format!("nowsub-style-{}", std::process::id()));
         fs::create_dir_all(&directory).unwrap();
-        let path = directory.join("caption-style.json");
+        let path = directory.clone();
         let mut style = StyleState::at_path(Some(path.clone()));
         assert_eq!(style.value.letter_spacing, 1.1);
         assert!(style.apply(
@@ -306,7 +282,8 @@ mod tests {
         assert!(loaded.value.terminal);
         assert_eq!(loaded.value.letter_spacing, 1.18);
         assert_eq!(loaded.value.line_height, 1.4);
-        fs::remove_file(directory.join("caption-style.json")).unwrap();
+        fs::remove_file(directory.join("nowsub.json")).unwrap();
+        fs::remove_file(directory.join(".nowsub-lock")).unwrap();
         fs::remove_dir(directory).unwrap();
     }
 }

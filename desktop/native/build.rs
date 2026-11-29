@@ -30,6 +30,7 @@ fn main() {
     println!("cargo:rerun-if-changed=../assets/nowsub.ico");
     cc::Build::new()
         .cpp(true)
+        .static_crt(true)
         .file("src/window.cpp")
         .file("src/screen_toast.cpp")
         .include(sdk.join("include"))
@@ -42,6 +43,7 @@ fn main() {
     let mut sdk_build = cc::Build::new();
     sdk_build
         .cpp(true)
+        .static_crt(true)
         .include(&spout_dx)
         .include(&spout_gl)
         .file(spout_dx.join("SpoutDX.cpp"))
@@ -63,6 +65,7 @@ fn main() {
     println!("cargo:rerun-if-changed=src/spout_output.h");
     cc::Build::new()
         .cpp(true)
+        .static_crt(true)
         .file("src/spout_output.cpp")
         .include(&spout_dx)
         .include(&spout_gl)

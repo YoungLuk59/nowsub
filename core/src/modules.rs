@@ -29,7 +29,7 @@ pub unsafe fn load<T>(
     );
     let runtime = folder(args)?;
     let filename = format!("{name}.{category}.nowsub");
-    let bundled = runtime.join("components/translation").join(&filename);
+    let bundled = runtime.join("modules").join(&filename);
     let path = if category == "tr" && name == "local" && bundled.is_file() {
         bundled
     } else if category == "tr" {

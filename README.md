@@ -11,9 +11,9 @@ pwsh -File scripts/build.ps1
 pwsh -File scripts/build.ps1 -Fx -Volcengine -Models '模型目录'
 ```
 
-桌面端与核心生成到 `dist/runtime/`。使用 `NowSub.exe --demo` 可预览字幕样式。首次启动时按需从[模型源](docs/models.md)下载并校验模型。桌面端启动同目录的核心，识别 API 使用 `ws://127.0.0.1:45261/v1/captions`。网页源使用独立的字幕采集端口。
+编译产物位于 `dist/runtime/`。桌面和识别服务共用 `NowSub.exe`，`modules/` 集中存放输入、识别和翻译组件。使用 `NowSub.exe --demo` 可预览字幕样式。首次启动时按需从[模型源](docs/models.md)校验并下载模型。识别 API 使用 `ws://127.0.0.1:45261/v1/captions`。网页源使用独立的字幕采集端口。
 
-安装版程序为 `nowsub.exe`，状态保存在当前用户的 `%LOCALAPPDATA%\NowSub`。便携版从带版本号的 `-portable.exe` 启动，状态放在程序旁的 `nowsub-data`。安装包及便携包可通过 [打包脚本](installer/README.md) 生成。
+安装版程序为 `nowsub.exe`，状态保存在当前用户的 `%LOCALAPPDATA%\NowSub`。便携版从带版本号的 `-portable.exe` 启动，状态放在程序旁的 `nowsub-data`。各项设置集中在 `nowsub.json`，模型集中在 `assets/`。安装包及便携包可通过 [打包脚本](installer/README.md) 生成。
 
 独立版启动时显示字幕窗并驻留托盘。单击托盘或双击字幕窗可打开设置。托盘和字幕窗共用右键菜单，可调整窗体、优先语言、翻译和皮肤，复制网页源地址、重启本地服务或打开目录。悬停字幕窗可拖动蓝色圆点调整尺寸。
 
@@ -32,7 +32,7 @@ NowSub 默认关闭 Spout2 输出。使用时在「额外输出」开启，可�
 构建时加 `-Volcengine` 可在运行目录中安装 `volcengine.asr.nowsub`。设置环境变量 `NOWSUB_VOLC_API_KEY`，或设置 `NOWSUB_VOLC_APP_KEY` 和 `NOWSUB_VOLC_ACCESS_KEY` 使用旧版鉴权。`NOWSUB_VOLC_RESOURCE_ID` 可覆盖默认资源 ID。默认使用本机 SenseVoice。显式指定 `--recognizer volcengine` 后，语音片段将被发送到火山引擎识别。
 
 ```powershell
-.\nowsub-core.exe --recognizer volcengine --live-language
+.\NowSub.exe --service --recognizer volcengine --live-language --vad-model '<Silero VAD 文件路径>'
 .\NowSub.exe --ws ws://127.0.0.1:45261/v1/captions
 ```
 

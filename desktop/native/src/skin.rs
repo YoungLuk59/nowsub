@@ -53,9 +53,7 @@ impl Library {
     pub fn open(state: &Path) -> Self {
         let mut library = Self {
             root: state.to_owned(),
-            settings: fs::read(state.join("skin-settings.json"))
-                .ok()
-                .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            settings: nowsub_state::get(state, "skin-settings")
                 .filter(Value::is_object)
                 .unwrap_or_else(|| json!({"active":"default","values":{}})),
             items: BTreeMap::new(),
@@ -326,12 +324,7 @@ impl Library {
     }
 
     fn store(&mut self, next: Value) -> Result<()> {
-        fs::create_dir_all(&self.root)?;
-        let staging = self
-            .root
-            .join(format!("skin-settings-{}.tmp", std::process::id()));
-        fs::write(&staging, serde_json::to_vec_pretty(&next)?)?;
-        fs::rename(staging, self.root.join("skin-settings.json"))?;
+        nowsub_state::set(&self.root, "skin-settings", next.clone())?;
         self.settings = next;
         Ok(())
     }
@@ -345,25 +338,8 @@ impl Library {
             style.as_object_mut().unwrap().extend(base.clone());
         }
         style["backgroundImage"] = json!(self.backgrounds.get(self.active()));
-        let legacy_sakura =
-            self.active() == "nowsub.sakura-story" && skin["backgroundSlices"].is_null();
-        style["backgroundFill"] =
-            json!(!legacy_sakura && skin["backgroundFill"].as_bool().unwrap_or(false));
-        let scale = match self.active() {
-            "nowsub.strawberry-milk"
-                if version(&skin["version"]).is_some_and(|value| value < [0, 1, 6]) =>
-            {
-                2.
-            }
-            _ => skin["backgroundScale"].as_f64().unwrap_or_else(|| {
-                if self.active() == "nowsub.sakura-story" {
-                    2.
-                } else {
-                    1.
-                }
-            }),
-        };
-        style["backgroundScale"] = json!(scale);
+        style["backgroundFill"] = json!(skin["backgroundFill"].as_bool().unwrap_or(false));
+        style["backgroundScale"] = json!(skin["backgroundScale"].as_f64().unwrap_or(1.));
         style["backgroundInsets"] = skin["backgroundInsets"].clone();
         style["backgroundSlices"] = skin["backgroundSlices"].clone();
         if style["backgroundSlices"].is_null() {
@@ -792,12 +768,9 @@ mod tests {
         drop(validation);
         let state = root.join("state");
         fs::create_dir_all(&state)?;
-        fs::write(
-            state.join("skin-settings.json"),
-            serde_json::to_vec(&json!({
-                "active":"default","layout":{"size":150},"styles":{"default":{"hold":6,"shadow":5}}
-            }))?,
-        )?;
+        nowsub_state::set(&state, "skin-settings", json!({
+            "active":"default","layout":{"size":150},"styles":{"default":{"hold":6,"shadow":5}}
+        }))?;
         let mut library = Library::open(&state);
         assert_eq!(library.style()["hold"], 6);
         assert_eq!(library.style()["size"], 75.0);
@@ -871,7 +844,8 @@ mod tests {
             fs::remove_file(file.path())?;
         }
         fs::remove_dir(state.join("skins"))?;
-        fs::remove_file(state.join("skin-settings.json"))?;
+        fs::remove_file(state.join("nowsub.json"))?;
+        fs::remove_file(state.join(".nowsub-lock"))?;
         fs::remove_dir(state)?;
         fs::remove_file(source)?;
         fs::remove_dir(root)?;

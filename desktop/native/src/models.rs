@@ -3,7 +3,6 @@ use std::path::Path;
 use serde_json::Value;
 
 pub const HY_FILE: &str = "HY-MT1.5-1.8B-Q4_K_M.gguf";
-pub const LLAMA_VERSION: &str = "b12843";
 pub const LLAMA_ARCHIVE: &str = "llama-b12843-bin-win-cpu-x64.zip";
 const JA_SP: &str = "25103859c8bbbe317e69b07551c55c53dc7943eebf078c56fbf5bc7f96d63289";
 const ZH_SP: &str = "fe81460cde65383464718c26789ff8c5d818719c3f2c2c3cd36f42532579c56e";
@@ -205,14 +204,10 @@ pub fn translation(direction: &str, runtime: &Path, state: &Path) -> Vec<Asset> 
         }
         _ => Vec::new(),
     };
-    let extra = [
-        runtime.join("components/translation/sources.json"),
-        state.join("translation-sources.json"),
-    ]
-    .iter()
-    .find(|path| path.is_file())
-    .and_then(|path| std::fs::read(path).ok())
-    .and_then(|json| serde_json::from_slice::<Value>(&json).ok());
+    let extra = std::fs::read(runtime.join("modules/translation-sources.json"))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+        .or_else(|| nowsub_state::get(state, "translation-sources"));
     if let Some(manifest) = extra {
         for model in &mut models {
             if let Some(urls) = manifest[format!("{direction}/{}", model.path)].as_array() {

@@ -24,12 +24,6 @@ pub struct Paths {
     pub state: PathBuf,
 }
 
-impl Paths {
-    pub fn models(&self) -> PathBuf {
-        self.state.join("models")
-    }
-}
-
 pub struct Services {
     paths: Paths,
     port: u16,
@@ -98,18 +92,9 @@ impl Provider {
             .filter(|s| !s.trim().is_empty())
             .map(PathBuf::from)
     }
-    fn component(self, paths: &Paths) -> PathBuf {
-        paths
-            .state
-            .join("components/translation")
-            .join(self.direction)
-    }
     fn executable(self, paths: &Paths) -> PathBuf {
         if self.direction == "yue-zh" {
-            return self
-                .component(paths)
-                .join(models::LLAMA_VERSION)
-                .join("llama-server.exe");
+            return paths.state.join("llama/llama-server.exe");
         }
         if self.bergamot() {
             return self.bundled_executable(paths);
@@ -118,31 +103,27 @@ impl Provider {
         if let Some(home) = self.supplied() {
             return home.join(name);
         }
-        let installed = self.component(paths).join(&name);
+        let installed = paths.state.join("modules").join(&name);
         if installed.is_file() {
             return installed;
         }
         self.bundled_executable(paths)
     }
     fn bundled_executable(self, paths: &Paths) -> PathBuf {
-        let root = paths.runtime.join("components/translation");
-        if self.bergamot() {
-            root.join("bergamot/nowsub-translate-bergamot.exe")
+        let name = if self.bergamot() {
+            "nowsub-translate-bergamot.exe".into()
         } else {
-            root.join(self.direction)
-                .join(format!("{}-onnx.exe", self.direction))
-        }
+            format!("{}-onnx.exe", self.direction)
+        };
+        paths.runtime.join("modules").join(name)
     }
     fn engine_present(self, paths: &Paths) -> bool {
         let executable = self.executable(paths);
         executable.is_file()
             && (!self.bergamot() || executable.with_file_name("bergamot.dll").is_file())
     }
-    fn models(self, paths: &Paths, home: Option<&Path>) -> PathBuf {
-        home.map_or_else(
-            || paths.models().join("translation").join(self.direction),
-            |p| p.join("onnx-int8"),
-        )
+    fn work(self, paths: &Paths) -> PathBuf {
+        paths.state.join(format!(".{}", self.direction))
     }
 }
 
@@ -198,22 +179,19 @@ impl Services {
             (self.report)("serviceRestarting");
             stop(&mut self.core.lock().unwrap());
         }
-        let program = self.paths.runtime.join("nowsub-core.exe");
-        ensure!(
-            program.is_file(),
-            "找不到 nowsub-core.exe，请从完整的 NowSub 运行目录启动。"
-        );
-        let root = self.paths.models();
+        let program = std::env::current_exe()?;
         let models = models::recognition();
-        if !download::present(&root, &models) {
+        if !download::present_cached(&self.paths.state, &models) {
             (self.report)("recognitionPreparing");
-            download::run(
-                &root,
+            download::run_cached(
+                &self.paths.state,
                 &models,
                 &|_| (self.report)("recognitionDownloading"),
                 &self.closing,
+                &|_, _| {},
             )?;
         }
+        let model_path = |name| self.model_path(&models, name);
         let mut core = self.core.lock().unwrap();
         if self.closing.load(Ordering::Relaxed) {
             return Ok(None);
@@ -221,6 +199,7 @@ impl Services {
         let mut command = hidden(&program);
         command
             .args([
+                "--service",
                 "--live-language",
                 "--num-threads",
                 "1",
@@ -228,11 +207,13 @@ impl Services {
                 &self.port.to_string(),
             ])
             .arg("--model")
-            .arg(root.join("sense-voice/model.int8.onnx"))
+            .arg(model_path("sense-voice/model.int8.onnx")?)
             .arg("--tokens")
-            .arg(root.join("sense-voice/tokens.txt"))
+            .arg(model_path("sense-voice/tokens.txt")?)
             .arg("--vad-model")
-            .arg(root.join("silero_vad.onnx"))
+            .arg(model_path("silero_vad.onnx")?)
+            .arg("--runtime")
+            .arg(&self.paths.runtime)
             .env("NOWSUB_STATE_DIR", &self.paths.state)
             .env("NOWSUB_NOTIFY_READY", "1")
             .stdout(Stdio::piped());
@@ -243,6 +224,11 @@ impl Services {
         let output = child.stdout.take().expect("识别服务已配置输出管道");
         *core = Some(child);
         Ok(Some(output))
+    }
+    fn model_path(&self, models: &[models::Asset], key: &str) -> Result<PathBuf> {
+        models.iter().find(|model| model.path == key)
+            .and_then(|model| download::cached_path(&self.paths.state, model))
+            .with_context(|| format!("缺少已校验的模型 {key}"))
     }
     pub fn warm_japanese(&self, cancel: &AtomicBool) -> Result<()> {
         for (index, provider) in PROVIDERS[..2].iter().enumerate() {
@@ -265,32 +251,34 @@ impl Services {
         }
         Ok(())
     }
-    fn prepare_models(&self, provider: Provider, cancel: &AtomicBool) -> Result<PathBuf> {
+    fn prepare_models(&self, provider: Provider, cancel: &AtomicBool) -> Result<()> {
         let supplied = provider.supplied();
-        let directory = provider.models(&self.paths, supplied.as_deref());
         let assets =
             models::translation(provider.direction, &self.paths.runtime, &self.paths.state);
-        download::run(
-            &directory,
-            &assets,
-            &|msg| {
-                if msg.contains('块') {
-                    (self.report)("translationDownloading");
-                }
-            },
-            cancel,
-        )?;
-        Ok(directory)
+        let report = |msg: String| {
+            if msg.contains('块') {
+                (self.report)("translationDownloading");
+            }
+        };
+        if let Some(home) = supplied {
+            download::run(&home.join("onnx-int8"), &assets, &report, cancel)
+        } else {
+            download::run_cached(&self.paths.state, &assets, &report, cancel, &|_, _| {})
+        }
     }
     pub fn external_translation(&self, index: usize) -> bool {
         PROVIDERS[index].supplied().is_some()
     }
     pub fn translation_installed(&self, index: usize) -> bool {
         let provider = PROVIDERS[index];
-        let dir = provider.models(&self.paths, provider.supplied().as_deref());
+        let supplied = provider.supplied();
         let assets =
             models::translation(provider.direction, &self.paths.runtime, &self.paths.state);
-        provider.engine_present(&self.paths) && download::present(&dir, &assets)
+        provider.engine_present(&self.paths) && if let Some(home) = supplied {
+            download::present(&home.join("onnx-int8"), &assets)
+        } else {
+            download::present_cached(&self.paths.state, &assets)
+        }
     }
     pub fn manage_translation(
         &self,
@@ -304,24 +292,33 @@ impl Services {
             "外部翻译模块由其原目录管理"
         );
         let mut child = self.engines[index].lock().unwrap();
-        let dir = provider.models(&self.paths, None);
+        let mut assets =
+            models::translation(provider.direction, &self.paths.runtime, &self.paths.state);
         if !install {
             stop(&mut child);
-            for path in [dir, provider.component(&self.paths)] {
-                if let Err(error) = fs::remove_dir_all(&path) {
-                    if error.kind() != io::ErrorKind::NotFound {
-                        return Err(error)
-                            .with_context(|| format!("无法卸载 {} 翻译模块", provider.direction));
-                    }
+            let shared: std::collections::HashSet<_> = PROVIDERS.iter().enumerate()
+                .filter(|(other, _)| *other != index && self.translation_installed(*other))
+                .flat_map(|(_, other)| models::translation(other.direction, &self.paths.runtime, &self.paths.state))
+                .map(|asset| asset.hash).collect();
+            assets.retain(|asset| !shared.contains(asset.hash));
+            if provider.direction == "yue-zh" {
+                assets.push(models::cantonese_engine());
+            }
+            download::remove_cached(&self.paths.state, &assets, &self.closing)?;
+            if provider.direction == "yue-zh" {
+                remove_directory(&self.paths.state.join("llama"))?;
+            } else if !provider.bergamot() {
+                let executable = self.paths.state.join("modules").join(format!("{}-onnx.exe", provider.direction));
+                if executable.is_file() {
+                    fs::remove_file(executable)?;
                 }
             }
+            remove_directory(&provider.work(&self.paths))?;
             return Ok(());
         }
 
-        let assets =
-            models::translation(provider.direction, &self.paths.runtime, &self.paths.state);
         let needs_engine =
-            provider.direction == "yue-zh" && !provider.executable(&self.paths).is_file();
+            provider.direction == "yue-zh" && !provider.engine_present(&self.paths);
         if provider.bergamot() {
             ensure!(
                 provider.engine_present(&self.paths),
@@ -343,11 +340,11 @@ impl Services {
             progress(percent.min(99) as u8);
         };
         progress(0);
-        download::run_with_progress(&dir, &assets, &|_| {}, &self.closing, &update)?;
-        if needs_engine {
+        download::run_cached(&self.paths.state, &assets, &|_| {}, &self.closing, &update)?;
+        if provider.direction == "yue-zh" {
             self.cantonese_engine(&self.closing, &update)?;
         } else if provider.direction != "yue-zh" && !provider.bergamot() {
-            let dir = provider.component(&self.paths);
+            let dir = self.paths.state.join("modules");
             let source = provider.bundled_executable(&self.paths);
             let target = dir.join(source.file_name().unwrap());
             if !target.is_file() {
@@ -392,8 +389,12 @@ impl Services {
             "请先安装 {} 翻译模块",
             provider.direction
         );
-        let dir = provider.models(&self.paths, provider.supplied().as_deref());
+        let supplied = provider.supplied();
+        let assets = models::translation(provider.direction, &self.paths.runtime, &self.paths.state);
         let yue = provider.direction == "yue-zh";
+        if yue {
+            self.cantonese_engine(cancel, &|_, _| {})?;
+        }
         let executable = provider.executable(&self.paths);
         if health() {
             return Ok(());
@@ -403,7 +404,7 @@ impl Services {
         }
         let mut command = hidden(&executable);
         if yue {
-            command.arg("--model").arg(dir.join(models::HY_FILE)).args([
+            command.arg("--model").arg(self.model_path(&assets, models::HY_FILE)?).args([
                 "--alias",
                 "local-small-chat",
                 "--host",
@@ -425,18 +426,18 @@ impl Services {
                 "--jinja",
                 "--no-webui",
             ]);
-        } else if provider.bergamot() {
-            command
-                .current_dir(&dir)
-                .arg(provider.direction)
-                .arg(port.to_string());
         } else {
-            command.arg("--model-dir").arg(&dir).args([
-                "--port",
-                &port.to_string(),
-                "--threads",
-                "1",
-            ]);
+            let dir = if let Some(home) = supplied {
+                home.join("onnx-int8")
+            } else {
+                stop(&mut current);
+                self.model_workspace(provider, &assets)?
+            };
+            if provider.bergamot() {
+                command.current_dir(&dir).arg(provider.direction).arg(port.to_string());
+            } else {
+                command.arg("--model-dir").arg(&dir).args(["--port", &port.to_string(), "--threads", "1"]);
+            }
         }
         stop(&mut current);
         let mut child = command
@@ -459,28 +460,41 @@ impl Services {
         let _ = child.wait();
         anyhow::bail!("{} 翻译服务未能启动", provider.direction)
     }
+    fn model_workspace(&self, provider: Provider, assets: &[models::Asset]) -> Result<PathBuf> {
+        let dir = provider.work(&self.paths);
+        remove_directory(&dir)?;
+        fs::create_dir(&dir)?;
+        // 旧翻译程序要求固定文件名，在运行目录使用硬链接，不复制权重。
+        for model in assets {
+            let path = self.model_path(assets, model.path)?;
+            let alias = dir.join(model.path);
+            fs::hard_link(&path, &alias).or_else(|_| fs::copy(&path, &alias).map(|_| ()))?;
+        }
+        Ok(dir)
+    }
     fn cantonese_engine(
         &self,
         cancel: &AtomicBool,
         progress: download::Progress<'_>,
     ) -> Result<PathBuf> {
-        let parent = self.paths.state.join("components/translation/yue-zh");
-        let home = parent.join(models::LLAMA_VERSION);
+        let parent = &self.paths.state;
+        let home = parent.join("llama");
         let server = home.join("llama-server.exe");
         if server.is_file() {
             return Ok(server);
         }
-        download::run_with_progress(
-            &parent,
-            &[models::cantonese_engine()],
+        let archive = models::cantonese_engine();
+        download::run_cached(
+            parent,
+            std::slice::from_ref(&archive),
             &|_| {},
             cancel,
             progress,
         )?;
-        let staging = parent.join(format!("{}.{}", models::LLAMA_VERSION, std::process::id()));
+        let staging = parent.join(format!(".llama-{}", std::process::id()));
         fs::create_dir(&staging)?;
         let result = (|| {
-            let mut zip = zip::ZipArchive::new(File::open(parent.join(models::LLAMA_ARCHIVE))?)?;
+            let mut zip = zip::ZipArchive::new(File::open(self.model_path(&[archive], models::LLAMA_ARCHIVE)?)?)?;
             for i in 0..zip.len() {
                 ensure!(!cancel.load(Ordering::Relaxed), "模型下载已取消");
                 let mut file = zip.by_index(i)?;
@@ -526,35 +540,29 @@ impl Services {
     pub fn shutdown(&self) {
         self.closing.store(true, Ordering::Relaxed);
         stop(&mut self.core.lock().unwrap());
-        for slot in &self.engines {
+        for (slot, provider) in self.engines.iter().zip(PROVIDERS) {
             if let Ok(mut child) = slot.try_lock() {
                 stop(&mut child);
+                let _ = remove_directory(&provider.work(&self.paths));
             }
         }
     }
 }
 
 pub fn ensure_module(paths: &Paths) -> Result<()> {
-    let target = paths.state.join("modules/local.tr.nowsub");
-    if target.is_file() {
-        return Ok(());
-    }
-    let source = paths.runtime.join("components/translation/local.tr.nowsub");
-    ensure!(source.is_file(), "缺少本地翻译组件");
-    fs::create_dir_all(target.parent().unwrap())?;
-    let stage = target.with_extension(format!("stage-{}", std::process::id()));
-    let mut input = File::open(source)?;
-    let mut output = File::create_new(&stage)?;
-    let result = io::copy(&mut input, &mut output);
-    drop(output);
-    let result = result.and_then(|_| fs::rename(&stage, &target));
-    if stage.is_file() {
-        let _ = fs::remove_file(stage);
-    }
-    if !target.is_file() {
-        result?;
-    }
+    ensure!(
+        paths.runtime.join("modules/local.tr.nowsub").is_file()
+            || paths.state.join("modules/local.tr.nowsub").is_file(),
+        "缺少本地翻译组件"
+    );
     Ok(())
+}
+
+fn remove_directory(path: &Path) -> io::Result<()> {
+    match fs::remove_dir_all(path) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
+    }
 }
 
 fn read_core_ready(output: impl io::Read) -> Result<()> {
@@ -604,10 +612,9 @@ mod tests {
         let other = PROVIDERS[0];
         let remove = PROVIDERS[2];
         let owned = [
-            remove.models(&paths, None),
-            remove.component(&paths),
-            other.models(&paths, None),
-            other.component(&paths),
+            paths.state.join("llama"),
+            remove.work(&paths),
+            other.work(&paths),
         ];
         for folder in &owned {
             fs::create_dir_all(folder)?;
@@ -616,7 +623,7 @@ mod tests {
         let service = Services::new(paths, 45261, None, Arc::new(|_| {}));
         service.manage_translation(2, false, |_| unreachable!())?;
         assert!(!owned[0].exists() && !owned[1].exists());
-        assert!(owned[2].join("installed").is_file() && owned[3].join("installed").is_file());
+        assert!(owned[2].join("installed").is_file());
         fs::remove_dir_all(root)?;
         Ok(())
     }
