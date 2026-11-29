@@ -144,6 +144,23 @@ namespace NowSub.Desktop
 
         internal bool CloseToTray { get; set; }
 
+        internal void ShowCaption()
+        {
+            // WPF includes the thread name in the HWND class. OBS uses "Chrome" to
+            // select Windows Graphics Capture for the transparent WebView2 surface.
+            Thread thread = Thread.CurrentThread;
+            string previousName = thread.Name;
+            try
+            {
+                thread.Name = "NowSub.ChromeCaption";
+                Show();
+            }
+            finally
+            {
+                thread.Name = previousName;
+            }
+        }
+
         internal async Task StartSession()
         {
             if (sessionStarted || shuttingDown) return;

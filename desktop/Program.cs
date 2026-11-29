@@ -7,6 +7,7 @@ using System.Net;
 using System.Net.Http;
 using System.Net.Sockets;
 using System.Net.WebSockets;
+using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
@@ -25,6 +26,10 @@ namespace NowSub.Desktop
             {
                 try
                 {
+                    // 合成控件在第一次显示时才加载 Windows SDK 投影。
+                    var projection = typeof(Microsoft.Web.WebView2.Wpf.WebView2CompositionControl).Assembly
+                        .GetReferencedAssemblies().Single(name => name.Name == "Microsoft.Windows.SDK.NET");
+                    Assembly.Load(projection);
                     CheckWebAssets();
                     CheckStatePaths();
                     using (var trayIcon = DesktopTray.LoadIcon())
@@ -62,9 +67,13 @@ namespace NowSub.Desktop
                 bool hostInput = args.Contains("--host-input");
                 bool standalone = !demo && !hostInput;
                 var preview = new PreviewWindow(api, demo, hostInput, worker, standalone);
-                if (!standalone) return app.Run(preview);
-
                 app.MainWindow = preview;
+                if (!standalone)
+                {
+                    app.Startup += (_, _) => preview.ShowCaption();
+                    return app.Run();
+                }
+
                 app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
                 app.Startup += async (_, _) => await preview.StartSession();
                 using var tray = new DesktopTray(app, preview);

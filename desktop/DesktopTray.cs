@@ -66,7 +66,7 @@ namespace NowSub.Desktop
                 return;
             }
             window.WindowState = WindowState.Normal;
-            window.Show();
+            window.ShowCaption();
             window.Activate();
         }
 

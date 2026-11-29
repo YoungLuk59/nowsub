@@ -17,6 +17,8 @@ pwsh -File scripts/build.ps1 -Fx -Volcengine -Models '模型目录'
 
 独立版默认驻留托盘。左键切换字幕窗，右键可以打开独立设置窗或退出。隐藏字幕窗时仍可使用网页源。
 
+在 OBS 中可添加「窗口捕获」源并选择「NowSub 实时字幕」窗口。捕获方式支持「自动」及 Windows 图形捕获（Windows 10 1903 或更新版本）。已有来源若选用了 BitBlt，请切换捕获方式以保留背景透明度。
+
 声核 FX 默认从 `%LOCALAPPDATA%\NowSub\runtime` 查找安装版。也可以在启动声核前用 `NOWSUB_HOME` 指定便携版所在目录。将 `dist/NowSub-v0.1.6.fx.audcore` 加入声核通道，再点「打开实时字幕」。FX 原样传递宿主音频。
 
 开启「实时翻译」后，按实际识别语言启用中→日、日→中或粤→普通话。部署本机翻译运行组件和配置模型下载镜像的方法见[本地模型](docs/models.md)。
