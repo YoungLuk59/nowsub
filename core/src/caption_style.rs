@@ -22,6 +22,7 @@ pub struct CaptionStyle {
     blur: f64,
     distance: f64,
     letter_spacing: f64,
+    line_height: f64,
     text_color: String,
     outline_color: String,
 }
@@ -40,6 +41,7 @@ impl Default for CaptionStyle {
             blur: 5.0,
             distance: 3.0,
             letter_spacing: 1.1,
+            line_height: 1.18,
             text_color: "#ffffff".into(),
             outline_color: "#000000".into(),
         }
@@ -109,6 +111,7 @@ impl CaptionStyle {
             ("blur", &mut self.blur, 0.0, 16.0),
             ("distance", &mut self.distance, 0.0, 32.0),
             ("letterSpacing", &mut self.letter_spacing, 0.8, 1.5),
+            ("lineHeight", &mut self.line_height, 0.8, 2.0),
         ] {
             if let Some(value) = patch[key].as_f64().filter(|value| value.is_finite()) {
                 *field = value.clamp(min, max);
@@ -249,7 +252,7 @@ mod tests {
             StyleState::at_path(Some(path.clone())).value.letter_spacing,
             1.1
         );
-        assert!(style.apply(&json!({"letterSpacing": 1.18})));
+        assert!(style.apply(&json!({"letterSpacing": 1.18, "lineHeight": 1.4})));
         style.save_pending(true);
         let loaded = StyleState::at_path(Some(path));
         assert_eq!(loaded.value.size, 150.0);
@@ -258,6 +261,7 @@ mod tests {
         assert_eq!(loaded.value.text_color, "#aa7702");
         assert_eq!(loaded.value.outline_color, "#000000");
         assert_eq!(loaded.value.letter_spacing, 1.18);
+        assert_eq!(loaded.value.line_height, 1.4);
         fs::remove_file(directory.join("caption-style.json")).unwrap();
         fs::remove_dir(directory).unwrap();
     }

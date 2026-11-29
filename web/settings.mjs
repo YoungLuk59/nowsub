@@ -3,6 +3,7 @@ import { mountSkins } from './skins.mjs';
 
 export function mountSettings(host) {
   document.body.append(document.querySelector('#settings').content.cloneNode(true));
+  const settingsPane = document.querySelector('.settings');
   const feedback = document.querySelector('#feedback');
   const device = document.querySelector('#input-device');
   const inputRow = document.querySelector('#input-row');
@@ -11,9 +12,21 @@ export function mountSettings(host) {
   const languageTabs = [...languages.querySelectorAll('input[name="language"]')];
   languageMenu.replaceChildren(...languageTabs.map(tab =>
     new Option(tab.labels[0].textContent.trim(), tab.value, tab.defaultChecked)));
-  const translation = document.querySelector('#translation');
-  const translationChoices = [...translation.querySelectorAll('input')];
-  const translationOff = translationChoices.shift();
+  const translation = document.querySelector('#page-translation');
+  const downloads = translation.querySelector('.translation-downloads');
+  const translationModules = new Map();
+  for (const card of translation.querySelectorAll('[data-direction]')) {
+    const { direction } = card.dataset;
+    const download = downloads.querySelector(`[data-download="${direction}"]`);
+    const input = card.querySelector('input');
+    const button = card.querySelector('button');
+    const status = card.querySelector('.translation-status');
+    const progress = download.querySelector('progress');
+    const percentage = download.querySelector('output');
+    const name = card.querySelector('strong').textContent;
+    translationModules.set(direction, { input, button, status, download, progress, percentage, name });
+    button.addEventListener('click', () => void call(button.dataset.method, direction));
+  }
   const controls = [...document.querySelectorAll('[data-style]')];
   const navigation = document.querySelector('.settings-nav');
   const title = document.querySelector('#settings-title');
@@ -23,6 +36,9 @@ export function mountSettings(host) {
   const thirdParty = document.querySelector('#third-party-notices');
   const version = document.querySelector('#settings-version');
   const windowInputs = document.querySelectorAll('[data-window]');
+  const backgroundMenu = document.querySelector('select[data-window="background"]');
+  backgroundMenu.replaceChildren(...[...document.querySelectorAll('input[data-window="background"]')].map(tab =>
+    new Option(tab.labels[0].textContent.trim(), tab.value, tab.defaultChecked)));
   const updateSkins = mountSkins(host, (method, argument) => {
     if (method === 'selectSkin' && frame) {
       cancelAnimationFrame(frame);
@@ -31,6 +47,8 @@ export function mountSettings(host) {
     return call(method, argument);
   });
   let style = { ...defaultStyle };
+  let skinDefaults = {};
+  const sharedLayout = new Set(['size', 'letterSpacing', 'lineHeight']);
   let patch = {};
   let frame = 0;
   let readInputs = false;
@@ -76,6 +94,19 @@ export function mountSettings(host) {
     const output = input.parentElement.querySelector('output');
     if (output) output.value = input.value + input.dataset.unit;
   }
+
+  settingsPane.addEventListener('dblclick', event => {
+    const input = event.target.closest('input[type="range"]');
+    if (!input || input.disabled) return;
+    const key = input.dataset.style;
+    const value = key
+      ? sharedLayout.has(key) ? defaultStyle[key] : skinDefaults[key] ?? defaultStyle[key]
+      : Number(input.defaultValue);
+    if (!Number.isFinite(value)) return;
+    input.valueAsNumber = value;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  });
 
   function renderStyle() {
     for (const control of controls) {
@@ -131,12 +162,18 @@ export function mountSettings(host) {
     if (device.value) void call('setInput', device.value);
   });
   translation.addEventListener('change', event => {
-    if (event.target === translationOff) {
-      for (const choice of translationChoices) choice.checked = false;
-    }
-    const directions = translationChoices.filter(choice => choice.checked).map(choice => choice.value);
-    translationOff.checked = directions.length === 0;
+    const directions = [...translationModules.values()]
+      .map(module => module.input).filter(input => input.checked).map(input => input.value);
     void call('selectTranslation', directions);
+  });
+
+  document.querySelector('#reset-skin-style').addEventListener('click', () => {
+    if (frame) {
+      cancelAnimationFrame(frame);
+      flush();
+    }
+    dragging.clear();
+    void call('resetSkinStyle');
   });
 
   document.querySelector('[data-action="copy"]').addEventListener('click', async () => {
@@ -198,15 +235,22 @@ export function mountSettings(host) {
           const value = item[input.dataset.window];
           if (input.type === 'checkbox' && typeof value === 'boolean') input.checked = value;
           if (input.type === 'radio' && typeof value === 'string') input.checked = input.value === value;
+          if (input === backgroundMenu && typeof value === 'string') input.value = value;
           if (input.type === 'range' && Number.isFinite(value)) {
             input.valueAsNumber = value;
             formatRange(input);
           }
         }
         break;
-      case 'skins':
+      case 'skins': {
+        const active = item.items?.find(skin => skin.id === item.active);
+        skinDefaults = { ...active?.style };
+        for (const field of active?.settings ?? []) {
+          if (field.styleKey && typeof field.default === 'number') skinDefaults[field.styleKey] = field.default;
+        }
         updateSkins(item);
         break;
+      }
       case 'desktop':
         if (typeof item.api === 'string') {
           apiAddress.textContent = item.api;
@@ -216,7 +260,6 @@ export function mountSettings(host) {
         if (typeof item.source === 'string') sourceAddress.textContent = item.source;
         if (typeof item.thirdParty === 'string') thirdParty.textContent = item.thirdParty;
         inputRow.hidden = Boolean(item.hostInput);
-        translation.disabled = Boolean(item.demo);
         if (!item.hostInput && !item.demo && !readInputs) {
           readInputs = true;
           void call('getInputs');
@@ -232,16 +275,36 @@ export function mountSettings(host) {
         selectDevice(item);
         if (item.error) inform(item.error);
         break;
-      case 'translation': {
-        if (typeof item.enabled === 'boolean') {
-          const selected = item.enabled ? item.directions ?? (item.direction
-            ? [item.direction] : translationChoices.map(choice => choice.value)) : [];
-          translationOff.checked = selected.length === 0;
-          for (const choice of translationChoices) choice.checked = selected.includes(choice.value);
+      case 'translationModules':
+        if (Array.isArray(payload)) {
+          for (const info of payload) {
+            const module = translationModules.get(info.id);
+            if (!module) continue;
+            const { input, button, status, download, progress, percentage, name } = module;
+            const installing = info.operation === 'install';
+            input.checked = info.enabled;
+            input.disabled = !info.available || !info.installed || Boolean(info.operation);
+            button.disabled = !info.available || info.external || Boolean(info.operation);
+            button.dataset.method = info.installed ? 'uninstallTranslation' : 'installTranslation';
+            const action = info.installed ? '卸载' : '安装';
+            if (button.textContent !== action) button.textContent = action;
+            button.setAttribute('aria-label', action + name);
+            const label = installing ? '安装中' : info.operation === 'uninstall' ? '卸载中' :
+              info.external ? '外部模块' : info.installed ? '已安装' : '未安装';
+            if (status.textContent !== label) status.textContent = label;
+            download.hidden = !installing;
+            if (installing) {
+              progress.value = info.progress;
+              const value = `${info.progress}%`;
+              if (percentage.textContent !== value) percentage.textContent = value;
+            }
+          }
+          downloads.hidden = ![...translationModules.values()].some(module => !module.download.hidden);
         }
+        break;
+      case 'translation':
         if (item.error) inform(item.error);
         break;
-      }
     }
   };
 }

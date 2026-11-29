@@ -180,7 +180,7 @@ struct View {
 };
 
 struct CaptionOptions {
-    bool frame{}, taskbar{true}, locked{}, through{}, topmost{true};
+    bool visible{true}, frame{}, taskbar{true}, locked{}, through{}, topmost{true};
     UINT opacity{100};
 };
 
@@ -193,12 +193,14 @@ struct Host {
     CaptionOptions caption_options;
     ComPtr<ICoreWebView2Environment> environment;
     NOTIFYICONDATAW tray{};
+    bool tray_visible{};
     Host() { caption.host = settings.host = this; settings.mode = 1; }
     void open(View& view, bool active);
     void start(View& view);
     HRESULT init(View& view, unsigned serial, ICoreWebView2Controller*, ICoreWebView2CompositionController*);
     void menu();
     void apply_caption_options();
+    void update_tray();
     void hover(bool value) {
         if (hovering_caption == value) return;
         hovering_caption = value;
@@ -212,7 +214,7 @@ struct Host {
         if (exiting) return;
         exiting = true;
         wake_window.store(nullptr);
-        Shell_NotifyIconW(NIM_DELETE, &tray);
+        if (tray_visible) Shell_NotifyIconW(NIM_DELETE, &tray);
         caption.hide();
         settings.hide();
         PostQuitMessage(0);
@@ -547,7 +549,7 @@ void Host::menu() {
     ns_menu_items(app, &rows, [](void* context, int group, const char* label, const char* command, bool checked, bool enabled) {
         auto& rows = *static_cast<MenuItems*>(context);
         if (!rows.groups[group]) {
-            const wchar_t* labels[] = {nullptr, nullptr, L"窗体底色", L"优先语言", L"皮肤", L"实时翻译"};
+            const wchar_t* labels[] = {nullptr, nullptr, L"窗体底色", L"优先语言", L"字幕皮肤", L"实时翻译"};
             if (group == 3) AppendMenuW(rows.groups[0], MF_SEPARATOR, 0, nullptr);
             rows.groups[group] = CreatePopupMenu();
             AppendMenuW(rows.groups[0], MF_POPUP, reinterpret_cast<UINT_PTR>(rows.groups[group]), labels[group]);
@@ -567,7 +569,7 @@ void Host::menu() {
     AppendMenuW(items, MF_STRING, 6, L"退出 NowSub");
     POINT p{};
     GetCursorPos(&p);
-    HWND owner = settings.wanted ? settings.hwnd : caption.hwnd;
+    HWND owner = settings.wanted ? settings.hwnd : caption.wanted ? caption.hwnd : dispatch;
     SetForegroundWindow(owner);
     UINT command = TrackPopupMenu(items, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, p.x, p.y, 0, owner, nullptr);
     DestroyMenu(items);
@@ -871,18 +873,16 @@ extern "C" int ns_run(void* app, const char* runtime, const char* state, bool st
         center(host.settings.hwnd, 860, 720, true);
         running = &host;
         wake_window.store(host.dispatch);
+        host.tray.cbSize = sizeof(host.tray);
+        host.tray.hWnd = host.dispatch;
+        host.tray.uID = 1;
+        host.tray.uFlags = NIF_ICON | NIF_TIP | NIF_MESSAGE;
+        host.tray.uCallbackMessage = Tray;
+        host.tray.hIcon = icon;
+        wcscpy_s(host.tray.szTip, L"NowSub 实时字幕");
         ns_drain(app);
-        if (standalone) {
-            host.tray.cbSize = sizeof(host.tray);
-            host.tray.hWnd = host.dispatch;
-            host.tray.uID = 1;
-            host.tray.uFlags = NIF_ICON | NIF_TIP | NIF_MESSAGE;
-            host.tray.uCallbackMessage = Tray;
-            host.tray.hIcon = icon;
-            wcscpy_s(host.tray.szTip, L"NowSub 实时字幕");
-            Shell_NotifyIconW(NIM_ADD, &host.tray);
-        }
-        host.open(host.caption, !standalone);
+        host.update_tray();
+        if (host.caption_options.visible) host.open(host.caption, !standalone);
         HRESULT hr = CreateCoreWebView2EnvironmentWithOptions(nullptr, host.profile.c_str(), nullptr,
             Callback<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler>(
                 [&host](HRESULT result, ICoreWebView2Environment* env) {
@@ -926,7 +926,7 @@ extern "C" void ns_ready(int mode) {
 
 void Host::apply_caption_options() {
     auto& view = caption;
-    const auto [frame, taskbar, lock_saved, through_saved, topmost, opacity_saved] = caption_options;
+    const auto [visible, frame, taskbar, lock_saved, through_saved, topmost, opacity_saved] = caption_options;
     const bool locked = lock_saved && !settings.wanted;
     const bool through = through_saved && !settings.wanted;
     const auto opacity = settings.wanted ? 100u : std::clamp(opacity_saved, 1u, 100u);
@@ -970,10 +970,29 @@ void Host::apply_caption_options() {
     update_settings_z_order();
 }
 
-extern "C" void ns_caption_options(bool frame, bool taskbar, bool locked, bool through, bool topmost, UINT opacity) {
+void Host::update_tray() {
+    const bool needed = standalone || !caption_options.visible;
+    if (needed == tray_visible) return;
+    if (needed) tray_visible = Shell_NotifyIconW(NIM_ADD, &tray) != FALSE;
+    else {
+        Shell_NotifyIconW(NIM_DELETE, &tray);
+        tray_visible = false;
+    }
+}
+
+extern "C" void ns_caption_options(bool visible, bool frame, bool taskbar, bool locked, bool through, bool topmost, UINT opacity) {
     if (!running) return;
-    running->caption_options = {frame, taskbar, locked, through, topmost, opacity};
+    const bool changed = running->caption_options.visible != visible;
+    running->caption_options = {visible, frame, taskbar, locked, through, topmost, opacity};
     running->apply_caption_options();
+    if (changed) {
+        running->update_tray();
+        if (visible) running->open(running->caption, false);
+        else if (running->caption.wanted) {
+            running->hover(false);
+            running->caption.hide();
+        }
+    }
 }
 
 extern "C" void ns_window(int mode, int command, const char* text) {

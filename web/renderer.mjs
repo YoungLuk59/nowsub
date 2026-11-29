@@ -154,7 +154,7 @@ function resize(canvas, width, height) {
   if (canvas.height !== height) canvas.height = height;
 }
 
-const dialogueFadeMs = 200;
+const captionFadeMs = 200;
 
 function drawFillBackground(context, image, width, height) {
   const { naturalWidth, naturalHeight } = image;
@@ -219,7 +219,7 @@ export function createRenderer(container, raster = container.querySelector('#ras
   let imageSource;
   let background;
   let backgroundFailed = false;
-  let showingDialogue = false;
+  let showingCaption = false;
   let hideTimer;
   let fades = [];
   let fontSource;
@@ -233,18 +233,18 @@ export function createRenderer(container, raster = container.querySelector('#ras
     fades = [];
   }
 
-  function fadeDialogue(visible) {
+  function fadeCaption(visible) {
     const from = fades.length ? getComputedStyle(raster).opacity : Number(!visible);
     cancelFade();
     if (typeof raster.animate !== 'function' || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
     fades = [raster, composite].map(canvas => canvas.animate(
       [{ opacity: from }, { opacity: Number(visible) }],
-      { duration: dialogueFadeMs, easing: visible ? 'ease-out' : 'ease-in', fill: 'both' },
+      { duration: captionFadeMs, easing: visible ? 'ease-out' : 'ease-in', fill: 'both' },
     ));
     if (!visible) hideTimer = setTimeout(() => {
       cancelFade();
       draw(...previous);
-    }, dialogueFadeMs);
+    }, captionFadeMs);
   }
 
   function updateAssets(style) {
@@ -316,24 +316,24 @@ export function createRenderer(container, raster = container.querySelector('#ras
     updateAssets(style);
     const texts = captions.filter(Boolean);
     const { width, height } = container.getBoundingClientRect();
-    const activeDialogue = Boolean(background && texts.length && width && height);
-    if (activeDialogue !== showingDialogue) {
-      if (activeDialogue || (background && !texts.length && width && height)) {
-        fadeDialogue(activeDialogue);
+    const ready = !imageSource || background || backgroundFailed;
+    const visible = Boolean(ready && texts.length && width && height);
+    if (visible !== showingCaption) {
+      if (visible || (!texts.length && width && height)) {
+        fadeCaption(visible);
       } else {
         cancelFade();
       }
-      showingDialogue = activeDialogue;
+      showingCaption = visible;
     }
-    if (!background && fades.length) cancelFade();
-    if (!texts.length && hideTimer !== undefined) return;
+    if (!visible && hideTimer !== undefined) return;
     const dpr = window.devicePixelRatio || 1;
     const pixelsWide = Math.max(1, Math.round(width * dpr));
     const pixelsHigh = Math.max(1, Math.round(height * dpr));
     resize(raster, pixelsWide, pixelsHigh);
     context.setTransform(1, 0, 0, 1, 0, 0);
     context.clearRect(0, 0, pixelsWide, pixelsHigh);
-    if (!texts.length || !width || !height || (imageSource && !background && !backgroundFailed)) {
+    if (!visible) {
       present(false);
       return;
     }
@@ -368,7 +368,7 @@ export function createRenderer(container, raster = container.querySelector('#ras
     let groups = layout(scale);
     const gap = style.size * viewportScale * .18 * (texts.length - 1);
     const textHeight = () => groups.reduce(
-      (total, group) => total + group.size * 1.18 * group.lines.length, gap * scale);
+      (total, group) => total + group.size * style.lineHeight * group.lines.length, gap * scale);
     const totalHeight = textHeight();
     const availableHeight = Math.max(1, background
       ? panelHeight * .74 - padding * 2
@@ -403,7 +403,7 @@ export function createRenderer(container, raster = container.querySelector('#ras
         ctx.lineWidth = style.outline * size / style.size;
         for (let i = lines.length - 1; i >= 0; i--) {
           paintLine(ctx, lines[i], left, y, limit, style.outline > 0, spacing);
-          y -= size * 1.18;
+          y -= size * style.lineHeight;
         }
         y -= gap * scale;
       }

@@ -11,7 +11,9 @@ export function mountSkins(host, call) {
 
   function buildControl(field, saved) {
     const label = document.createElement('label');
-    label.append(field.label);
+    const name = document.createElement('span');
+    name.textContent = field.label;
+    label.append(name);
     const input = document.createElement(field.type === 'select' ? 'select' : 'input');
     if (field.type === 'select') {
       for (const option of field.options) input.append(new Option(option.label, option.value));
@@ -22,6 +24,7 @@ export function mountSkins(host, call) {
       input.min = field.min;
       input.max = field.max;
       input.step = field.step;
+      input.defaultValue = field.default;
     }
     if (input.type === 'checkbox') {
       label.className = 'setting-switch';
@@ -37,6 +40,16 @@ export function mountSkins(host, call) {
       }
       input.value = saved ?? '';
       label.append(input);
+      if (field.type === 'range') {
+        label.className = 'range-row';
+        const output = document.createElement('output');
+        const update = () => { output.value = input.value; };
+        const width = Math.max(3, String(field.min).length, String(field.max).length, input.value.length);
+        output.style.setProperty('--range-value-width', `${width}ch`);
+        input.addEventListener('input', update);
+        label.append(output);
+        update();
+      }
     }
     input.dataset.skinKey = field.key;
     input.addEventListener('change', () => {
@@ -61,6 +74,7 @@ export function mountSkins(host, call) {
         if (skin.cover) {
           cover.src = skin.cover;
           cover.alt = '';
+          cover.draggable = false;
         } else cover.textContent = '实时字幕';
         const meta = document.createElement('div');
         meta.className = 'skin-meta';
@@ -103,7 +117,11 @@ export function mountSkins(host, call) {
         if (input === document.activeElement) continue;
         const value = state.values?.[input.dataset.skinKey];
         if (input.type === 'checkbox' && typeof value === 'boolean') input.checked = value;
-        else if (value !== undefined) input.value = value;
+        else if (value !== undefined) {
+          input.value = value;
+          const output = input.parentElement.querySelector('output');
+          if (output) output.value = input.value;
+        }
       }
     }
   }

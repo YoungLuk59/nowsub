@@ -84,6 +84,36 @@ impl Provider {
             .filter(|s| !s.trim().is_empty())
             .map(PathBuf::from)
     }
+    fn component(self, paths: &Paths) -> PathBuf {
+        paths
+            .state
+            .join("components/translation")
+            .join(self.direction)
+    }
+    fn executable(self, paths: &Paths) -> PathBuf {
+        if self.direction == "yue-zh" {
+            return self
+                .component(paths)
+                .join(models::LLAMA_VERSION)
+                .join("llama-server.exe");
+        }
+        let name = format!("{}-onnx.exe", self.direction);
+        if let Some(home) = self.supplied() {
+            return home.join(name);
+        }
+        let installed = self.component(paths).join(&name);
+        if installed.is_file() {
+            return installed;
+        }
+        self.bundled_executable(paths)
+    }
+    fn bundled_executable(self, paths: &Paths) -> PathBuf {
+        paths
+            .runtime
+            .join("components/translation")
+            .join(self.direction)
+            .join(format!("{}-onnx.exe", self.direction))
+    }
     fn models(self, paths: &Paths, home: Option<&Path>) -> PathBuf {
         home.map_or_else(
             || paths.models().join("translation").join(self.direction),
@@ -214,6 +244,82 @@ impl Services {
         )?;
         Ok(directory)
     }
+    pub fn external_translation(&self, index: usize) -> bool {
+        PROVIDERS[index].supplied().is_some()
+    }
+    pub fn translation_installed(&self, index: usize) -> bool {
+        let provider = PROVIDERS[index];
+        let dir = provider.models(&self.paths, provider.supplied().as_deref());
+        let assets =
+            models::translation(provider.direction, &self.paths.runtime, &self.paths.state);
+        provider.executable(&self.paths).is_file() && download::present(&dir, &assets)
+    }
+    pub fn manage_translation(
+        &self,
+        index: usize,
+        install: bool,
+        progress: impl Fn(u8) + Sync,
+    ) -> Result<()> {
+        let provider = PROVIDERS[index];
+        ensure!(
+            !self.external_translation(index),
+            "外部翻译模块由其原目录管理"
+        );
+        let mut child = self.engines[index].lock().unwrap();
+        let dir = provider.models(&self.paths, None);
+        if !install {
+            stop(&mut child);
+            for path in [dir, provider.component(&self.paths)] {
+                if let Err(error) = fs::remove_dir_all(&path) {
+                    if error.kind() != io::ErrorKind::NotFound {
+                        return Err(error)
+                            .with_context(|| format!("无法卸载 {} 翻译模块", provider.direction));
+                    }
+                }
+            }
+            return Ok(());
+        }
+
+        let assets =
+            models::translation(provider.direction, &self.paths.runtime, &self.paths.state);
+        let needs_engine =
+            provider.direction == "yue-zh" && !provider.executable(&self.paths).is_file();
+        let total = assets.iter().map(|asset| asset.size).sum::<u64>()
+            + if needs_engine {
+                models::cantonese_engine().size
+            } else {
+                0
+            };
+        let files = Mutex::new(std::collections::HashMap::new());
+        let update = |file, bytes| {
+            let mut files = files.lock().unwrap();
+            files.insert(file, bytes);
+            let percent = files.values().sum::<u64>() * 100 / total;
+            // 完成校验和引擎解包之前，进度条保留最后一格。
+            progress(percent.min(99) as u8);
+        };
+        progress(0);
+        download::run_with_progress(&dir, &assets, &|_| {}, &self.closing, &update)?;
+        if needs_engine {
+            self.cantonese_engine(&self.closing, &update)?;
+        } else if provider.direction != "yue-zh" {
+            let dir = provider.component(&self.paths);
+            let source = provider.bundled_executable(&self.paths);
+            let target = dir.join(source.file_name().unwrap());
+            if !target.is_file() {
+                fs::create_dir_all(&dir)?;
+                let staging = target.with_extension("installing");
+                fs::copy(&source, &staging).context("无法复制翻译引擎")?;
+                fs::rename(&staging, &target).context("无法安装翻译引擎")?;
+            }
+        }
+        ensure!(
+            provider.executable(&self.paths).is_file(),
+            "缺少 {} 翻译程序",
+            provider.direction
+        );
+        Ok(())
+    }
     pub fn prepare(&self, index: usize, cancel: &AtomicBool) -> Result<()> {
         let mut current = self.engines[index].lock().unwrap();
         let provider = PROVIDERS[index];
@@ -236,22 +342,14 @@ impl Services {
         if health() {
             return Ok(());
         }
-        let dir = self.prepare_models(provider, cancel)?;
+        ensure!(
+            self.translation_installed(index),
+            "请先安装 {} 翻译模块",
+            provider.direction
+        );
+        let dir = provider.models(&self.paths, provider.supplied().as_deref());
         let yue = provider.direction == "yue-zh";
-        let executable = if yue {
-            self.cantonese_engine(cancel)?
-        } else {
-            provider
-                .supplied()
-                .unwrap_or_else(|| {
-                    self.paths
-                        .runtime
-                        .join("components/translation")
-                        .join(provider.direction)
-                })
-                .join(format!("{}-onnx.exe", provider.direction))
-        };
-        ensure!(executable.is_file(), "缺少 {} 翻译程序", provider.direction);
+        let executable = provider.executable(&self.paths);
         if health() {
             return Ok(());
         }
@@ -311,19 +409,23 @@ impl Services {
         let _ = child.wait();
         anyhow::bail!("{} 翻译服务未能启动", provider.direction)
     }
-    fn cantonese_engine(&self, cancel: &AtomicBool) -> Result<PathBuf> {
+    fn cantonese_engine(
+        &self,
+        cancel: &AtomicBool,
+        progress: download::Progress<'_>,
+    ) -> Result<PathBuf> {
         let parent = self.paths.state.join("components/translation/yue-zh");
         let home = parent.join(models::LLAMA_VERSION);
         let server = home.join("llama-server.exe");
         if server.is_file() {
             return Ok(server);
         }
-        (self.report)("正在准备粤语翻译引擎…".into());
-        download::run(
+        download::run_with_progress(
             &parent,
             &[models::cantonese_engine()],
-            &*self.report,
+            &|_| {},
             cancel,
+            progress,
         )?;
         let staging = parent.join(format!("{}.{}", models::LLAMA_VERSION, std::process::id()));
         fs::create_dir(&staging)?;
@@ -434,5 +536,38 @@ fn stop(child: &mut Option<Child>) {
     if let Some(mut child) = child.take() {
         let _ = child.kill();
         let _ = child.wait();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn uninstall_removes_only_the_requested_direction() -> Result<()> {
+        let root = std::env::temp_dir().join(format!("nowsub-uninstall-{}", std::process::id()));
+        fs::create_dir(&root)?;
+        let paths = Paths {
+            runtime: root.join("runtime"),
+            state: root.join("state"),
+        };
+        let other = PROVIDERS[0];
+        let remove = PROVIDERS[2];
+        let owned = [
+            remove.models(&paths, None),
+            remove.component(&paths),
+            other.models(&paths, None),
+            other.component(&paths),
+        ];
+        for folder in &owned {
+            fs::create_dir_all(folder)?;
+            fs::write(folder.join("installed"), b"test")?;
+        }
+        let service = Services::new(paths, 45261, None, Arc::new(|_| {}));
+        service.manage_translation(2, false, |_| unreachable!())?;
+        assert!(!owned[0].exists() && !owned[1].exists());
+        assert!(owned[2].join("installed").is_file() && owned[3].join("installed").is_file());
+        fs::remove_dir_all(root)?;
+        Ok(())
     }
 }

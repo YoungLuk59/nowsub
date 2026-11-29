@@ -45,4 +45,4 @@
 
 `skins/strawberry-milk` 保存了「草莓奶油」的清单、对话框、封面、WOFF2 和字体许可。将目录中的文件直接压缩到 ZIP 根目录，即可生成 `草莓奶油-v0.1.1.skin.nowsub`。皮肤使用 [荆南麦圆体](https://github.com/maoken-fonts/KNMaiyuan)（SIL OFL 1.1）。
 
-「月夜来信」「薄荷汽水」「蜂蜜布丁」的源文件分别位于 `skins/moon-letter`、`skins/mint-soda` 和 `skins/honey-pudding`。打包时与「草莓奶油」共用麦圆体 WOFF2 和 OFL 许可，将字体与许可放进各个包的根目录。
+「月夜来信」「薄荷汽水」「蜂蜜布丁」的源文件分别位于 `skins/moon-letter`、`skins/mint-soda` 和 `skins/honey-pudding`。将各自目录中的文件压缩到 ZIP 根目录。三款分别使用宋体、微软正黑体和楷体，由系统提供。字号、字距和行高以「屏幕组件」的字幕排版设置为准。

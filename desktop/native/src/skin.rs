@@ -10,6 +10,12 @@ use std::{
 };
 use zip::ZipArchive;
 
+const LAYOUT: [(&str, f64); 3] = [("size", 50.0), ("letterSpacing", 1.1), ("lineHeight", 1.18)];
+
+fn shared_layout(key: &str) -> bool {
+    LAYOUT.iter().any(|(item, _)| *item == key)
+}
+
 const EXTENSION: &str = ".skin.nowsub";
 const MAX_PACKAGE: u64 = 24 * 1024 * 1024;
 const MAX_COVER: u64 = 768 * 1024;
@@ -51,6 +57,24 @@ impl Library {
             served_font: Vec::new(),
         };
         library.scan();
+        if !library.settings["layout"].is_object() {
+            // 从当前皮肤迁移旧的手工设置，之后切换皮肤共用这一套排版。
+            let active = library.active();
+            let layout = LAYOUT
+                .into_iter()
+                .filter_map(|(key, _)| {
+                    [
+                        &library.settings["styles"][active][key],
+                        &library.settings["styles"]["default"][key],
+                        &library.items[active]["style"][key],
+                    ]
+                    .into_iter()
+                    .find(|value| valid_style(key, value))
+                    .map(|value| (key.to_owned(), value.clone()))
+                })
+                .collect::<Map<_, _>>();
+            library.settings["layout"] = Value::Object(layout);
+        }
         library
     }
 
@@ -209,9 +233,12 @@ impl Library {
     }
 
     pub fn restore_style(&self) -> bool {
-        self.settings["active"]
-            .as_str()
-            .is_some_and(|id| id != "default")
+        self.settings["layout"]
+            .as_object()
+            .is_some_and(|layout| !layout.is_empty())
+            || self.settings["active"]
+                .as_str()
+                .is_some_and(|id| id != "default")
             || self.settings["styles"]["default"].is_object()
     }
 
@@ -241,7 +268,18 @@ impl Library {
         out
     }
     pub fn snapshot(&self) -> Value {
-        json!({"active":self.active(),"items":self.items.values().collect::<Vec<&Value>>(),"values":self.values()})
+        let items = self
+            .items
+            .values()
+            .cloned()
+            .map(|mut skin| {
+                if let Some(fields) = skin["settings"].as_array_mut() {
+                    fields.retain(|field| !field["styleKey"].as_str().is_some_and(shared_layout));
+                }
+                skin
+            })
+            .collect::<Vec<_>>();
+        json!({"active":self.active(),"items":items,"values":self.values()})
     }
     pub fn choices(&self) -> impl Iterator<Item = (&str, &str, bool)> {
         let active = self.active();
@@ -268,7 +306,9 @@ impl Library {
         for (key, value) in changes {
             let field = fields
                 .iter()
-                .find(|field| field["key"] == *key)
+                .find(|field| {
+                    field["key"] == *key && !field["styleKey"].as_str().is_some_and(shared_layout)
+                })
                 .context("未知的皮肤设置项")?;
             ensure!(valid_value(field, value), "无效的设置值：{key}");
             values.insert(key.clone(), value.clone());
@@ -295,10 +335,24 @@ impl Library {
         };
         let values: Map<String, Value> = values
             .iter()
-            .filter(|(key, value)| valid_style(key, value))
+            .filter(|(key, value)| {
+                valid_style(key, value)
+                    && (!shared_layout(key) || self.settings["layout"].get(key).is_none())
+            })
             .map(|(key, value)| (key.clone(), value.clone()))
             .collect();
         self.update_style(&Value::Object(values))
+    }
+
+    pub fn reset_style(&mut self) -> Result<()> {
+        let id = self.active();
+        let mut next = self.settings.clone();
+        for section in ["styles", "values"] {
+            if let Some(items) = next[section].as_object_mut() {
+                items.remove(id);
+            }
+        }
+        self.store(next)
     }
 
     pub fn update_style(&mut self, patch: &Value) -> Result<()> {
@@ -313,8 +367,16 @@ impl Library {
             next["styles"] = json!({});
         }
         let mut overrides = next["styles"][id].as_object().cloned().unwrap_or_default();
-        overrides.extend(changes.clone());
-        next["styles"][id] = Value::Object(overrides);
+        for (key, value) in changes {
+            if shared_layout(key) {
+                next["layout"][key] = value.clone();
+            } else {
+                overrides.insert(key.clone(), value.clone());
+            }
+        }
+        if !overrides.is_empty() {
+            next["styles"][id] = Value::Object(overrides);
+        }
         self.store(next)
     }
     fn store(&mut self, next: Value) -> Result<()> {
@@ -358,6 +420,14 @@ impl Library {
             {
                 style[key] = value.clone();
             }
+        }
+        for (key, default) in LAYOUT {
+            let value = &self.settings["layout"][key];
+            style[key] = if valid_style(key, value) {
+                value.clone()
+            } else {
+                json!(default)
+            };
         }
         style["fontFile"] = if style["font"] == skin["style"]["font"] {
             skin["fontFile"].clone()
@@ -547,6 +617,7 @@ fn valid_style(key: &str, value: &Value) -> bool {
         "blur" => within(value, 0., 16.),
         "distance" => within(value, 0., 32.),
         "letterSpacing" => within(value, 0.8, 1.5),
+        "lineHeight" => within(value, 0.8, 2.0),
         _ => false,
     }
 }
@@ -670,7 +741,7 @@ mod tests {
         let id = "nowsub.strawberry-milk";
         library.remember_default_style(&json!({"size":47,"shadow":40}))?;
         library.select(id)?;
-        library.update_style(&json!({"size":63}))?;
+        library.update_style(&json!({"size":63,"letterSpacing":1.13,"lineHeight":1.36}))?;
         let style = library.style();
         assert_eq!(style["size"], 63);
         assert!(style["backgroundImage"]
@@ -685,13 +756,24 @@ mod tests {
         let route = font_url.strip_prefix("https://app.nowsub.invalid").unwrap();
         assert_eq!(library.font_bytes(route), Some(assets[3].1));
         library.select("default")?;
-        assert_eq!(library.style()["size"], 47);
+        let common = library.style();
+        assert_eq!(common["size"], 63);
+        assert_eq!(common["letterSpacing"], 1.13);
+        assert_eq!(common["lineHeight"], 1.36);
         assert_eq!(library.style()["backgroundImage"], Value::Null);
         assert_eq!(library.style()["fontFile"], Value::Null);
         assert!(library.desktop_font(&style).is_none());
         assert!(library.font_bytes(route).is_none());
         library.select(id)?;
         assert_eq!(Library::open(&state).style()["size"], 63);
+        library.update_style(&json!({"font":"Arial","outline":12}))?;
+        library.reset_style()?;
+        let reset = library.style();
+        assert_eq!(reset["font"], "KN Maiyuan");
+        assert_eq!(reset["outline"], 0);
+        assert_eq!(reset["size"], 63);
+        assert_eq!(reset["letterSpacing"], 1.13);
+        assert_eq!(reset["lineHeight"], 1.36);
         for file in imports.drain(..) {
             fs::remove_file(file.path())?;
         }

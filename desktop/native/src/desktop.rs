@@ -32,6 +32,7 @@ const STYLE_KEYS: &[&str] = &[
     "blur",
     "distance",
     "letterSpacing",
+    "lineHeight",
     "textColor",
     "outlineColor",
 ];
@@ -50,7 +51,13 @@ extern "C" {
     fn ns_ready(mode: i32);
     fn ns_window(mode: i32, command: i32, text: *const c_char);
     fn ns_caption_options(
-        frame: bool, taskbar: bool, locked: bool, through: bool, topmost: bool, opacity: u32,
+        visible: bool,
+        frame: bool,
+        taskbar: bool,
+        locked: bool,
+        through: bool,
+        topmost: bool,
+        opacity: u32,
     );
     fn ns_wake();
     fn ns_fonts() -> *const c_char;
@@ -62,6 +69,8 @@ enum Notice {
     Frame(Value),
     Service(String),
     CoreStarted(u64, Result<()>),
+    TranslationProgress(usize, u8),
+    TranslationManaged(usize, bool, Result<()>),
     Download(usize, Arc<AtomicBool>, Result<()>),
 }
 
@@ -78,9 +87,11 @@ struct App {
     pending: mpsc::Receiver<Notice>,
     service: Arc<Services>,
     translation_directions: Vec<&'static str>,
-    translation_tasks: [Option<Arc<AtomicBool>>; 4],
+    translation_tasks: [Option<Arc<AtomicBool>>; 3],
+    translation_installed: [bool; 3],
+    translation_busy: [Option<bool>; 3],
+    translation_progress: [u8; 3],
     language: String,
-    recognized: Option<String>,
     window: Value,
     snapshot: HashMap<String, Value>,
     skins: skin::Library,
@@ -120,6 +131,7 @@ impl App {
         let setting = |key, default| self.window[key].as_bool().unwrap_or(default);
         unsafe {
             ns_caption_options(
+                setting("visible", true),
                 setting("frame", false),
                 setting("taskbar", true),
                 setting("locked", false),
@@ -159,6 +171,55 @@ impl App {
         };
         self.publish(json!({"type":"caption","channel":"speech","data":{"text":text,"lang":self.language,"final":true,"demo":true}}));
     }
+    fn translation_available(&self) -> bool {
+        !self.demo && loopback(&self.endpoint)
+    }
+    fn publish_translation_modules(&mut self) {
+        let modules = TRANSLATION_MODES.iter().enumerate().map(|(index, mode)| {
+            json!({
+                "id": mode, "installed": self.translation_installed[index],
+                "enabled": self.translation_directions.contains(mode),
+                "available": self.translation_available(),
+                "external": self.service.external_translation(index),
+                "operation": self.translation_busy[index].map(|install| if install { "install" } else { "uninstall" }),
+                "progress": self.translation_progress[index],
+            })
+        }).collect::<Vec<_>>();
+        self.publish(json!({"type":"translationModules","data":modules}));
+    }
+    fn manage_translation(&mut self, index: usize, install: bool) -> Result<()> {
+        ensure!(
+            self.translation_available(),
+            "当前连接不支持管理本机翻译模块。"
+        );
+        ensure!(
+            !self.service.external_translation(index),
+            "外部翻译模块由其原目录管理。"
+        );
+        if self.translation_busy[index].is_some() || self.translation_installed[index] == install {
+            return Ok(());
+        }
+        if !install {
+            let mut remaining = self.translation_directions.clone();
+            remaining.retain(|mode| *mode != TRANSLATION_MODES[index]);
+            self.set_translation(remaining)?;
+        }
+        self.translation_busy[index] = Some(install);
+        self.translation_progress[index] = 0;
+        self.publish_translation_modules();
+        let service = self.service.clone();
+        let sender = self.notices.clone();
+        thread::spawn(move || {
+            let progress =
+                |percent| send_notice(&sender, Notice::TranslationProgress(index, percent));
+            let result = service.manage_translation(index, install, progress);
+            send_notice(
+                &sender,
+                Notice::TranslationManaged(index, service.translation_installed(index), result),
+            );
+        });
+        Ok(())
+    }
     fn set_translation(&mut self, directions: Vec<&'static str>) -> Result<()> {
         if self.translation_directions == directions {
             return Ok(());
@@ -168,16 +229,22 @@ impl App {
                 !self.demo && loopback(&self.endpoint),
                 "当前连接不支持本机翻译。"
             );
+            ensure!(
+                directions.iter().all(|mode| {
+                    TRANSLATION_MODES
+                        .iter()
+                        .position(|candidate| candidate == mode)
+                        .is_some_and(|index| {
+                            self.translation_installed[index]
+                                && self.translation_busy[index].is_none()
+                        })
+                }),
+                "请先安装所选翻译模块。"
+            );
             services::ensure_module(&self.paths)?;
         }
-        let automatic = directions == ["auto"];
         for (index, task) in self.translation_tasks.iter_mut().enumerate() {
-            let keep = if index == 3 {
-                automatic
-            } else {
-                automatic || directions.contains(&TRANSLATION_MODES[index])
-            };
-            if !keep {
+            if !directions.contains(&TRANSLATION_MODES[index]) {
                 if let Some(cancel) = task.take() {
                     cancel.store(true, Ordering::Relaxed);
                 }
@@ -190,16 +257,10 @@ impl App {
             directions => json!({"type":"set_translation","enabled":true,"directions":directions}),
         };
         self.command(message);
-        if automatic {
-            self.prepare(3);
-            if let Some(index) = route(self.recognized.as_deref(), &self.translation_directions) {
+        self.publish_translation_modules();
+        for (index, mode) in TRANSLATION_MODES.iter().enumerate() {
+            if self.translation_directions.contains(mode) {
                 self.prepare(index);
-            }
-        } else {
-            for (index, mode) in TRANSLATION_MODES.iter().enumerate() {
-                if self.translation_directions.contains(mode) {
-                    self.prepare(index);
-                }
             }
         }
         Ok(())
@@ -210,15 +271,11 @@ impl App {
         }
         let cancel = Arc::new(AtomicBool::new(false));
         self.translation_tasks[index] = Some(cancel.clone());
-        self.status("正在准备翻译模型…");
+        self.status("正在启动翻译…");
         let service = self.service.clone();
         let sender = self.notices.clone();
         thread::spawn(move || {
-            let result = if index == 3 {
-                service.warm_japanese(&cancel)
-            } else {
-                service.prepare(index, &cancel)
-            };
+            let result = service.prepare(index, &cancel);
             send_notice(&sender, Notice::Download(index, cancel, result));
         });
     }
@@ -233,6 +290,22 @@ impl App {
                     }
                 }
             }
+            Notice::TranslationProgress(index, percent) => {
+                if self.translation_busy[index] == Some(true)
+                    && self.translation_progress[index] != percent
+                {
+                    self.translation_progress[index] = percent;
+                    self.publish_translation_modules();
+                }
+            }
+            Notice::TranslationManaged(index, installed, result) => {
+                self.translation_installed[index] = installed;
+                self.translation_busy[index] = None;
+                self.publish_translation_modules();
+                if let Err(error) = result {
+                    self.status(&error.to_string());
+                }
+            }
             Notice::Download(index, ticket, result) => {
                 if !self.translation_tasks[index]
                     .as_ref()
@@ -241,14 +314,12 @@ impl App {
                     return;
                 }
                 match result {
-                    Ok(()) => self.status(if index == 3 {
-                        "中日翻译模型已就绪"
-                    } else {
-                        "翻译已就绪"
-                    }),
-                    Err(e) => {
-                        self.translation_tasks[index] = None;
-                        self.status(&e.to_string());
+                    Ok(()) => self.status("翻译已就绪"),
+                    Err(error) => {
+                        let mut remaining = self.translation_directions.clone();
+                        remaining.retain(|mode| *mode != TRANSLATION_MODES[index]);
+                        let _ = self.set_translation(remaining);
+                        self.status(&error.to_string());
                     }
                 }
             }
@@ -258,12 +329,6 @@ impl App {
                         .as_str()
                         .is_none_or(|channel| channel == "speech") =>
                 {
-                    self.recognized = message["data"]["lang"].as_str().map(str::to_owned);
-                    if let Some(index) =
-                        route(self.recognized.as_deref(), &self.translation_directions)
-                    {
-                        self.prepare(index);
-                    }
                     self.publish(message);
                 }
                 Some("translation") => {
@@ -287,10 +352,12 @@ impl App {
                         "desktop",
                         "status",
                         "window",
+                        "editing",
                         "style",
                         "language",
                         "inputs",
                         "translation",
+                        "translationModules",
                         "caption",
                         "modelLoading",
                         "skins",
@@ -343,7 +410,24 @@ impl App {
             }
             "setTranslation" => {
                 let enabled = argument.as_bool().context("无效的翻译状态。")?;
-                self.set_translation(if enabled { vec!["auto"] } else { Vec::new() })?;
+                let directions = TRANSLATION_MODES
+                    .into_iter()
+                    .enumerate()
+                    .filter_map(|(index, mode)| {
+                        (enabled
+                            && self.translation_installed[index]
+                            && self.translation_busy[index].is_none())
+                        .then_some(mode)
+                    })
+                    .collect();
+                self.set_translation(directions)?;
+            }
+            "installTranslation" | "uninstallTranslation" => {
+                let index = TRANSLATION_MODES
+                    .iter()
+                    .position(|mode| argument == *mode)
+                    .context("无效的翻译方向。")?;
+                self.manage_translation(index, method == "installTranslation")?;
             }
             "selectTranslation" => {
                 let mut directions = Vec::new();
@@ -367,6 +451,10 @@ impl App {
                 self.set_translation(directions)?;
             }
             "getSkinState" => return Ok(self.skins.snapshot()),
+            "resetSkinStyle" => {
+                self.skins.reset_style()?;
+                self.publish_skins(true);
+            }
             "importSkin" => action(mode, 5, ""),
             "selectSkin" => {
                 self.remember_default_skin_style()?;
@@ -397,7 +485,7 @@ impl App {
                 let mut next = self.window.clone();
                 for (key, value) in changes {
                     let valid = match key.as_str() {
-                        "frame" | "taskbar" | "locked" | "clickThrough" | "topmost" => {
+                        "visible" | "frame" | "taskbar" | "locked" | "clickThrough" | "topmost" => {
                             value.is_boolean()
                         }
                         "opacity" => value.as_u64().is_some_and(|percent| (1..=100).contains(&percent)),
@@ -431,15 +519,6 @@ fn save_window(state: &Path, value: &Value) -> Result<()> {
     fs::write(&staged, serde_json::to_vec_pretty(value)?)?;
     fs::rename(staged, state.join("caption-window.json"))?;
     Ok(())
-}
-
-fn route(language: Option<&str>, directions: &[&str]) -> Option<usize> {
-    let code = language?.split('-').next()?;
-    TRANSLATION_MODES.iter().position(|mode| {
-        mode.split_once('-')
-            .is_some_and(|(source, _)| source == code)
-            && (directions.contains(&"auto") || directions.contains(mode))
-    })
 }
 
 fn action(mode: i32, command: i32, text: &str) {
@@ -644,12 +723,14 @@ fn app_main(args: &[String], paths: Paths) -> Result<i32> {
     let mut window = fs::read(paths.state.join("caption-window.json")).ok()
         .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok()).filter(Value::is_object)
         .unwrap_or_else(|| json!({"frame":false,"taskbar":true,"locked":false,"clickThrough":false,"background":"transparent"}));
+    window["visible"] = json!(window["visible"].as_bool().unwrap_or(true));
     window["topmost"] = json!(window["topmost"].as_bool().unwrap_or(true));
     window["opacity"] = json!(window["opacity"].as_u64().unwrap_or(100).clamp(1, 100));
     let mut skins = skin::Library::open(&paths.state);
     if let Some(source) = &imported_skin {
         skins.import(source)?;
     }
+    let translation_installed = std::array::from_fn(|index| service.translation_installed(index));
     let mut app = App {
         paths,
         endpoint,
@@ -664,8 +745,10 @@ fn app_main(args: &[String], paths: Paths) -> Result<i32> {
         service,
         translation_directions: Vec::new(),
         translation_tasks: std::array::from_fn(|_| None),
+        translation_installed,
+        translation_busy: [None; 3],
+        translation_progress: [0; 3],
         language: "auto".into(),
-        recognized: None,
         window,
         snapshot: Default::default(),
         skins,
@@ -682,6 +765,7 @@ fn app_main(args: &[String], paths: Paths) -> Result<i32> {
     let apply_skin = app.skins.restore_style();
     app.publish_skins(apply_skin);
     app.publish(json!({"type":"language","lang":"auto"}));
+    app.publish_translation_modules();
     if demo {
         app.caption_demo();
         app.publish(json!({"type":"translation","enabled":false}));
@@ -825,6 +909,7 @@ unsafe extern "C" fn ns_menu_items(
         );
     };
     for (key, label, default) in [
+        ("visible", "显示字幕浮窗", true),
         ("topmost", "保持最前", true),
         ("frame", "显示标准窗体", false),
         ("taskbar", "显示任务栏", true),
@@ -858,7 +943,7 @@ unsafe extern "C" fn ns_menu_items(
         add(4, label, "selectSkin", json!(id), selected, true);
     }
     add(4, "导入皮肤…", "importSkin", Value::Null, false, true);
-    let translation_available = !app.demo && loopback(&app.endpoint);
+    let translation_available = app.translation_available();
     add(
         5,
         "仅字幕",
@@ -872,10 +957,11 @@ unsafe extern "C" fn ns_menu_items(
         ("zh-ja", "中文 → 日语"),
         ("ja-zh", "日语 → 中文"),
     ] {
+        let index = TRANSLATION_MODES
+            .iter()
+            .position(|mode| *mode == direction)
+            .unwrap();
         let mut next = app.translation_directions.clone();
-        if next == ["auto"] {
-            next = TRANSLATION_MODES.to_vec();
-        }
         let selected = next.contains(&direction);
         if selected {
             next.retain(|mode| *mode != direction);
@@ -888,7 +974,9 @@ unsafe extern "C" fn ns_menu_items(
             "selectTranslation",
             json!(next),
             selected,
-            translation_available,
+            translation_available
+                && app.translation_installed[index]
+                && app.translation_busy[index].is_none(),
         );
     }
     add(0, "复制网页源地址", "copySource", Value::Null, false, true);

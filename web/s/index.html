@@ -20,14 +20,14 @@
       <div class="settings-grid">
         <nav class="settings-nav" aria-label="设置页面">
           <div class="settings-brand"><img src="/nowsub-icon.png" alt="" width="22" height="22">NowSub</div>
-          <button type="button" data-page="general" data-title="语音识别" aria-controls="page-general" aria-current="page">设置</button>
-          <button type="button" data-page="translation" data-title="翻译方向" aria-controls="page-translation">实时翻译</button>
-          <button type="button" data-page="captions" data-title="字幕外观" aria-controls="page-captions">字幕组件</button>
-          <button type="button" data-page="skins" data-title="字幕皮肤" aria-controls="page-skins">皮肤</button>
-          <button type="button" data-page="source" data-title="添加到 OBS" aria-controls="page-source">网页源</button>
-          <button type="button" data-page="api" data-title="开发接口" aria-controls="page-api">API</button>
-          <button type="button" data-page="support" data-title="支持开发" aria-controls="page-support">赞助</button>
-          <button type="button" data-page="about" data-title="NowSub" aria-controls="page-about">关于</button>
+          <button type="button" data-page="general" data-title="语音识别" aria-controls="page-general" aria-current="page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3h4l.6 2.8 2 .9L19 5.5l2 3.5-2 2v2l2 2-2 3.5-2.4-1.2-2 .9L14 21h-4l-.6-2.8-2-.9L5 18.5l-2-3.5 2-2v-2L3 9l2-3.5 2.4 1.2 2-.9z"/><circle cx="12" cy="12" r="3"/></svg>语音识别</button>
+          <button type="button" data-page="translation" data-title="翻译方向" aria-controls="page-translation"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h12M9 3v2m4 0c-1 5-4.1 8.4-9 11m2-8c1.3 2.4 3 4.2 5.1 5.5M13 21l4-10 4 10m-6.8-3h5.6"/></svg>实时翻译</button>
+          <button type="button" data-page="captions" data-title="屏幕组件" aria-controls="page-captions"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4M7 13h3m3 0h4"/></svg>屏幕组件</button>
+          <button type="button" data-page="skins" data-title="字幕皮肤" aria-controls="page-skins"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18h1.4a1.7 1.7 0 0 0 1.2-2.9 1.7 1.7 0 0 1 1.2-2.9H18a3 3 0 0 0 3-3A9 9 0 0 0 12 3Z"/><path d="M7.5 10h.01M11 7.5h.01M15 8h.01M7.5 14.5h.01"/></svg>字幕皮肤</button>
+          <button type="button" data-page="source" data-title="添加到 OBS" aria-controls="page-source"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13.5a3.5 3.5 0 0 0 5 0l3.5-3.5a3.5 3.5 0 1 0-5-5L12 6.5m2 4a3.5 3.5 0 0 0-5 0L5.5 14a3.5 3.5 0 1 0 5 5l1.5-1.5"/></svg>网页源</button>
+          <button type="button" data-page="api" data-title="开发接口" aria-controls="page-api"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 6-6 6 6 6m8-12 6 6-6 6m-3-14-2 16"/></svg>API</button>
+          <button type="button" data-page="support" data-title="支持开发" aria-controls="page-support"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20 4.5 13a4.6 4.6 0 0 1 6.5-6.5l1 1 1-1a4.6 4.6 0 0 1 6.5 6.5Z"/></svg>赞助</button>
+          <button type="button" data-page="about" data-title="NowSub" aria-controls="page-about"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/></svg>关于</button>
         </nav>
         <div class="settings-content">
           <header class="settings-header">
@@ -36,55 +36,110 @@
             <button type="button" data-action="hide" aria-label="关闭设置" title="关闭设置">×</button>
           </header>
         <section class="recognition" id="page-general" aria-label="语音识别">
-          <label id="input-row" class="setting-row" for="input-device">
-            <span>输入设备</span>
+          <label id="input-row" class="setting-row setting-pair" for="input-device">
+            <span>人声输入</span>
             <select id="input-device" disabled><option value="">读取设备中…</option></select>
           </label>
-          <fieldset id="languages">
-            <legend id="language-label">优先语言</legend>
-            <div class="languages">
-              <label><input type="radio" name="language" value="auto" checked><span>自动</span></label>
-              <label><input type="radio" name="language" value="zh"><span>中文</span></label>
-              <label><input type="radio" name="language" value="ja"><span>日语</span></label>
-              <label><input type="radio" name="language" value="yue"><span>粤语</span></label>
-              <label><input type="radio" name="language" value="en"><span>英语</span></label>
-              <label><input type="radio" name="language" value="ko"><span>韩语</span></label>
+          <div class="setting-row setting-pair" id="languages" role="group" aria-labelledby="language-label">
+            <span id="language-label">优先语言</span>
+            <div class="setting-values">
+              <div class="languages">
+                <label><input type="radio" name="language" value="auto" checked><span>自动</span></label>
+                <label><input type="radio" name="language" value="zh"><span>中文</span></label>
+                <label><input type="radio" name="language" value="ja"><span>日语</span></label>
+                <label><input type="radio" name="language" value="yue"><span>粤语</span></label>
+                <label><input type="radio" name="language" value="en"><span>英语</span></label>
+                <label><input type="radio" name="language" value="ko"><span>韩语</span></label>
+              </div>
+              <select class="settings-tab-menu" id="language-menu" aria-labelledby="language-label"></select>
             </div>
-            <select id="language-menu" aria-labelledby="language-label"></select>
-          </fieldset>
+          </div>
         </section>
-        <section class="recognition" id="page-translation" aria-label="实时翻译" hidden>
-          <fieldset id="translation" aria-label="翻译方向">
-            <div class="languages">
-              <label><input type="checkbox" name="translation" value="off" checked><span>不翻译</span></label>
-              <label><input type="checkbox" name="translation" value="yue-zh"><span>粤语 → 中文</span></label>
-              <label><input type="checkbox" name="translation" value="zh-ja"><span>中文 → 日语</span></label>
-              <label><input type="checkbox" name="translation" value="ja-zh"><span>日语 → 中文</span></label>
+        <section class="translation-page" id="page-translation" aria-label="翻译方向" hidden>
+          <div class="translation-modules">
+            <div class="translation-module" data-direction="yue-zh">
+              <strong>粤语 → 中文</strong>
+              <span class="translation-status"></span>
+              <div class="translation-actions">
+                <label class="setting-switch">
+                  <input type="checkbox" value="yue-zh" aria-label="启用粤语 → 中文" disabled>
+                  <span class="switch-track" aria-hidden="true"></span>
+                </label>
+                <button type="button" aria-label="安装粤语 → 中文" disabled>安装</button>
+              </div>
             </div>
-          </fieldset>
+            <div class="translation-module" data-direction="zh-ja">
+              <strong>中文 → 日语</strong>
+              <span class="translation-status"></span>
+              <div class="translation-actions">
+                <label class="setting-switch">
+                  <input type="checkbox" value="zh-ja" aria-label="启用中文 → 日语" disabled>
+                  <span class="switch-track" aria-hidden="true"></span>
+                </label>
+                <button type="button" aria-label="安装中文 → 日语" disabled>安装</button>
+              </div>
+            </div>
+            <div class="translation-module" data-direction="ja-zh">
+              <strong>日语 → 中文</strong>
+              <span class="translation-status"></span>
+              <div class="translation-actions">
+                <label class="setting-switch">
+                  <input type="checkbox" value="ja-zh" aria-label="启用日语 → 中文" disabled>
+                  <span class="switch-track" aria-hidden="true"></span>
+                </label>
+                <button type="button" aria-label="安装日语 → 中文" disabled>安装</button>
+              </div>
+            </div>
+          </div>
+          <div class="translation-downloads" role="region" aria-label="安装进度" hidden>
+            <div class="translation-download" data-download="yue-zh" hidden>
+              <span>粤语 → 中文</span><output>0%</output>
+              <progress aria-label="粤语 → 中文安装进度" max="100" value="0"></progress>
+            </div>
+            <div class="translation-download" data-download="zh-ja" hidden>
+              <span>中文 → 日语</span><output>0%</output>
+              <progress aria-label="中文 → 日语安装进度" max="100" value="0"></progress>
+            </div>
+            <div class="translation-download" data-download="ja-zh" hidden>
+              <span>日语 → 中文</span><output>0%</output>
+              <progress aria-label="日语 → 中文安装进度" max="100" value="0"></progress>
+            </div>
+          </div>
         </section>
 
-        <section class="component-page" id="page-captions" aria-label="字幕组件" hidden>
+        <section class="component-page" id="page-captions" aria-label="屏幕组件" hidden>
           <div class="component-controls">
           <section class="window-options" aria-labelledby="window-title">
             <h2 id="window-title">窗体</h2>
+            <label class="setting-row setting-switch"><span>显示字幕浮窗</span><input type="checkbox" data-window="visible" checked><span class="switch-track" aria-hidden="true"></span></label>
             <label class="setting-row setting-switch"><span>保持最前</span><input type="checkbox" data-window="topmost" checked><span class="switch-track" aria-hidden="true"></span></label>
             <label class="setting-row setting-switch"><span>显示标准窗体</span><input type="checkbox" data-window="frame"><span class="switch-track" aria-hidden="true"></span></label>
             <label class="setting-row setting-switch"><span>显示任务栏</span><input type="checkbox" data-window="taskbar" checked><span class="switch-track" aria-hidden="true"></span></label>
             <label class="setting-row setting-switch"><span>锁定位置和尺寸</span><input type="checkbox" data-window="locked"><span class="switch-track" aria-hidden="true"></span></label>
             <label class="setting-row setting-switch"><span>穿透点击</span><input type="checkbox" data-window="clickThrough"><span class="switch-track" aria-hidden="true"></span></label>
             <div class="sliders">
-              <label>窗体不透明度 <output for="window-opacity">100%</output><input id="window-opacity" data-window="opacity" type="range" min="1" max="100" step="1" value="100" data-unit="%"></label>
+              <label class="range-row"><span>窗体不透明度</span><input id="window-opacity" data-window="opacity" type="range" min="1" max="100" step="1" value="100" data-unit="%"><output for="window-opacity">100%</output></label>
             </div>
-            <fieldset class="backdrops">
-              <legend>窗体底色</legend>
-              <div class="languages background-tabs">
-                <label><input type="radio" name="window-background" data-window="background" value="transparent" checked><span>透明</span></label>
-                <label><input type="radio" name="window-background" data-window="background" value="green"><span>绿幕</span></label>
-                <label><input type="radio" name="window-background" data-window="background" value="blue"><span>蓝幕</span></label>
-                <label><input type="radio" name="window-background" data-window="background" value="black"><span>黑底</span></label>
+            <div class="setting-row setting-pair backdrops" role="group" aria-labelledby="background-label">
+              <span id="background-label">窗体底色</span>
+              <div class="setting-values">
+                <div class="languages background-tabs">
+                  <label><input type="radio" name="window-background" data-window="background" value="transparent" checked><span>透明</span></label>
+                  <label><input type="radio" name="window-background" data-window="background" value="green"><span>绿幕</span></label>
+                  <label><input type="radio" name="window-background" data-window="background" value="blue"><span>蓝幕</span></label>
+                  <label><input type="radio" name="window-background" data-window="background" value="black"><span>黑底</span></label>
+                </div>
+                <select class="settings-tab-menu" data-window="background" aria-labelledby="background-label"></select>
               </div>
-            </fieldset>
+            </div>
+          </section>
+          <section class="appearance" aria-labelledby="layout-title">
+            <h2 id="layout-title">字幕排版</h2>
+            <div class="sliders">
+              <label class="range-row"><span>字号</span><input id="size" data-style="size" type="range" min="12" max="150" step="1" data-unit="px"><output for="size"></output></label>
+              <label class="range-row"><span>字距</span><input id="letter-spacing" data-style="letterSpacing" type="range" min=".8" max="1.5" step=".01" data-unit="×"><output for="letter-spacing"></output></label>
+              <label class="range-row"><span>行高</span><input id="line-height" data-style="lineHeight" type="range" min=".8" max="2" step=".01" data-unit="×"><output for="line-height"></output></label>
+            </div>
           </section>
           </div>
         </section>
@@ -97,7 +152,10 @@
             <div id="skin-list" class="skin-list"></div>
             <div id="skin-fields" class="skin-fields" hidden></div>
           <section class="appearance" aria-labelledby="appearance-title">
-          <h2 id="appearance-title">字幕样式</h2>
+          <div class="section-heading">
+            <h2 id="appearance-title">字幕样式</h2>
+            <button type="button" id="reset-skin-style">恢复默认</button>
+          </div>
           <label class="font-row" for="font">
             <span>字体</span>
             <input id="font" list="font-list" data-style="font" placeholder="系统默认，或输入字体名称" autocomplete="off" maxlength="100">
@@ -108,13 +166,11 @@
             </datalist>
           </label>
           <div class="sliders">
-            <label>字号 <output for="size"></output><input id="size" data-style="size" type="range" min="12" max="150" step="1" data-unit="px"></label>
-            <label>维持时间 <output for="hold"></output><input id="hold" data-style="hold" type="range" min=".5" max="30" step=".1" data-unit="s"></label>
-            <label>描边 <output for="outline"></output><input id="outline" data-style="outline" type="range" min="0" max="24" step="1" data-unit="px"></label>
-            <label>投影 <output for="shadow"></output><input id="shadow" data-style="shadow" type="range" min="0" max="100" step="1" data-unit="%"></label>
-            <label>投影模糊 <output for="blur"></output><input id="blur" data-style="blur" type="range" min="0" max="16" step="1" data-unit="px"></label>
-            <label>投影距离 <output for="distance"></output><input id="distance" data-style="distance" type="range" min="0" max="32" step="1" data-unit="px"></label>
-            <label>字距 <output for="letter-spacing"></output><input id="letter-spacing" data-style="letterSpacing" type="range" min=".8" max="1.5" step=".01" data-unit="×"></label>
+            <label class="range-row"><span>维持时间</span><input id="hold" data-style="hold" type="range" min=".5" max="30" step=".1" data-unit="s"><output for="hold"></output></label>
+            <label class="range-row"><span>描边</span><input id="outline" data-style="outline" type="range" min="0" max="24" step="1" data-unit="px"><output for="outline"></output></label>
+            <label class="range-row"><span>投影</span><input id="shadow" data-style="shadow" type="range" min="0" max="100" step="1" data-unit="%"><output for="shadow"></output></label>
+            <label class="range-row"><span>投影模糊</span><input id="blur" data-style="blur" type="range" min="0" max="16" step="1" data-unit="px"><output for="blur"></output></label>
+            <label class="range-row"><span>投影距离</span><input id="distance" data-style="distance" type="range" min="0" max="32" step="1" data-unit="px"><output for="distance"></output></label>
           </div>
           <div class="colors">
             <label>文字颜色 <input data-style="textColor" type="color"></label>

@@ -7,7 +7,7 @@ use std::{
     net::ToSocketAddrs,
     path::Path,
     sync::{
-        atomic::{AtomicBool, AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
         Condvar, Mutex,
     },
     thread,
@@ -19,6 +19,7 @@ use crate::models::Asset;
 
 const BLOCK: u64 = 4 * 1024 * 1024;
 pub type Report<'a> = &'a (dyn Fn(String) + Sync);
+pub type Progress<'a> = &'a (dyn Fn(&'static str, u64) + Sync);
 
 pub fn present(root: &Path, models: &[Asset]) -> bool {
     models
@@ -27,6 +28,16 @@ pub fn present(root: &Path, models: &[Asset]) -> bool {
 }
 
 pub fn run(root: &Path, models: &[Asset], report: Report<'_>, cancel: &AtomicBool) -> Result<()> {
+    run_with_progress(root, models, report, cancel, &|_, _| {})
+}
+
+pub fn run_with_progress(
+    root: &Path,
+    models: &[Asset],
+    report: Report<'_>,
+    cancel: &AtomicBool,
+    progress: Progress<'_>,
+) -> Result<()> {
     fs::create_dir_all(root)?;
     let guard = OpenOptions::new()
         .create(true)
@@ -39,7 +50,7 @@ pub fn run(root: &Path, models: &[Asset], report: Report<'_>, cancel: &AtomicBoo
         thread::scope(|scope| {
             let work: Vec<_> = batch
                 .iter()
-                .map(|asset| scope.spawn(move || install(root, asset, report, cancel)))
+                .map(|asset| scope.spawn(move || install(root, asset, report, cancel, progress)))
                 .collect();
             for worker in work {
                 worker.join().map_err(|_| anyhow!("模型下载任务中断"))??;
@@ -72,9 +83,17 @@ fn valid(path: &Path, model: &Asset, cancel: &AtomicBool) -> Result<bool> {
     Ok(format!("{:x}", hash.finalize()) == model.hash)
 }
 
-fn install(root: &Path, model: &Asset, report: Report<'_>, cancel: &AtomicBool) -> Result<()> {
+fn install(
+    root: &Path,
+    model: &Asset,
+    report: Report<'_>,
+    cancel: &AtomicBool,
+    progress: Progress<'_>,
+) -> Result<()> {
+    let advance = |bytes| progress(model.path, bytes);
     let target = root.join(model.path);
     if valid(&target, model, cancel)? {
+        advance(model.size);
         report(format!("模型已通过校验：{}", model.path));
         return Ok(());
     }
@@ -89,14 +108,20 @@ fn install(root: &Path, model: &Asset, report: Report<'_>, cancel: &AtomicBool) 
         target.file_name().unwrap().to_string_lossy()
     ));
     let result = (|| {
-        if ranges(model, &stage, report, cancel)? && valid(&stage, model, cancel)? {
-            return fs::rename(&stage, &target).map_err(Into::into);
+        if ranges(model, &stage, report, cancel, &advance)? && valid(&stage, model, cancel)? {
+            fs::rename(&stage, &target)?;
+            advance(model.size);
+            return Ok(());
         }
         // 校验失败时用同一来源重取整份，避免继续混用有误的分块。
         for url in &model.sources {
             ensure!(!cancel.load(Ordering::Relaxed), "模型下载已取消");
-            if whole(model, url, &stage, cancel).is_ok() && valid(&stage, model, cancel)? {
-                return fs::rename(&stage, &target).map_err(Into::into);
+            advance(0);
+            if whole(model, url, &stage, cancel, &advance).is_ok() && valid(&stage, model, cancel)?
+            {
+                fs::rename(&stage, &target)?;
+                advance(model.size);
+                return Ok(());
             }
         }
         bail!("所有下载源均未能提供通过校验的模型：{}", model.path);
@@ -164,7 +189,13 @@ fn range(agent: &ureq::Agent, source: &str, size: u64, start: u64, len: u64) -> 
     Ok(bytes)
 }
 
-fn ranges(model: &Asset, target: &Path, report: Report<'_>, cancel: &AtomicBool) -> Result<bool> {
+fn ranges(
+    model: &Asset,
+    target: &Path,
+    report: Report<'_>,
+    cancel: &AtomicBool,
+    advance: &(dyn Fn(u64) + Sync),
+) -> Result<bool> {
     let count = model.size.div_ceil(BLOCK) as usize;
     if count == 1 {
         let (sender, incoming) = std::sync::mpsc::channel();
@@ -200,7 +231,8 @@ fn ranges(model: &Asset, target: &Path, report: Report<'_>, cancel: &AtomicBool)
     let pending = Mutex::new(((0..count).collect::<VecDeque<_>>(), 0_usize));
     let changed = Condvar::new();
     let writer = Mutex::new(file);
-    let completed = AtomicUsize::new(0);
+    let completed = AtomicU64::new(0);
+    let reported = Mutex::new(0);
     thread::scope(|scope| {
         let worker = |source: &str, slot| -> Result<()> {
             let agent = agent(slot, Duration::from_secs(16), source);
@@ -251,8 +283,12 @@ fn ranges(model: &Asset, target: &Path, report: Report<'_>, cancel: &AtomicBool)
                 pending.lock().unwrap().1 -= 1;
                 changed.notify_all();
                 written?;
-                let done = completed.fetch_add(1, Ordering::Relaxed) + 1;
-                if done % 8 == 0 || done == count {
+                let bytes = completed.fetch_add(length, Ordering::Relaxed) + length;
+                let mut last = reported.lock().unwrap();
+                if bytes > *last && (bytes == model.size || bytes - *last >= 8 * BLOCK) {
+                    *last = bytes;
+                    advance(bytes);
+                    let done = bytes.div_ceil(BLOCK);
                     report(format!("{} {done}/{count} 块", model.path));
                 }
             }
@@ -268,10 +304,16 @@ fn ranges(model: &Asset, target: &Path, report: Report<'_>, cancel: &AtomicBool)
         }
         Ok::<_, anyhow::Error>(())
     })?;
-    Ok(completed.load(Ordering::Relaxed) == count)
+    Ok(completed.load(Ordering::Relaxed) == model.size)
 }
 
-fn whole(model: &Asset, source: &str, target: &Path, cancel: &AtomicBool) -> Result<()> {
+fn whole(
+    model: &Asset,
+    source: &str,
+    target: &Path,
+    cancel: &AtomicBool,
+    advance: &dyn Fn(u64),
+) -> Result<()> {
     let agent = agent(0, Duration::from_secs(240), source);
     let mut url = Url::parse(source)?;
     url.set_query(Some("nowsub_download=complete"));
@@ -287,9 +329,13 @@ fn whole(model: &Asset, source: &str, target: &Path, cancel: &AtomicBool) -> Res
         if size == 0 {
             break;
         }
+        let last = total;
         total += size as u64;
         ensure!(total <= model.size, "模型超过预期大小");
         file.write_all(&buffer[..size])?;
+        if total / (8 * BLOCK) > last / (8 * BLOCK) {
+            advance(total);
+        }
     }
     ensure!(total == model.size, "模型长度不符");
     Ok(())

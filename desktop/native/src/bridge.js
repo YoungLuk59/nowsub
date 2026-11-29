@@ -2,6 +2,7 @@
   if (window !== window.top || location.origin !== "https://app.nowsub.invalid") return;
   const pending = new Map();
   const listeners = new Set();
+  document.addEventListener("dragstart", event => event.preventDefault(), { capture: true });
   document.addEventListener("dragover", event => {
     if (!event.dataTransfer?.types.includes("Files")) return;
     event.preventDefault();
@@ -41,12 +42,15 @@
     getInputs: () => call("getInputs"), setInput: value => call("setInput", value),
     setTranslation: value => call("setTranslation", value), copySource: () => call("copySource"),
     selectTranslation: direction => call("selectTranslation", direction),
+    installTranslation: direction => call("installTranslation", direction),
+    uninstallTranslation: direction => call("uninstallTranslation", direction),
     setWindow: value => call("setWindow", value),
     importSkin: () => call("importSkin"),
     selectSkin: id => call("selectSkin", id),
     uninstallSkin: id => call("uninstallSkin", id),
     openSkinLink: id => call("openSkinLink", id),
     setSkinValues: values => call("setSkinValues", values),
+    resetSkinStyle: () => call("resetSkinStyle"),
     skin: Object.freeze({
       get: () => call("getSkinState"),
       set: values => call("setSkinValues", values),

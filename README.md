@@ -21,7 +21,7 @@ pwsh -File scripts/build.ps1 -Fx -Volcengine -Models '模型目录'
 
 声核 FX 默认从 `%LOCALAPPDATA%\NowSub\runtime` 查找安装版。也可以在启动声核前用 `NOWSUB_HOME` 指定便携版所在目录。将 `dist/NowSub-v0.1.6.fx.audcore` 加入声核通道，再点「打开实时字幕」。FX 原样传递宿主音频。
 
-开启「实时翻译」后，按实际识别语言启用中→日、日→中或粤→普通话。部署本机翻译运行组件和配置模型下载镜像的方法见[本地模型](docs/models.md)。字幕组件可导入带版本号的 [.skin.nowsub 皮肤](docs/skins.md)。
+在「实时翻译」页分别安装所需方向，可同时启用中→日、日→中、粤→普通话。程序按识别语言匹配已启用的方向。部署本机翻译运行组件和配置模型下载镜像的方法见[本地模型](docs/models.md)。字幕组件可导入带版本号的 [.skin.nowsub 皮肤](docs/skins.md)。
 
 ## 火山引擎
 
