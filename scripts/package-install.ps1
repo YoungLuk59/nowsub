@@ -46,15 +46,10 @@ $translatorSource = Join-Path $RuntimeDirectory $translator
 if (Test-Path -LiteralPath $translatorSource -PathType Leaf) {
     $files[$translator] = $translatorSource
 }
-foreach ($direction in @('zh-ja', 'ja-zh', 'yue-zh')) {
-    $relative = "$translation/$direction"
-    $directory = Join-Path $RuntimeDirectory $relative
-    if (!(Test-Path -LiteralPath $directory -PathType Container)) { continue }
-    foreach ($file in Get-ChildItem -LiteralPath $directory -File) {
-        if ($file.Name -match '^[a-z0-9][a-z0-9._-]*\.(exe|dll)$') {
-            $files["$relative/$($file.Name)"] = $file.FullName
-        }
-    }
+foreach ($direction in @('zh-ja', 'ja-zh')) {
+    $relative = "$translation/$direction/$direction-onnx.exe"
+    $program = Join-Path $RuntimeDirectory $relative
+    if (Test-Path -LiteralPath $program -PathType Leaf) { $files[$relative] = $program }
 }
 foreach ($source in $files.Values) {
     if (!(Test-Path -LiteralPath $source -PathType Leaf)) { throw "Missing runtime file: $source" }

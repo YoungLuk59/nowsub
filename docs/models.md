@@ -34,10 +34,10 @@ $download.ExitCode
 
 打开开关时从程序组件目录装入翻译模块。第一次识别到中文、日语或粤语后，才准备对应引擎。翻译模型与识别模型使用同一个下载器。发布包不携带模型。
 
-- 粤语转普通话为腾讯 HY-MT1.5 Q4_K_M。源清单包含 [Hugging Face](https://huggingface.co/tencent/HY-MT1.5-1.8B-GGUF)、[HF Mirror](https://hf-mirror.com/tencent/HY-MT1.5-1.8B-GGUF)、[ModelScope](https://modelscope.cn/models/Tencent-Hunyuan/HY-MT1.5-1.8B-GGUF)、[备用 Hugging Face 仓库](https://huggingface.co/zanish-labs/HY-MT1.5-1.8B-GGUF)及其 HF Mirror、[Ollama Registry](https://registry.ollama.ai/v2/Dreagonmon/hy-mt1.5/manifests/1.8b)。配套引擎需要 NVIDIA GPU。遵守[腾讯模型许可](https://huggingface.co/tencent/HY-MT1.5-1.8B-GGUF/blob/0d49e6cb9e01f6c0896186fc3c6f261cac94f9dd/License.txt)。
+- 粤语转普通话使用腾讯 HY-MT1.5 Q4_K_M 和 CPU 版 llama.cpp。首次使用时从 [llama.cpp 官方发行页](https://github.com/ggml-org/llama.cpp/releases/tag/b12843) 自动下载并校验引擎，再准备模型。模型来源包括 [Hugging Face](https://huggingface.co/tencent/HY-MT1.5-1.8B-GGUF)、[HF Mirror](https://hf-mirror.com/tencent/HY-MT1.5-1.8B-GGUF)、[ModelScope](https://modelscope.cn/models/Tencent-Hunyuan/HY-MT1.5-1.8B-GGUF)、[备用 Hugging Face 仓库](https://huggingface.co/zanish-labs/HY-MT1.5-1.8B-GGUF)及其 HF Mirror、[Ollama Registry](https://registry.ollama.ai/v2/Dreagonmon/hy-mt1.5/manifests/1.8b)。遵守[腾讯模型许可](https://huggingface.co/tencent/HY-MT1.5-1.8B-GGUF/blob/0d49e6cb9e01f6c0896186fc3c6f261cac94f9dd/License.txt)。
 - 中日双向为 Marian INT8。两套词表各有六个可互换的直链。来源为 [中→日](https://huggingface.co/shun89/opus-mt-zh-ja)、[日→中](https://huggingface.co/shun89/opus-mt-ja-zh) 和 [日→中备用仓库](https://huggingface.co/suirenka/opus-mt-ja-zh)，均包含 Hugging Face 和 HF Mirror。
 - 当前 Marian 编码器和解码器是验证过的本地导出版本。上游的[中→日原始权重](https://huggingface.co/shun89/opus-mt-zh-ja/blob/8cf1db76350924be2aa40817e54ccdf411436592/pytorch_model.bin)和[日→中原始权重](https://huggingface.co/shun89/opus-mt-ja-zh/blob/0728b51b9be02330f7bce262a4d47f611fd3a2a4/pytorch_model.bin)为 PyTorch。原始权重已通过分块验证。现有四个 ONNX 文件的同 SHA-256 公开镜像仍待确认。
 
 维护者拿到同 SHA-256 的长期 HTTPS 直链后，可用 `-TranslationSources` 将镜像清单带入安装包和便携包。以 `zh-ja/encoder_model.onnx`、`zh-ja/decoder_model.onnx`、`ja-zh/encoder_model.onnx`、`ja-zh/decoder_model.onnx` 为键，每个值为直链数组。客户端会自动读发布包中的清单。
 
-构建时可用 `-ZhJaRuntime`、`-JaZhRuntime`、`-YueZhRuntime` 指定已有翻译程序目录。打包只复制这些目录下的 EXE 和 DLL。开发测试也可通过 `NOWSUB_ZH_JA_HOME`、`NOWSUB_JA_ZH_HOME`、`NOWSUB_YUE_ZH_HOME` 复用各自已准备好的本机引擎与模型。
+构建时可用 `-ZhJaRuntime`、`-JaZhRuntime` 指定中日翻译程序目录。打包复制其中的原生 ONNX 可执行文件。开发测试可通过 `NOWSUB_ZH_JA_HOME`、`NOWSUB_JA_ZH_HOME` 复用已准备好的中日引擎与模型。

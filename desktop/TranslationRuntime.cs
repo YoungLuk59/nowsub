@@ -14,7 +14,7 @@ namespace NowSub.Desktop
         {
             new("zh-ja", "zh-ja-onnx.exe", "ZH_JA", 8090),
             new("ja-zh", "ja-zh-onnx.exe", "JA_ZH", 8091),
-            new("yue-zh", "HY-MT-API-Guard.exe", "YUE_ZH", 8085)
+            new("yue-zh", null, "YUE_ZH", 8085)
         };
         private readonly Process[] owned = new Process[Providers.Length];
         private readonly SemaphoreSlim launch = new(1);
@@ -54,33 +54,26 @@ namespace NowSub.Desktop
             try
             {
                 if (await Healthy(port, stop)) return;
-                string supplied = Environment.GetEnvironmentVariable(prefix + "_HOME");
+                bool hy = provider.Name == "yue-zh";
+                string supplied = hy ? null : Environment.GetEnvironmentVariable(prefix + "_HOME");
                 string home = supplied ?? Path.Combine(AppPaths.Runtime, "components", "translation", provider.Name);
-                string executable = Path.Combine(home, provider.Executable);
+                string executable = hy
+                    ? await CantoneseEngine.Prepare(AppPaths.State, report, stop)
+                    : Path.Combine(home, provider.Executable);
                 if (!File.Exists(executable)) throw new IOException($"缺少 {provider.Name} 翻译程序");
-                bool hy = index == 2;
                 string models = supplied != null
-                    ? hy ? home : Path.Combine(home, "onnx-int8")
+                    ? Path.Combine(home, "onnx-int8")
                     : Path.Combine(AppPaths.Models, "translation", provider.Name);
-                if (hy && supplied == null)
-                {
-                    // 现有 HY 守卫从程序同目录读取 GGUF。
-                    Directory.CreateDirectory(models);
-                    foreach (string file in Directory.EnumerateFiles(home))
-                    {
-                        string target = Path.Combine(models, Path.GetFileName(file));
-                        if (!File.Exists(target) && Path.GetExtension(file).ToLowerInvariant() is ".exe" or ".dll")
-                            File.Copy(file, target);
-                    }
-                    executable = Path.Combine(models, provider.Executable);
-                    home = models;
-                }
 
                 await ModelDownload.Run(models, TranslationModels.For(provider.Name), report, stop);
                 if (await Healthy(port, stop)) return;
                 stop.ThrowIfCancellationRequested();
-                var info = new ProcessStartInfo(executable) { WorkingDirectory = home, UseShellExecute = false, CreateNoWindow = true };
-                string[] args = hy ? new[] { "--listen", $"127.0.0.1:{port}" }
+                var info = new ProcessStartInfo(executable)
+                    { WorkingDirectory = Path.GetDirectoryName(executable), UseShellExecute = false, CreateNoWindow = true };
+                string[] args = hy ? new[] { "--model", Path.Combine(models, TranslationModels.HyFile),
+                    "--alias", "local-small-chat", "--host", "127.0.0.1", "--port", port.ToString(),
+                    "--device", "none", "--n-gpu-layers", "0", "--threads", "2", "--threads-batch", "2",
+                    "--ctx-size", "2048", "--parallel", "1", "--jinja", "--no-webui" }
                     : new[] { "--model-dir", models, "--port", port.ToString(), "--threads", "1" };
                 foreach (string arg in args) info.ArgumentList.Add(arg);
                 owned[index]?.Dispose();

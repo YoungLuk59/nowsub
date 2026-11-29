@@ -10,7 +10,7 @@ namespace NowSub.Desktop
     {
         private const string JapaneseSp = "25103859c8bbbe317e69b07551c55c53dc7943eebf078c56fbf5bc7f96d63289";
         private const string ChineseSp = "fe81460cde65383464718c26789ff8c5d818719c3f2c2c3cd36f42532579c56e";
-        private const string HyFile = "HY-MT1.5-1.8B-Q4_K_M.gguf";
+        internal const string HyFile = "HY-MT1.5-1.8B-Q4_K_M.gguf";
         private const string HyRepository = "tencent/HY-MT1.5-1.8B-GGUF/resolve/0d49e6cb9e01f6c0896186fc3c6f261cac94f9dd/";
         private static string[] Hf(string file) => new[] { "https://huggingface.co/" + file, "https://hf-mirror.com/" + file };
 

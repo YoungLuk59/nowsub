@@ -1,5 +1,5 @@
 param([switch]$Fx, [switch]$Volcengine, [switch]$Test, [string]$Models, [string]$TargetDirectory,
-    [string]$RuntimeDirectory, [string]$ZhJaRuntime, [string]$JaZhRuntime, [string]$YueZhRuntime, [string]$TranslationSources)
+    [string]$RuntimeDirectory, [string]$ZhJaRuntime, [string]$JaZhRuntime, [string]$TranslationSources)
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
@@ -38,13 +38,13 @@ try {
     if ($TranslationSources) {
         Copy-Item -LiteralPath $TranslationSources -Destination (Join-Path $translation 'sources.json')
     }
-    $providerRoots = @{ 'zh-ja' = $ZhJaRuntime; 'ja-zh' = $JaZhRuntime; 'yue-zh' = $YueZhRuntime }
+    $providerRoots = @{ 'zh-ja' = $ZhJaRuntime; 'ja-zh' = $JaZhRuntime }
     foreach ($provider in $providerRoots.Keys) {
         if (!$providerRoots[$provider]) { continue }
         $destination = Join-Path $translation $provider
         New-Item -ItemType Directory -Force $destination | Out-Null
-        Get-ChildItem -LiteralPath $providerRoots[$provider] -File | Where-Object Extension -In @('.exe', '.dll') |
-            ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $destination }
+        $program = $provider + '-onnx.exe'
+        Copy-Item -LiteralPath (Join-Path $providerRoots[$provider] $program) -Destination $destination
     }
 
     $project = (Get-ChildItem -LiteralPath 'desktop' -Filter '*.csproj').FullName

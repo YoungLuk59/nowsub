@@ -8,6 +8,6 @@
 | 日语 | 日 → 中 | 8091 | `NOWSUB_JA_ZH_PORT` |
 | 粤语 | 粤 → 中 | 8085 | `NOWSUB_YUE_ZH_PORT` |
 
-API 调用仅限 IPv4 回环。中日双向使用 Marian ONNX 服务。粤语使用 HY-MT 的公开守卫端口，沿用它的输入与输出过滤。
+API 调用仅限 IPv4 回环。中日双向使用 Marian ONNX 服务。粤语使用 CPU 版 llama.cpp 提供的 HY-MT 推理接口。
 
 命令行指定 `--translator local --target-language auto` 使用自动方向。用 `ja` 或 `zh` 可限制译文语言。

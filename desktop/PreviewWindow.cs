@@ -446,8 +446,9 @@ namespace NowSub.Desktop
             Status("正在准备翻译模型…");
             IProgress<string> progress = new Progress<string>(message =>
             {
-                if (session == translationSession && message.Contains("块", StringComparison.Ordinal))
-                    Status("正在下载翻译模型…");
+                if (session != translationSession) return;
+                if (message == "正在准备粤语翻译引擎…") Status(message);
+                else if (message.Contains("块", StringComparison.Ordinal)) Status("正在下载翻译模型…");
             });
             async Task Run()
             {
