@@ -41,13 +41,9 @@
             <button type="button" id="input-device" aria-labelledby="input-device-label input-device-name input-device-detail" aria-expanded="false" aria-controls="input-device-menu" disabled>
               <span class="input-device-text"><span id="input-device-name" data-i18n="readingDevices">读取设备中…</span><small id="input-device-detail" hidden></small></span>
             </button>
-            <form id="input-device-menu" class="settings-popover input-device-menu" popover aria-labelledby="input-device-label">
+            <div id="input-device-menu" class="settings-popover input-device-menu" popover>
               <div class="input-device-options" role="radiogroup" aria-labelledby="input-device-label"></div>
-              <div class="input-device-footer">
-                <output class="input-device-status" role="status"></output>
-                <button type="submit" class="primary" data-i18n="applyInput">应用</button>
-              </div>
-            </form>
+            </div>
           </div>
           <div class="setting-row setting-pair" id="languages" role="group" aria-labelledby="language-label">
             <span id="language-label" data-i18n="preferredLanguage">优先语言</span>

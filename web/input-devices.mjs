@@ -23,21 +23,26 @@ export function mountInputDevices(row, t, call) {
   const currentDetail = row.querySelector('#input-device-detail');
   const menu = row.querySelector('#input-device-menu');
   const options = menu.querySelector('.input-device-options');
-  const apply = menu.querySelector('button');
-  const status = menu.querySelector('output');
   const isOpen = () => menu.matches(':popover-open');
   let devices = [];
   let active;
-  let pending;
-  let timer;
   let placeholder = 'readingDevices';
 
   function labels(entry) {
     if (entry?.name == null) return [t('systemDefault', '系统默认'), ''];
-    const [name, detail] = splitDeviceName(entry.name.trimEnd());
-    if (!entry.id.startsWith('loopback:')) return [name, detail];
+    const name = entry.name.trimEnd();
+    if (entry.id.startsWith('aud-io:')) {
+      const source = entry.id.slice('aud-io:'.length);
+      const title = name.replace(/^Aud-IO · /, '');
+      const suffix = ` (${source})`;
+      return title.endsWith(suffix)
+        ? [title.slice(0, -suffix.length), `Aud-IO · ${source}`]
+        : [title, 'Aud-IO'];
+    }
+    const [title, detail] = splitDeviceName(name);
+    if (!entry.id.startsWith('loopback:')) return [title, detail];
     const loopback = t('outputLoopback', '输出回环');
-    return [name, detail ? `${loopback} · ${detail}` : loopback];
+    return [title, detail ? `${loopback} · ${detail}` : loopback];
   }
 
   function setText(name, detail, [title, subtitle]) {
@@ -85,82 +90,62 @@ export function mountInputDevices(row, t, call) {
     if (isOpen()) menu.hidePopover();
   }
 
-  function finish(success) {
-    pending = undefined;
-    clearTimeout(timer);
-    apply.removeAttribute('aria-disabled');
-    if (success) {
-      if (isOpen()) {
-        close();
-        trigger.focus();
-      }
-    } else {
-      status.value = t('cannotSelectInput', '无法选择此输入。');
-      status.title = status.value;
-    }
-  }
-
   trigger.addEventListener('click', () => {
     if (isOpen()) {
       close();
       return;
     }
-    status.value = status.title = '';
-    renderOptions(pending ?? active?.id);
+    renderOptions();
     const anchor = trigger.getBoundingClientRect();
-    const below = innerHeight - anchor.bottom - 9;
-    const above = anchor.top - 9;
-    const openBelow = below >= Math.min(300, above);
+    const inset = 8;
     menu.style.width = `${anchor.width}px`;
     menu.style.left = `${anchor.left}px`;
-    menu.style.maxHeight = `${Math.min(320, openBelow ? below : above)}px`;
-    menu.style.top = openBelow ? `${anchor.bottom + 5}px` : 'auto';
-    menu.style.bottom = openBelow ? 'auto' : `${innerHeight - anchor.top + 5}px`;
+    menu.style.maxHeight = `${innerHeight - inset * 2}px`;
+    menu.style.top = `${anchor.top}px`;
     menu.showPopover({ source: trigger });
+    menu.style.top = `${Math.max(inset, Math.min(anchor.top, innerHeight - inset - menu.offsetHeight))}px`;
     const choice = options.querySelector('input:checked') ?? options.querySelector('input');
     choice?.focus({ preventScroll: true });
-    choice?.parentElement.scrollIntoView({ block: 'nearest' });
+    if (options.scrollHeight > options.clientHeight) choice?.parentElement.scrollIntoView({ block: 'nearest' });
   });
   menu.addEventListener('toggle', () => trigger.setAttribute('aria-expanded', String(isOpen())));
+  document.addEventListener('pointerdown', event => {
+    if (isOpen() && !menu.contains(event.target) && !trigger.contains(event.target)) close();
+  }, { capture: true });
   row.closest('.settings-content').addEventListener('scroll', close, { passive: true });
   window.addEventListener('resize', close);
-  options.addEventListener('change', () => { status.value = status.title = ''; });
 
-  menu.addEventListener('submit', async event => {
-    event.preventDefault();
-    const selected = options.querySelector('input:checked')?.value;
-    if (!selected || pending) return;
-    if (selected === active?.id) {
-      finish(true);
-      return;
-    }
-    pending = selected;
-    apply.setAttribute('aria-disabled', 'true');
-    timer = setTimeout(() => finish(false), 5000);
-    if (await call('setInput', selected) === undefined && pending === selected) finish(false);
+  function select(event) {
+    if (!isOpen() || !event.target.matches('input[type="radio"]')) return;
+    const selected = event.target.value;
+    close();
+    trigger.focus();
+    if (selected !== (active ?? devices[0])?.id) void call('setInput', selected);
+  }
+
+  options.addEventListener('click', select);
+  options.addEventListener('change', select);
+  options.addEventListener('keydown', event => {
+    if (event.key === 'Enter') select(event);
+    if (event.key === 'Tab') close();
   });
 
   return {
     update(item) {
       const next = Array.isArray(item.devices) ? item.devices.filter(entry => typeof entry?.id === 'string') : [];
-      if (item.error && !next.length && devices.length) {
-        if (pending) finish(false);
-        return;
-      }
+      if (item.error && !next.length && devices.length) return;
       devices = item.selectable === false ? [] : next;
       active = devices.find(entry => entry.id === item.active)
         ?? devices.find(entry => entry.name != null && !entry.id.startsWith('loopback:') && entry.name === item.active);
       trigger.disabled = !devices.length;
       placeholder = item.error ? 'deviceError' : 'upstreamAudio';
       renderTrigger();
-      if (pending && item.error) finish(false);
-      else if (pending && active?.id === pending) finish(true);
       if (trigger.disabled) close();
-      else if (isOpen()) renderOptions(options.querySelector('input:checked')?.value ?? active?.id);
+      else if (isOpen()) renderOptions();
     },
     updateNames() {
       renderTrigger();
-      if (isOpen()) renderOptions(options.querySelector('input:checked')?.value);
+      if (isOpen()) renderOptions();
     }
   };
 }

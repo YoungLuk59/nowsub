@@ -22,7 +22,6 @@
   "upstreamAudio": ["由上游提供音频", "ホストからの音声", "Audio from host", "音訊由上游提供", "호스트에서 오디오 제공"],
   "systemDefault": ["系统默认", "既定", "System default", "系統預設", "시스템 기본값"],
   "outputLoopback": ["输出回环", "出力ループ", "Loopback", "輸出回環", "출력 루프백"],
-  "applyInput": ["应用", "適用", "Apply", "套用", "적용"],
   "preferredLanguage": ["优先语言", "優先言語", "Language", "優先語言", "우선 언어"],
   "auto": ["自动", "自動", "Auto", "自動", "자동"],
   "zh": ["中文", "中国語", "Chinese", "中文", "중국어"],
