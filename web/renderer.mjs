@@ -155,6 +155,65 @@ function resize(canvas, width, height) {
 }
 
 const captionFadeMs = 200;
+const terminalBlinkMs = 500;
+
+function typedCount(row, now) {
+  return Math.min(row.glyphs.length, row.prefix + Math.floor((now - row.started) / row.step));
+}
+
+function terminalRow(text, previous, now, hold) {
+  if (text === previous?.text) return previous;
+  const glyphs = segments(text, graphemes);
+  const typed = previous ? typedCount(previous, now) : 0;
+  let prefix = 0;
+  while (prefix < typed && prefix < glyphs.length && glyphs[prefix] === previous.glyphs[prefix]) prefix++;
+  const step = Math.min(48, Math.min(680, hold * 550) / Math.max(1, glyphs.length - prefix));
+  return { text, glyphs, prefix, step, started: now };
+}
+
+function paintTerminal(context, rows, cursor, blink, width, height, style, family, dpr) {
+  const left = width * .04;
+  const panelWidth = width * .92;
+  const padding = Math.min(22, width * .045, height * .09);
+  const rowScale = rows.length > 1 ? 1.72 : 1;
+  const size = Math.min(style.size, panelWidth * .2,
+    (height * .88 - padding * 2) / (rowScale * Math.max(1, style.lineHeight)));
+  const lineHeight = size * Math.max(1, style.lineHeight);
+  const bottom = height * .94;
+  const panelHeight = lineHeight * rowScale + padding * 2;
+  context.setTransform(dpr, 0, 0, dpr, 0, 0);
+  context.fillStyle = 'rgba(7, 19, 15, .92)';
+  context.beginPath();
+  if (context.roundRect) context.roundRect(left, bottom - panelHeight, panelWidth, panelHeight, Math.min(8, padding));
+  else context.rect(left, bottom - panelHeight, panelWidth, panelHeight);
+  context.fill();
+  context.textAlign = 'center';
+  context.textBaseline = 'middle';
+  const textLeft = left + padding + size * .9;
+  let y = bottom - panelHeight + padding;
+  for (let i = 0; i < rows.length; i++) {
+    const rowSize = size * (i === 0 ? 1 : .72);
+    const center = y + lineHeight * (i === 0 ? .5 : .36);
+    y += lineHeight;
+    if (rows[i] === null) continue;
+    context.font = `700 ${rowSize}px ${family}`;
+    const spacing = (style.letterSpacing - 1) * rowSize;
+    if ('letterSpacing' in context) context.letterSpacing = `${spacing}px`;
+    const measure = value => measureSpaced(context, value, spacing);
+    const cursorWidth = rowSize * .48;
+    const limit = Math.max(1, left + panelWidth - padding - textLeft - cursorWidth - rowSize * .13);
+    const line = fitCaptionTail(rows[i], limit, measure);
+    const lineWidth = Math.min(limit, measure(line));
+    context.fillStyle = '#6be7a1';
+    context.fillText('>', left + padding + rowSize * .29, center, size * .72);
+    context.fillStyle = style.textColor;
+    if (line) paintLine(context, line, textLeft + lineWidth / 2, center, limit, false, spacing);
+    if (i === cursor && blink) {
+      context.fillStyle = '#6be7a1';
+      context.fillRect(textLeft + lineWidth + rowSize * .1, center - rowSize * .37, cursorWidth, rowSize * .74);
+    }
+  }
+}
 
 function drawFillBackground(context, image, width, height) {
   const { naturalWidth, naturalHeight } = image;
@@ -225,6 +284,8 @@ export function createRenderer(container, raster = container.querySelector('#ras
   let fontSource;
   let fontFace;
   let fontSerial = 0;
+  let terminalRows = [];
+  let terminalTimer;
 
   function cancelFade() {
     clearTimeout(hideTimer);
@@ -311,13 +372,15 @@ export function createRenderer(container, raster = container.querySelector('#ras
     }
   }
 
-  function draw(captions, style) {
-    previous = [captions, style];
+  function draw(captions, style, translationPlaceholder) {
+    previous = [captions, style, translationPlaceholder];
+    clearTimeout(terminalTimer);
     updateAssets(style);
     const texts = captions.filter(Boolean);
     const { width, height } = container.getBoundingClientRect();
     const ready = !imageSource || background || backgroundFailed;
     const visible = Boolean(ready && texts.length && width && height);
+    if (!visible || !style.terminal) terminalRows = [];
     if (visible !== showingCaption) {
       if (visible || (!texts.length && width && height)) {
         fadeCaption(visible);
@@ -341,6 +404,28 @@ export function createRenderer(container, raster = container.querySelector('#ras
     if (!initialized) {
       initialized = true;
       try { backend = initializeGl(composite); } catch { backend = null; }
+    }
+
+    if (style.terminal) {
+      const now = performance.now();
+      const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      terminalRows = texts.map((text, index) => translationPlaceholder && index === 1
+        ? null : terminalRow(text, terminalRows[index], now, style.hold));
+      const counts = terminalRows.map(row => row && (reduced ? row.glyphs.length : typedCount(row, now)));
+      const typing = terminalRows.findIndex((row, index) => row && counts[index] < row.glyphs.length);
+      const cursor = typing < 0 ? terminalRows.findLastIndex(Boolean) : typing;
+      const elapsed = now - terminalRows[cursor].started;
+      const blink = reduced || typing >= 0 || Math.floor(elapsed / terminalBlinkMs) % 2 === 0;
+      const family = [fontFace?.family, style.font && JSON.stringify(style.font), 'monospace'].filter(Boolean).join(', ');
+      paintTerminal(context, terminalRows.map((row, index) => row && row.glyphs.slice(0, counts[index]).join('')),
+        cursor, blink, width, height, style, family, dpr);
+      present(true);
+      if (!reduced) {
+        const delay = typing < 0 ? terminalBlinkMs - elapsed % terminalBlinkMs
+          : Math.max(32, terminalRows[typing].step);
+        terminalTimer = setTimeout(() => draw(...previous), delay);
+      }
+      return;
     }
 
     const fillWindow = Boolean(background && style.backgroundFill);

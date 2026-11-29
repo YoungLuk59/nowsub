@@ -403,6 +403,7 @@ impl Library {
         }
         style["backgroundImage"] = json!(self.backgrounds.get(self.active()));
         style["backgroundFill"] = json!(skin["backgroundFill"].as_bool().unwrap_or(false));
+        style["terminal"] = json!(skin["terminal"].as_bool().unwrap_or(false));
         let values = self.values();
         if let Some(fields) = skin["settings"].as_array() {
             for field in fields {
@@ -491,6 +492,13 @@ fn read_package(file: &Path) -> Result<SkinPackage> {
     );
     let cover = skin["preview"].as_str().context("皮肤缺少矩形封面文件")?;
     let cover = skin_image(&mut zip, cover, MAX_COVER, 1536).context("皮肤封面无效")?;
+    if let Some(terminal) = skin.get("terminal") {
+        ensure!(
+            terminal.is_boolean()
+                && (terminal.as_bool() == Some(false) || skin["background"].is_null()),
+            "命令提示行皮肤使用内置背景"
+        );
+    }
     if let Some(fill) = skin.get("backgroundFill") {
         ensure!(
             fill.is_boolean() && skin["background"].is_string(),

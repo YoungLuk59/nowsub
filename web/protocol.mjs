@@ -1,5 +1,5 @@
 export const defaultStyle = Object.freeze({
-  font: null, hue: 116, fontFile: null, backgroundImage: null, backgroundFill: false, size: 50, hold: 4, outline: 8, shadow: 55, blur: 5, distance: 3,
+  font: null, hue: 116, fontFile: null, backgroundImage: null, backgroundFill: false, terminal: false, size: 50, hold: 4, outline: 8, shadow: 55, blur: 5, distance: 3,
   textColor: '#ffffff', outlineColor: '#000000', letterSpacing: 1.1, lineHeight: 1.18,
 });
 
@@ -27,6 +27,7 @@ export function mergeStyle(current, update) {
     } catch { /* Keep the previous font resource. */ }
   }
   if (typeof update.backgroundFill === 'boolean') result.backgroundFill = update.backgroundFill;
+  if (typeof update.terminal === 'boolean') result.terminal = update.terminal;
   if (update.backgroundImage === null) result.backgroundImage = null;
   if (typeof update.backgroundImage === 'string' && update.backgroundImage.length <= 60 * 1024 + 'data:image/webp;base64,'.length
       && /^data:image\/(png|webp);base64,[a-z\d+/]+={0,2}$/i.test(update.backgroundImage)) {

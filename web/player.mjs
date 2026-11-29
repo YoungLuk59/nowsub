@@ -24,6 +24,7 @@ if (settings) {
   let expiry = 0;
   let persistent = false;
   let awaitingFinalTranslation = false;
+  let translationPlaceholder = false;
   let editing = false;
   let hovering = false;
   let loading = false;
@@ -39,7 +40,8 @@ if (settings) {
     if (!persistent && remaining <= 0) lines = [];
     const hasLines = lines.some(Boolean);
     const preview = editing && (!hasLines || persistent);
-    draw(loading ? [] : preview ? captionPreview(previewLanguage, previewTranslation) : lines, style);
+    draw(loading ? [] : preview ? captionPreview(previewLanguage, previewTranslation) : lines, style,
+      !preview && translationPlaceholder);
     if (hasLines && !persistent) expiry = setTimeout(redraw, Math.max(1, remaining));
   }
 
@@ -69,6 +71,8 @@ if (settings) {
       redraw();
     } else if (message?.type === 'caption') {
       lines = captionLines(data);
+      translationPlaceholder = (data?.translation?.pending === true || data?.translation?.unavailable === true)
+        && !(typeof data.translation.text === 'string' && data.translation.text.trim());
       awaitingFinalTranslation = data?.translation?.pending === true && Number.isFinite(data?.dur);
       persistent = Boolean(host && data?.demo === true);
       const timestamp = data?.at ?? message.at;

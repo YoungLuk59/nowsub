@@ -15,6 +15,7 @@ pub struct CaptionStyle {
     font_file: Option<String>,
     background_image: Option<String>,
     background_fill: bool,
+    terminal: bool,
     hue: u8,
     size: f64,
     hold: f64,
@@ -35,6 +36,7 @@ impl Default for CaptionStyle {
             font_file: None,
             background_image: None,
             background_fill: false,
+            terminal: false,
             hue: 116,
             size: 50.0,
             hold: 4.0,
@@ -89,6 +91,9 @@ impl CaptionStyle {
         }
         if let Some(fill) = patch["backgroundFill"].as_bool() {
             self.background_fill = fill;
+        }
+        if let Some(terminal) = patch["terminal"].as_bool() {
+            self.terminal = terminal;
         }
         if let Some(value) = patch.get("backgroundImage") {
             if value.is_null() {
@@ -249,7 +254,9 @@ mod tests {
         let path = directory.join("caption-style.json");
         let mut style = StyleState::at_path(Some(path.clone()));
         assert_eq!(style.value.letter_spacing, 1.1);
-        assert!(style.apply(&json!({"size": 999, "font": "Arial", "textColor": "#AA7702"})));
+        assert!(style.apply(
+            &json!({"size": 999, "font": "Arial", "textColor": "#AA7702", "terminal": true})
+        ));
         style.save_pending(true);
         assert!(style.apply(&json!({"hold": 0.75, "font": null, "outlineColor": "inherit"})));
         style.save_pending(true);
@@ -266,6 +273,7 @@ mod tests {
         assert_eq!(loaded.value.font, None);
         assert_eq!(loaded.value.text_color, "#aa7702");
         assert_eq!(loaded.value.outline_color, "#000000");
+        assert!(loaded.value.terminal);
         assert_eq!(loaded.value.letter_spacing, 1.18);
         assert_eq!(loaded.value.line_height, 1.4);
         fs::remove_file(directory.join("caption-style.json")).unwrap();
