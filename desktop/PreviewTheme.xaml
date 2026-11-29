@@ -31,12 +31,12 @@
     </Setter>
   </Style>
 
-  <Style TargetType="RadioButton" x:Key="LanguageTab">
+  <Style TargetType="ToggleButton" x:Key="LanguageTab">
     <Setter Property="Foreground" Value="{StaticResource Muted}" />
     <Setter Property="Cursor" Value="Hand" />
     <Setter Property="Template">
       <Setter.Value>
-        <ControlTemplate TargetType="RadioButton">
+        <ControlTemplate TargetType="ToggleButton">
           <Border x:Name="Face" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" CornerRadius="5">
             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
           </Border>

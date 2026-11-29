@@ -1,11 +1,14 @@
 using System;
 using System.ComponentModel;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -31,7 +34,15 @@ namespace NowSub.Desktop
         private readonly TextBlock feedback;
         private readonly Uri address;
         private readonly bool hostInput;
-        private readonly Process localCore;
+        private Process localCore;
+        private readonly Func<Action<string>, CancellationToken, Task<Process>> beginCore;
+        private readonly CancellationTokenSource lifetime = new();
+        private readonly TranslationRuntime translation = new();
+        private readonly List<Task> pendingTranslation = new();
+        private readonly HashSet<string> preparedLanguages = new();
+        private CancellationTokenSource translationSession;
+        private CheckBox translationSwitch;
+        private string preparingCore;
         private readonly ContextMenu inputs = new ContextMenu();
         private readonly DispatcherTimer hoverTimer;
         private readonly DispatcherTimer hideTimer;
@@ -66,13 +77,14 @@ namespace NowSub.Desktop
         [DllImport("user32.dll")]
         private static extern IntPtr GetForegroundWindow();
 
-        public PreviewWindow(SourceServer server, Uri address, bool demo, bool hostInput = false, Process localCore = null)
+        public PreviewWindow(SourceServer server, Uri address, bool demo, bool hostInput = false,
+            Func<Action<string>, CancellationToken, Task<Process>> beginCore = null)
         {
             this.server = server;
             this.address = address;
             this.hostInput = hostInput;
             this.demo = demo;
-            this.localCore = localCore;
+            this.beginCore = beginCore;
             Title = "NowSub 实时字幕";
             Width = 900;
             Height = 300;
@@ -134,13 +146,14 @@ namespace NowSub.Desktop
             hideTimer.Tick += (_, _) => Expire();
             hoverTimer = new DispatcherTimer(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(25) };
             hoverTimer.Tick += (_, _) => CheckHover();
-            Loaded += (_, _) =>
+            Loaded += async (_, _) =>
             {
                 panel.Owner = this;
                 PositionPanel();
                 hoverTimer.Start();
                 Connect();
                 QueueRender();
+                if (beginCore != null) await InitializeCore();
             };
             LocationChanged += (_, _) => PositionPanel();
             SizeChanged += (_, _) => PlaceCaption();
@@ -151,6 +164,11 @@ namespace NowSub.Desktop
                 hideTimer.Stop();
                 connectionRevision++;
                 connection?.Dispose();
+                lifetime.Cancel();
+                translationSession?.Cancel();
+                TranslationRuntime.Stop(localCore);
+                translation.StopOwned();
+                _ = Task.WhenAll(pendingTranslation).ContinueWith(_ => translation.Dispose(), TaskScheduler.Default);
             };
         }
 
@@ -280,10 +298,21 @@ namespace NowSub.Desktop
             ranges.Children.Add(Range("投影距离", 0, CaptionFrame.ShadowTravel, 1, settings.ShadowDistance, "px", value => settings.ShadowDistance = value));
             stack.Children.Add(ranges);
 
-            var colors = new UniformGrid { Columns = hostInput ? 2 : 3, Margin = new Thickness(-7, 4, -7, 0) };
+            var colors = new UniformGrid { Columns = hostInput ? 3 : 4, Margin = new Thickness(-7, 4, -7, 0) };
             colors.Children.Add(ColorSetting("文字颜色", settings.TextColor, color => settings.TextColor = color));
             colors.Children.Add(ColorSetting("描边颜色", settings.OutlineColor, color => settings.OutlineColor = color));
             if (!hostInput) colors.Children.Add(InputSetting());
+            var translate = new StackPanel { Margin = new Thickness(7, 0, 7, 0) };
+            translate.Children.Add(Text("翻译", 12, "Lilac"));
+            translationSwitch = new CheckBox
+            {
+                Content = "实时翻译", Style = (Style)Resources["LanguageTab"],
+                Height = 26, Margin = new Thickness(0, 4, 0, 0), IsEnabled = !demo && address.IsLoopback,
+            };
+            translationSwitch.Checked += (_, _) => EnableTranslation();
+            translationSwitch.Unchecked += (_, _) => DisableTranslation();
+            translate.Children.Add(translationSwitch);
+            colors.Children.Add(translate);
             stack.Children.Add(colors);
 
             var copy = Button("复制网页源地址");
@@ -498,19 +527,102 @@ namespace NowSub.Desktop
             panel.Show();
         }
 
+        private async Task InitializeCore()
+        {
+            IProgress<string> update = new Progress<string>(message =>
+            {
+                if (!shuttingDown) status.Text = preparingCore = message;
+            });
+            try
+            {
+                var child = await beginCore(update.Report, lifetime.Token);
+                if (shuttingDown) TranslationRuntime.Stop(child);
+                else
+                {
+                    localCore = child;
+                    preparingCore = null;
+                }
+            }
+            catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { }
+            catch (Exception error) when (error is IOException or Win32Exception or UnauthorizedAccessException)
+            {
+                status.Text = preparingCore = error.Message;
+            }
+        }
+
+        private void EnableTranslation()
+        {
+            try
+            {
+                TranslationRuntime.EnsureModule();
+                translationSession = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+                preparedLanguages.Clear();
+                pendingTranslation.RemoveAll(task => task.IsCompleted);
+                connection?.SetTranslation(true);
+                feedback.Text = "准备翻译";
+                PrepareTranslation(current?.lang);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                translationSwitch.IsChecked = false;
+                feedback.Text = error.Message;
+            }
+        }
+
+        private void DisableTranslation()
+        {
+            var previous = translationSession;
+            translationSession = null;
+            if (previous != null)
+            {
+                previous.Cancel();
+                _ = Task.WhenAll(pendingTranslation).ContinueWith(_ => previous.Dispose(), TaskScheduler.Default);
+            }
+            connection?.SetTranslation(false);
+            feedback.Text = "";
+            QueueRender();
+        }
+
+        private void PrepareTranslation(string language)
+        {
+            var session = translationSession;
+            if (session == null || !TranslationRuntime.Supports(language) || !preparedLanguages.Add(language)) return;
+            feedback.Text = "正在准备翻译模型…";
+            IProgress<string> progress = new Progress<string>(message =>
+            {
+                if (session == translationSession && message.Contains("块"))
+                    feedback.Text = "正在下载翻译模型…";
+            });
+            async Task Run()
+            {
+                try
+                {
+                    await translation.Prepare(language, progress.Report, session.Token);
+                    if (session == translationSession) feedback.Text = "翻译已就绪";
+                }
+                catch (OperationCanceledException) when (session.IsCancellationRequested) { }
+                catch (Exception error) when (error is IOException or Win32Exception or UnauthorizedAccessException or System.Text.Json.JsonException)
+                {
+                    if (session == translationSession) feedback.Text = error.Message;
+                }
+            }
+            pendingTranslation.Add(Run());
+        }
+
         private void Connect()
         {
             int revision = ++connectionRevision;
             connection = new CaptionConnection(address, recognitionLanguage, nextStatus => Dispatcher.InvokeAsync(() =>
             {
                 if (revision != connectionRevision) return;
-                status.Text = nextStatus == "等待连接" && localCore?.HasExited == true
-                    ? "识别服务已退出，请检查模型与模块" : nextStatus;
+                status.Text = preparingCore ?? (nextStatus == "等待连接" && localCore?.HasExited == true
+                    ? "识别服务已退出，请检查模型与模块" : nextStatus);
                 status.Foreground = Brush(nextStatus == "已连接" ? "Mint" : "Muted");
             }), nextCaption => Dispatcher.InvokeAsync(() =>
             {
                 if (revision != connectionRevision) return;
                 current = nextCaption;
+                PrepareTranslation(current.lang);
                 lastCaption = Stopwatch.GetTimestamp();
                 Expire();
                 QueueRender();
@@ -521,6 +633,14 @@ namespace NowSub.Desktop
             }), snapshot => Dispatcher.InvokeAsync(() =>
             {
                 if (revision == connectionRevision && !hostInput) ShowInputs(snapshot);
+            }), snapshot => Dispatcher.InvokeAsync(() =>
+            {
+                if (revision != connectionRevision || translationSession == null) return;
+                if (snapshot.error != null)
+                {
+                    translationSwitch.IsChecked = false;
+                    feedback.Text = snapshot.error;
+                }
             }));
         }
 
@@ -541,7 +661,8 @@ namespace NowSub.Desktop
             Dispatcher.InvokeAsync(() =>
             {
                 renderQueued = false;
-                string text = current?.text ?? (demo ? DemoText(recognitionLanguage) : null);
+                string text = translationSession != null && !String.IsNullOrWhiteSpace(current?.translation?.text)
+                    ? current.translation.text : current?.text ?? (demo ? DemoText(recognitionLanguage) : null);
                 var frame = CaptionFrame.Draw(text, settings);
                 caption.Source = frame;
                 PlaceCaption();

@@ -1,8 +1,9 @@
-param([switch]$Fx, [switch]$Volcengine, [switch]$Test, [string]$Models, [string]$TargetDirectory)
+param([switch]$Fx, [switch]$Volcengine, [switch]$Test, [string]$Models, [string]$TargetDirectory,
+    [string]$RuntimeDirectory, [string]$ZhJaRuntime, [string]$JaZhRuntime, [string]$YueZhRuntime)
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$runtime = Join-Path $root 'dist/runtime'
+$runtime = if ($RuntimeDirectory) { [IO.Path]::GetFullPath($RuntimeDirectory) } else { Join-Path $root 'dist/runtime' }
 $modules = Join-Path $runtime 'modules'
 $build = Join-Path $root 'build'
 if (!$TargetDirectory) { $TargetDirectory = Join-Path $root 'target' }
@@ -31,6 +32,17 @@ try {
     Copy-Item -LiteralPath (Join-Path $rust 'nowsub_input_device.dll') -Destination (Join-Path $modules 'device.in.nowsub')
     Copy-Item -LiteralPath (Join-Path $rust 'nowsub_input_pcm.dll') -Destination (Join-Path $modules 'pcm.in.nowsub')
     Copy-Item -LiteralPath (Join-Path $rust 'nowsub_asr_sensevoice.dll') -Destination (Join-Path $modules 'sensevoice.asr.nowsub')
+    $translation = Join-Path $runtime 'components/translation'
+    New-Item -ItemType Directory -Force $translation | Out-Null
+    Copy-Item -LiteralPath (Join-Path $rust 'nowsub_translate_local.dll') -Destination (Join-Path $translation 'local.tr.nowsub')
+    $providerRoots = @{ 'zh-ja' = $ZhJaRuntime; 'ja-zh' = $JaZhRuntime; 'yue-zh' = $YueZhRuntime }
+    foreach ($provider in $providerRoots.Keys) {
+        if (!$providerRoots[$provider]) { continue }
+        $destination = Join-Path $translation $provider
+        New-Item -ItemType Directory -Force $destination | Out-Null
+        Get-ChildItem -LiteralPath $providerRoots[$provider] -File | Where-Object Extension -In @('.exe', '.dll') |
+            ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $destination }
+    }
 
     $project = (Get-ChildItem -LiteralPath 'desktop' -Filter '*.csproj').FullName
     & dotnet publish $project -c Release -r win-x64 --self-contained true --disable-build-servers --artifacts-path (Join-Path $build 'desktop') `

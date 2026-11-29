@@ -8,13 +8,13 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::cli::{Args, LIVE_LANGUAGES};
-use crate::input_control::{Inputs, Request};
 use crate::ws::{Broadcast, LanguageSelection, LanguageState, WsHandle};
 use crate::{
     audio::InputModule,
     recognition::{RecognizerModule, Translator},
     vad,
 };
+use crate::{control::Command, input_control::Inputs};
 use sherpa_onnx::LinearResampler;
 
 const WINDOW: usize = 512; // silero v5 @16k 固定窗口，别改
@@ -51,16 +51,24 @@ pub fn run(
     ws: WsHandle,
     stop: Arc<AtomicBool>,
     language: Option<&LanguageSelection>,
-    commands: Option<std::sync::mpsc::Receiver<Request>>,
+    commands: Option<std::sync::mpsc::Receiver<Command>>,
 ) -> anyhow::Result<()> {
     // 模型先加载（慢），再开麦克风
     let vad = vad::create(args);
     let recognizer = RecognizerModule::load(args)?;
-    let translator = Translator::load(args)?;
-    let send = |mut caption: Broadcast, language| {
-        caption.translation = translator
-            .as_ref()
-            .and_then(|stage| stage.translate(&caption.text, caption.lang.as_deref()));
+    let mut translator = Translator::load(args)?;
+    let load_translator = || {
+        Translator::open(
+            args,
+            args.translator.as_deref().unwrap_or("local"),
+            args.target_language.as_deref().unwrap_or("auto"),
+        )
+    };
+    let send = |mut caption: Broadcast, language, translator: Option<&Translator>| {
+        if caption.final_ || args.translator.is_some() {
+            caption.translation = translator
+                .and_then(|stage| stage.translate(&caption.text, caption.lang.as_deref()));
+        }
         ws.send(caption, language);
     };
     let profiles = if language.is_some() {
@@ -128,12 +136,17 @@ pub fn run(
         }
 
         if let Some(request) = commands.as_ref().and_then(|queue| queue.try_recv().ok()) {
-            if inputs.apply(request, &source, &mut input) {
-                input_sample_rate = 0;
-                buffer.clear();
-                offset = 0;
-                speech_started = false;
-                vad.reset();
+            match request {
+                Command::Input(request) => {
+                    if inputs.apply(request, &source, &mut input) {
+                        input_sample_rate = 0;
+                        buffer.clear();
+                        offset = 0;
+                        speech_started = false;
+                        vad.reset();
+                    }
+                }
+                Command::Translation(request) => request.apply(&mut translator, load_translator),
             }
         }
         let Some(stream) = input.as_ref() else {
@@ -255,6 +268,7 @@ pub fn run(
                             dur: Some(elapsed_ms),
                         },
                         decoded_language,
+                        translator.as_ref(),
                     );
                     forced_text_cut = Some(retained_audio);
                 } else {
@@ -270,6 +284,7 @@ pub fn run(
                             dur: None,
                         },
                         decoded_language,
+                        translator.as_ref(),
                     );
                 }
             }
@@ -308,6 +323,7 @@ pub fn run(
                                 dur: Some(dur),
                             },
                             decoded_language,
+                            translator.as_ref(),
                         );
                     }
                 }

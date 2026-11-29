@@ -14,6 +14,7 @@ use tungstenite::protocol::WebSocketConfig;
 use tungstenite::{Error, Message, WebSocket};
 
 use crate::cli::LIVE_LANGUAGES;
+use crate::control::{self, Command, TranslationRequest};
 use crate::input_control::Request as InputRequest;
 
 const QUEUE_CAP: usize = 128;
@@ -160,7 +161,7 @@ pub fn serve(
     channel: String,
     stop: Arc<AtomicBool>,
     language: Option<Arc<LanguageSelection>>,
-    inputs: Option<SyncSender<InputRequest>>,
+    commands: Option<SyncSender<Command>>,
     port: u16,
 ) -> anyhow::Result<WsHandle> {
     let address = (std::net::Ipv4Addr::LOCALHOST, port);
@@ -178,7 +179,7 @@ pub fn serve(
                 &rx,
                 &stop,
                 language.as_deref(),
-                inputs.as_ref(),
+                commands.as_ref(),
             )
         })?;
     Ok(make_handle(tx))
@@ -201,7 +202,7 @@ impl Callback for CaptionEndpoint {
 type ServerSocket = WebSocket<TcpStream>;
 type PendingHandshake = MidHandshake<ServerHandshake<TcpStream, CaptionEndpoint>>;
 
-type InputReplies = VecDeque<Receiver<serde_json::Value>>;
+type CommandReplies = VecDeque<Receiver<serde_json::Value>>;
 
 fn keep_socket(result: tungstenite::Result<()>) -> bool {
     result.is_ok() || matches!(result, Err(Error::Io(err)) if err.kind() == ErrorKind::WouldBlock)
@@ -210,8 +211,8 @@ fn keep_socket(result: tungstenite::Result<()>) -> bool {
 fn service_client(
     socket: &mut ServerSocket,
     language: Option<&LanguageSelection>,
-    inputs: Option<&SyncSender<InputRequest>>,
-    pending: &mut InputReplies,
+    commands: Option<&SyncSender<Command>>,
+    pending: &mut CommandReplies,
 ) -> bool {
     while let Some(reply) = pending.front() {
         match reply.try_recv() {
@@ -230,7 +231,7 @@ fn service_client(
     for _ in 0..8 {
         match socket.read() {
             Ok(Message::Text(text)) => {
-                if language.is_some() || inputs.is_some() {
+                if language.is_some() || commands.is_some() {
                     let message: serde_json::Value = match serde_json::from_str(&text) {
                         Ok(message) => message,
                         Err(_) => continue,
@@ -247,22 +248,58 @@ fn service_client(
                             }
                         }
                     }
-                    if let Some(inputs) = inputs {
-                        let selection = match message["type"].as_str() {
-                            Some("get_inputs") => None,
-                            Some("set_input") => match message["id"].as_str() {
-                                Some(id) => Some(id.into()),
-                                None => continue,
-                            },
+                    if let Some(commands) = commands {
+                        let (reply, response) = sync_channel(1);
+                        let (command, response_type) = match message["type"].as_str() {
+                            Some("get_inputs") => (
+                                Command::Input(InputRequest {
+                                    selection: None,
+                                    reply,
+                                }),
+                                "inputs",
+                            ),
+                            Some("set_input") => {
+                                let Some(id) = message["id"].as_str() else {
+                                    continue;
+                                };
+                                (
+                                    Command::Input(InputRequest {
+                                        selection: Some(id.into()),
+                                        reply,
+                                    }),
+                                    "inputs",
+                                )
+                            }
+                            Some("get_translation") => (
+                                Command::Translation(TranslationRequest {
+                                    enabled: None,
+                                    reply,
+                                }),
+                                "translation",
+                            ),
+                            Some("set_translation") => {
+                                let Some(enabled) = message["enabled"].as_bool() else {
+                                    continue;
+                                };
+                                (
+                                    Command::Translation(TranslationRequest {
+                                        enabled: Some(enabled),
+                                        reply,
+                                    }),
+                                    "translation",
+                                )
+                            }
                             _ => continue,
                         };
-                        let (reply, response) = sync_channel(1);
-                        if pending.len() < crate::input_control::QUEUE_CAP
-                            && inputs.try_send(InputRequest { selection, reply }).is_ok()
+                        if pending.len() < control::QUEUE_CAP && commands.try_send(command).is_ok()
                         {
                             pending.push_back(response);
                         } else if !keep_socket(socket.write(Message::Text(
-                            json!({"type":"inputs", "error":"Input control busy"}).to_string(),
+                            json!({
+                                "type":response_type,
+                                "error":if response_type == "inputs" {"Input control busy"} else {"翻译控制忙，请重试"}
+                            })
+                            .to_string(),
                         ))) {
                             return false;
                         }
@@ -287,7 +324,7 @@ fn run_standalone_server(
     rx: &Receiver<QueuedCaption>,
     stop: &AtomicBool,
     language: Option<&LanguageSelection>,
-    inputs: Option<&SyncSender<InputRequest>>,
+    commands: Option<&SyncSender<Command>>,
 ) {
     let mut clients = Vec::new();
     let mut pending: VecDeque<(PendingHandshake, Instant)> = VecDeque::new();
@@ -310,7 +347,7 @@ fn run_standalone_server(
                     {
                         Ok(socket) => {
                             eprintln!("[ws] standalone client connected: {peer}");
-                            clients.push((socket, InputReplies::default()));
+                            clients.push((socket, CommandReplies::default()));
                         }
                         Err(HandshakeError::Interrupted(handshake)) => {
                             pending.push_back((handshake, Instant::now()))
@@ -334,14 +371,14 @@ fn run_standalone_server(
                 continue;
             }
             match handshake.handshake() {
-                Ok(socket) => clients.push((socket, InputReplies::default())),
+                Ok(socket) => clients.push((socket, CommandReplies::default())),
                 Err(HandshakeError::Interrupted(handshake)) => {
                     pending.push_back((handshake, started));
                 }
                 Err(HandshakeError::Failure(_)) => {}
             }
         }
-        clients.retain_mut(|(socket, pending)| service_client(socket, language, inputs, pending));
+        clients.retain_mut(|(socket, pending)| service_client(socket, language, commands, pending));
 
         match rx.recv_timeout(Duration::from_millis(15)) {
             Ok(message) if message.language == language.map(LanguageSelection::get) => {
@@ -424,7 +461,7 @@ mod tests {
         let addr = listener.local_addr().unwrap();
         listener.set_nonblocking(true).unwrap();
         let (tx, rx) = sync_channel(4);
-        let (input_tx, input_rx) = sync_channel(crate::input_control::QUEUE_CAP);
+        let (input_tx, input_rx) = sync_channel(control::QUEUE_CAP);
         let language = Arc::new(LanguageSelection::new("zh"));
         let server_language = language.clone();
         let stop = Arc::new(AtomicBool::new(false));
@@ -452,8 +489,12 @@ mod tests {
         assert_eq!(receive(&mut client), json!({"type":"language","lang":"ja"}));
         assert_eq!(receive(&mut client), json!({"type":"language","lang":"zh"}));
         let timeout = Duration::from_secs(2);
-        let first = input_rx.recv_timeout(timeout).unwrap();
-        let second = input_rx.recv_timeout(timeout).unwrap();
+        let Command::Input(first) = input_rx.recv_timeout(timeout).unwrap() else {
+            panic!("expected input query");
+        };
+        let Command::Input(second) = input_rx.recv_timeout(timeout).unwrap() else {
+            panic!("expected input selection");
+        };
         assert_eq!(first.selection, None);
         assert_eq!(second.selection.as_deref(), Some("device-2"));
         first
@@ -471,6 +512,49 @@ mod tests {
         handle.send(caption("旧字幕"), Some(old_language));
         handle.send(caption("新字幕"), Some(language.get()));
         assert_eq!(receive(&mut client)["data"]["text"], "新字幕");
+        stop.store(true, Ordering::SeqCst);
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn translation_controls_share_the_v1_socket_and_acknowledge_the_applied_state() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let (_caption_tx, captions) = sync_channel(1);
+        let (command_tx, commands) = sync_channel(control::QUEUE_CAP);
+        let stop = Arc::new(AtomicBool::new(false));
+        let server_stop = stop.clone();
+        let server = thread::spawn(move || {
+            run_standalone_server(
+                listener,
+                "speech",
+                &captions,
+                &server_stop,
+                None,
+                Some(&command_tx),
+            )
+        });
+        let mut client = connect(addr);
+        let mut stage = None;
+        for (message, expected) in [
+            (json!({"type":"get_translation"}), false),
+            (json!({"type":"set_translation","enabled":true}), true),
+            (json!({"type":"get_translation"}), true),
+            (json!({"type":"set_translation","enabled":false}), false),
+        ] {
+            client.send(Message::Text(message.to_string())).unwrap();
+            let Command::Translation(request) =
+                commands.recv_timeout(Duration::from_secs(2)).unwrap()
+            else {
+                panic!("expected translation request");
+            };
+            request.apply(&mut stage, || Ok(()));
+            assert_eq!(
+                receive(&mut client),
+                json!({"type":"translation","enabled":expected})
+            );
+        }
         stop.store(true, Ordering::SeqCst);
         server.join().unwrap();
     }

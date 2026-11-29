@@ -2,8 +2,6 @@ use crate::audio::{AudioStream, InputModule};
 use serde_json::{json, Value};
 use std::sync::mpsc::SyncSender;
 
-pub const QUEUE_CAP: usize = 8;
-
 pub struct Request {
     pub selection: Option<String>,
     pub reply: SyncSender<Value>,

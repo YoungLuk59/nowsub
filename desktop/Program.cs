@@ -33,6 +33,7 @@ namespace NowSub.Desktop
                     CheckFrames();
                     CheckTheme();
                     CheckPanelLayout();
+                    CheckStatePaths();
                     CheckSource().GetAwaiter().GetResult();
                     CheckConnection().GetAwaiter().GetResult();
                     File.WriteAllText(args[1], "原生控件模板、字幕渲染、PNG Alpha、官网网页源及识别语言 WebSocket 验证通过。");
@@ -48,7 +49,10 @@ namespace NowSub.Desktop
             try
             {
                 int wsOption = Array.IndexOf(args, "--ws");
-                string endpoint = wsOption < 0 ? "ws://127.0.0.1:45261/v1/captions" : args.Skip(wsOption + 1).FirstOrDefault();
+                string apiPortText = ReadOption(args, "--api-port");
+                if (apiPortText != null && (!UInt16.TryParse(apiPortText, out ushort requestedPort) || requestedPort == 0))
+                    throw new ArgumentException("请在 --api-port 后填写有效的端口。");
+                string endpoint = wsOption < 0 ? $"ws://127.0.0.1:{apiPortText ?? "45261"}/v1/captions" : args.Skip(wsOption + 1).FirstOrDefault();
                 if (!Uri.TryCreate(endpoint, UriKind.Absolute, out Uri api) || (api.Scheme != "ws" && api.Scheme != "wss")
                     || String.IsNullOrEmpty(api.Host) || api.Port < 1 || api.UserInfo.Length != 0 || api.Fragment.Length != 0)
                 {
@@ -64,9 +68,10 @@ namespace NowSub.Desktop
                 }
                 bool demo = args.Contains("--demo");
                 using var server = new SourceServer(sourcePort, SourceServer.LoadToken());
-                using Process worker = wsOption < 0 && !demo ? StartLocalCore() : null;
-                try { return new Application().Run(new PreviewWindow(server, api, demo, args.Contains("--host-input"), worker)); }
-                finally { if (worker != null && !worker.HasExited) worker.Kill(entireProcessTree: true); }
+                string pcm = ReadOption(args, "--pcm-shared");
+                Func<Action<string>, CancellationToken, Task<Process>> worker = wsOption < 0 && !demo
+                    ? (report, stop) => StartLocalCore(api.Port, pcm, report, stop) : null;
+                return new Application().Run(new PreviewWindow(server, api, demo, args.Contains("--host-input"), worker));
             }
             catch (HttpListenerException error)
             {
@@ -83,6 +88,20 @@ namespace NowSub.Desktop
                 ShowError("无法启动 NowSub 识别服务。\n" + error.Message);
                 return 1;
             }
+            catch (Exception error) when (error is ArgumentException or IOException or UnauthorizedAccessException)
+            {
+                ShowError(error.Message);
+                return 1;
+            }
+        }
+
+        private static string ReadOption(string[] args, string name)
+        {
+            int index = Array.IndexOf(args, name);
+            if (index < 0) return null;
+            if (index + 1 == args.Length || args[index + 1].StartsWith("--", StringComparison.Ordinal))
+                throw new ArgumentException($"{name} 缺少参数。");
+            return args[index + 1];
         }
 
         private static int DownloadModels(string[] args)
@@ -99,7 +118,7 @@ namespace NowSub.Desktop
             TextWriter log = null;
             try
             {
-                string models = ReadOption("--models-dir", Path.Combine(AppContext.BaseDirectory, "models"));
+                string models = ReadOption("--models-dir", AppPaths.Models);
                 string path = ReadOption("--download-log", Path.Combine(models, "model-download.log"));
                 Directory.CreateDirectory(Path.GetDirectoryName(path));
                 log = TextWriter.Synchronized(new StreamWriter(path, append: true) { AutoFlush = true });
@@ -120,18 +139,37 @@ namespace NowSub.Desktop
         private static void ShowError(string message) =>
             MessageBox.Show(message, "NowSub 实时字幕", MessageBoxButton.OK, MessageBoxImage.Error);
 
-        private static Process StartLocalCore()
+        private static async Task<Process> StartLocalCore(int port, string pcm, Action<string> report, CancellationToken stop)
         {
-            string directory = AppContext.BaseDirectory;
+            string directory = AppPaths.Runtime;
             string program = Path.Combine(directory, "nowsub-core.exe");
             if (!File.Exists(program))
                 throw new FileNotFoundException("找不到 nowsub-core.exe，请从完整的 NowSub 运行目录启动。", program);
-            return Process.Start(new ProcessStartInfo(program, "--live-language --num-threads 1")
+            string models = AppPaths.Models;
+            if (!ModelDownload.Present(models))
+            {
+                report("正在准备识别模型…");
+                await ModelDownload.Run(models, _ => report("正在下载识别模型…"), stop);
+            }
+            stop.ThrowIfCancellationRequested();
+            var info = new ProcessStartInfo(program)
             {
                 WorkingDirectory = directory,
                 UseShellExecute = false,
                 CreateNoWindow = true,
-            });
+            };
+            string[] arguments = { "--live-language", "--num-threads", "1", "--port", port.ToString(),
+                "--model", Path.Combine(models, "sense-voice", "model.int8.onnx"),
+                "--tokens", Path.Combine(models, "sense-voice", "tokens.txt"),
+                "--vad-model", Path.Combine(models, "silero_vad.onnx") };
+            foreach (string argument in arguments) info.ArgumentList.Add(argument);
+            if (pcm != null)
+            {
+                info.ArgumentList.Add("--pcm-shared");
+                info.ArgumentList.Add(pcm);
+            }
+            info.Environment["NOWSUB_STATE_DIR"] = AppPaths.State;
+            return Process.Start(info);
         }
 
         private static void CheckFrames()
@@ -232,6 +270,15 @@ namespace NowSub.Desktop
             Size settings = preview.MeasureSettings();
             if (preview.Width != 900 || preview.Height != 300 || settings.Width > preview.Width || settings.Height + 10 > preview.Height)
                 throw new InvalidOperationException("Settings do not fit the 900 × 300 preview: " + settings);
+        }
+
+        private static void CheckStatePaths()
+        {
+            string runtime = Path.Combine(Path.GetTempPath(), "portable");
+            string user = Path.Combine(Path.GetTempPath(), "user-state");
+            if (AppPaths.StateFor(Path.Combine(runtime, "nowsub.exe"), runtime, user) != Path.Combine(user, "NowSub") ||
+                AppPaths.StateFor(Path.Combine(runtime, "NowSub-v0.1.2-portable.exe"), runtime, user) != Path.Combine(runtime, "nowsub-data"))
+                throw new InvalidOperationException("Incorrect installed or portable state directory.");
         }
 
         private static async Task CheckSource()

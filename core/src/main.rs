@@ -2,6 +2,7 @@
 
 mod audio;
 mod cli;
+mod control;
 mod input_control;
 mod modules;
 mod pipeline;
@@ -41,15 +42,15 @@ fn main() -> anyhow::Result<()> {
     let language = args
         .live_language
         .then(|| Arc::new(ws::LanguageSelection::new(&args.sv_language())));
-    let (input_tx, input_rx) = std::sync::mpsc::sync_channel(input_control::QUEUE_CAP);
+    let (command_tx, command_rx) = std::sync::mpsc::sync_channel(control::QUEUE_CAP);
     let ws = ws::serve(
         args.channel.clone(),
         stop.clone(),
         language.clone(),
-        Some(input_tx),
+        Some(command_tx),
         args.port,
     )?;
-    pipeline::run(&args, ws, stop, language.as_deref(), Some(input_rx))?;
+    pipeline::run(&args, ws, stop, language.as_deref(), Some(command_rx))?;
     Ok(())
 }
 

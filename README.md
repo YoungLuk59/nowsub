@@ -4,16 +4,20 @@ NowSub 是 Windows 本机实时字幕工具。桌面版可选择系统输入设�
 
 ## 从源码开始
 
-需要 Windows x64、MSVC、Rust、.NET 8 SDK 和 CMake。默认构建桌面端、核心和三个模块。加 `-Fx` 时同时构建声核适配器。
+需要 Windows x64、MSVC、Rust、.NET 8 SDK 和 CMake。默认构建桌面端、核心和模块。加 `-Fx` 时同时构建声核适配器。
 
 ```powershell
 pwsh -File scripts/build.ps1
 pwsh -File scripts/build.ps1 -Fx -Volcengine -Models '模型目录'
 ```
 
-桌面端与核心生成到 `dist/runtime/`。使用 `NowSub.exe --demo` 可预览字幕样式。实时识别需要准备[模型文件](docs/models.md)，可以在构建时用 `-Models` 将校验过的模型复制到运行目录。桌面端默认启动同目录的核心，识别 API 使用 `ws://127.0.0.1:45261/v1/captions`。网页源使用独立的字幕采集端口。
+桌面端与核心生成到 `dist/runtime/`。使用 `NowSub.exe --demo` 可预览字幕样式。首次启动时按需从[模型源](docs/models.md)下载并校验模型。桌面端启动同目录的核心，识别 API 使用 `ws://127.0.0.1:45261/v1/captions`。网页源使用独立的字幕采集端口。
 
-声核 FX 默认从 `%LOCALAPPDATA%\NowSub\runtime` 查找运行目录。把已准备好的运行目录放到该位置，也可以在启动声核前用 `NOWSUB_HOME` 指定绝对路径。将 `dist/NowSub-v0.1.4.fx.audcore` 加入声核通道，再点「打开实时字幕」。FX 原样传递宿主音频。FX 沿用原实时字幕的效果器标识，版本由旧版的 0.1.3 延续到 0.1.4。
+安装版程序为 `nowsub.exe`，状态保存在当前用户的 `%LOCALAPPDATA%\NowSub`。便携版从带版本号的 `-portable.exe` 启动，状态放在程序旁的 `nowsub-data`。安装包及便携包可通过 [打包脚本](installer/README.md) 生成。
+
+声核 FX 默认从 `%LOCALAPPDATA%\NowSub\runtime` 查找安装版。也可以在启动声核前用 `NOWSUB_HOME` 指定便携版所在目录。将 `dist/NowSub-v0.1.5.fx.audcore` 加入声核通道，再点「打开实时字幕」。FX 原样传递宿主音频。
+
+开启「实时翻译」后，按实际识别语言启用中→日、日→中或粤→普通话。部署本机翻译运行组件和配置模型下载镜像的方法见[本地模型](docs/models.md)。
 
 ## 火山引擎
 
@@ -36,6 +40,7 @@ pwsh -File scripts/build.ps1 -Fx -Volcengine -Models '模型目录'
 | `inputs/pcm` | `pcm.in.nowsub` 共享 PCM 输入 |
 | `recognizers/sensevoice` | `sensevoice.asr.nowsub` 识别实现 |
 | `recognizers/volcengine` | `volcengine.asr.nowsub` 云端识别实现 |
+| `translations/local` | `local.tr.nowsub` 本机翻译适配器 |
 | `desktop` | 原生字幕、设备选择和设置 |
 | `audcore-fx` | 声核通道适配器与运行时发现 |
 | `web` | 透明字幕网页源 |

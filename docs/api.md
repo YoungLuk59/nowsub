@@ -21,3 +21,11 @@
 {"type":"get_inputs"}
 {"type":"set_input","id":"default"}
 ```
+
+可以查询或切换实时翻译。启用时按识别语种选择方向。翻译模块需由客户端或部署程序先准备。
+
+```json
+{"type":"get_translation"}
+{"type":"set_translation","enabled":true}
+{"type":"translation","enabled":true}
+```

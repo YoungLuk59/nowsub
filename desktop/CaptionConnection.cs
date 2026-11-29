@@ -18,6 +18,7 @@ namespace NowSub.Desktop
         public InputDevice[] devices { get; set; }
         public string active { get; set; }
         public string error { get; set; }
+        public bool enabled { get; set; }
     }
 
     internal sealed class InputDevice
@@ -30,6 +31,7 @@ namespace NowSub.Desktop
     {
         public string text { get; set; }
         public string lang { get; set; }
+        public CaptionData translation { get; set; }
     }
 
     internal sealed class CaptionConnection : IDisposable
@@ -41,11 +43,13 @@ namespace NowSub.Desktop
         private string requestedInput;
         private int listInputs;
         private int disposed;
+        private int requestedTranslation = -1;
 
-        public CaptionConnection(Uri address, string language, Action<string> status, Action<CaptionData> caption, Action<string> applied, Action<CaptionMessage> inputs = null)
+        public CaptionConnection(Uri address, string language, Action<string> status, Action<CaptionData> caption, Action<string> applied,
+            Action<CaptionMessage> inputs = null, Action<CaptionMessage> translation = null)
         {
             requestedLanguage = language;
-            running = Task.Run(() => Listen(address, status, caption, applied, inputs, stop.Token));
+            running = Task.Run(() => Listen(address, status, caption, applied, inputs, translation, stop.Token));
         }
 
         public void RequestInputs(string id = null)
@@ -61,9 +65,16 @@ namespace NowSub.Desktop
             changed.Writer.TryWrite(true);
         }
 
+        public void SetTranslation(bool enabled)
+        {
+            Volatile.Write(ref requestedTranslation, enabled ? 1 : 0);
+            changed.Writer.TryWrite(true);
+        }
+
         private async Task WriteCommands(ClientWebSocket socket, CancellationToken session)
         {
             string sent = null;
+            int translationSent = -1;
             do
             {
                 string language = Volatile.Read(ref requestedLanguage);
@@ -81,10 +92,18 @@ namespace NowSub.Desktop
                     byte[] input = JsonSerializer.SerializeToUtf8Bytes(new { type = id == null ? "get_inputs" : "set_input", id });
                     await socket.SendAsync(new ArraySegment<byte>(input), WebSocketMessageType.Text, true, session);
                 }
+                int translate = Volatile.Read(ref requestedTranslation);
+                if (translate != translationSent)
+                {
+                    byte[] command = JsonSerializer.SerializeToUtf8Bytes(new { type = "set_translation", enabled = translate == 1 });
+                    await socket.SendAsync(new ArraySegment<byte>(command), WebSocketMessageType.Text, true, session);
+                    translationSent = translate;
+                }
             } while (await changed.Reader.ReadAsync(session));
         }
 
-        private async Task Listen(Uri address, Action<string> status, Action<CaptionData> caption, Action<string> applied, Action<CaptionMessage> inputs, CancellationToken stop)
+        private async Task Listen(Uri address, Action<string> status, Action<CaptionData> caption, Action<string> applied,
+            Action<CaptionMessage> inputs, Action<CaptionMessage> translation, CancellationToken stop)
         {
             try
             {
@@ -100,7 +119,7 @@ namespace NowSub.Desktop
                             await socket.ConnectAsync(address, connecting.Token);
                             status("已连接");
                             using var session = CancellationTokenSource.CreateLinkedTokenSource(stop);
-                            Task read = ReadFrames(socket, caption, applied, inputs, session.Token);
+                            Task read = ReadFrames(socket, caption, applied, inputs, translation, session.Token);
                             Task write = WriteCommands(socket, session.Token);
                             await Task.WhenAny(read, write);
                             session.Cancel();
@@ -118,7 +137,8 @@ namespace NowSub.Desktop
             catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
         }
 
-        private static async Task ReadFrames(ClientWebSocket socket, Action<CaptionData> caption, Action<string> applied, Action<CaptionMessage> inputs, CancellationToken stop)
+        private static async Task ReadFrames(ClientWebSocket socket, Action<CaptionData> caption, Action<string> applied,
+            Action<CaptionMessage> inputs, Action<CaptionMessage> translation, CancellationToken stop)
         {
             var bytes = new byte[4096];
             var options = new JsonSerializerOptions { MaxDepth = 16 };
@@ -140,6 +160,7 @@ namespace NowSub.Desktop
                         && !String.IsNullOrWhiteSpace(item.data.text)) caption(item.data);
                     if (item?.type == "language") applied(item.lang);
                     if (item?.type == "inputs") inputs?.Invoke(item);
+                    if (item?.type == "translation") translation?.Invoke(item);
                 }
             }
         }

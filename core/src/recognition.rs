@@ -76,12 +76,17 @@ impl Translator {
         let Some(name) = &args.translator else {
             return Ok(None);
         };
+        let target = args.target_language.as_deref().unwrap_or("auto");
+        Self::open(args, name, target).map(Some)
+    }
+
+    pub fn open(args: &Args, name: &str, target: &str) -> Result<Self> {
         let (_library, api) =
             unsafe { modules::load::<TranslationApi>(args, name, "tr", b"nowsub_translate_v1\0") }?;
-        let config = serde_json::to_vec(&json!({"target":args.target_language}))?;
+        let config = serde_json::to_vec(&json!({"target":target}))?;
         let raw = unsafe { ((*api).open)(Bytes::borrowed(&config)) };
         ensure!(!raw.is_null(), "翻译模块初始化失败");
-        Ok(Some(Self { _library, api, raw }))
+        Ok(Self { _library, api, raw })
     }
 
     /// 翻译附加在字幕消息中，保留识别得到的原文。

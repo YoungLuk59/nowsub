@@ -59,7 +59,7 @@ namespace NowSub.Desktop
 
         public static string LoadToken()
         {
-            string directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NowSub");
+            string directory = AppPaths.State;
             string file = Path.Combine(directory, "source-token");
             Directory.CreateDirectory(directory);
 

@@ -11,6 +11,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <unordered_map>
 
@@ -60,6 +61,19 @@ fs::path runtimeDirectory() {
     return fs::path(path.data()) / L"NowSub" / L"runtime";
 }
 
+fs::path desktopExecutable(const fs::path& directory) {
+    const auto installed = directory / L"nowsub.exe";
+    if (fs::is_regular_file(installed)) return installed;
+    constexpr std::wstring_view prefix = L"NowSub-v", suffix = L"-portable.exe";
+    for (const auto& item : fs::directory_iterator(directory)) {
+        const auto name = item.path().filename().wstring();
+        if (item.is_regular_file() && name.size() > prefix.size() + suffix.size()
+            && name.compare(0, prefix.size(), prefix) == 0
+            && name.compare(name.size() - suffix.size(), suffix.size(), suffix) == 0) return item.path();
+    }
+    return {};
+}
+
 struct PortReservation {
     SOCKET socket = INVALID_SOCKET;
     ~PortReservation() { release(); }
@@ -97,7 +111,7 @@ bool startChild(const fs::path& file, const fs::path& directory, std::wstring ar
 struct Effect {
     uint32_t id = 0, maxFrames = 0;
     std::wstring mappingName;
-    Handle mapping, job, recognizer, preview;
+    Handle mapping, job, preview;
     Header* header = nullptr;
     float* samples = nullptr;
     uint16_t apiPort = 0, sourcePort = 0;
@@ -126,8 +140,11 @@ struct Effect {
 
     bool launch() {
         const auto directory = runtimeDirectory();
-        if (!directory.is_absolute() || ending.load() || !fs::is_regular_file(directory / L"NowSub.exe")
+        if (!directory.is_absolute() || ending.load() || !fs::is_directory(directory)
             || !fs::is_regular_file(directory / L"nowsub-core.exe")) return false;
+        const auto desktop = desktopExecutable(directory);
+        if (desktop.empty()) return false;
+        if (preview.running()) return true;
         if (!job.value) {
             job.reset(CreateJobObjectW(nullptr, nullptr));
             JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
@@ -137,26 +154,17 @@ struct Effect {
                 return false;
             }
         }
-        if (!recognizer.running()) {
-            WSADATA ws{};
-            if (WSAStartup(MAKEWORD(2, 2), &ws)) return false;
-            {
-                PortReservation api, source;
-                apiPort = api.reserve();
-                if (!preview.running()) sourcePort = source.reserve();
-            }
-            WSACleanup();
-            if (!apiPort || !sourcePort || !startChild(directory / L"nowsub-core.exe", directory,
-                L"--live-language --num-threads 1 --port " + std::to_wstring(apiPort) + L" --pcm-shared \"" + mappingName + L"\"", job.value, recognizer)) return false;
-            if (preview.running()) {
-                TerminateProcess(preview.value, 0);
-                WaitForSingleObject(preview.value, 1000);
-            }
+        WSADATA ws{};
+        if (WSAStartup(MAKEWORD(2, 2), &ws)) return false;
+        {
+            PortReservation api, source;
+            apiPort = api.reserve();
+            sourcePort = source.reserve();
         }
-        if (ending.load()) return false;
-        if (preview.running()) return true;
-        return startChild(directory / L"NowSub.exe", directory, L"--host-input --ws ws://127.0.0.1:"
-            + std::to_wstring(apiPort) + L"/v1/captions --source-port " + std::to_wstring(sourcePort), job.value, preview);
+        WSACleanup();
+        if (!apiPort || !sourcePort || ending.load()) return false;
+        return startChild(desktop, directory, L"--host-input --api-port " + std::to_wstring(apiPort)
+            + L" --source-port " + std::to_wstring(sourcePort) + L" --pcm-shared \"" + mappingName + L"\"", job.value, preview);
     }
 
     void open() {

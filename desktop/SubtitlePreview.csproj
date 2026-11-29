@@ -4,7 +4,7 @@
     <TargetFramework>net8.0-windows</TargetFramework>
     <UseWPF>true</UseWPF>
     <UseWindowsForms>true</UseWindowsForms>
-    <Version>0.1.1</Version>
+    <Version>0.1.2</Version>
     <AssemblyName>NowSub</AssemblyName>
     <RootNamespace>NowSub.Desktop</RootNamespace>
     <Product>NowSub</Product>

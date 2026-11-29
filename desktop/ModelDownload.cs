@@ -18,7 +18,7 @@ namespace NowSub.Desktop
     {
         private const int BlockSize = 4 * 1024 * 1024;
 
-        private sealed record Model(string Path, int Size, string Sha256, string[] Sources);
+        internal sealed record Model(string Path, int Size, string Sha256, string[] Sources);
         private const string SenseVoice = "csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17";
         private const string SenseVoiceMirror = "chris-cao/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17";
         private const string ModelScope = "https://modelscope.cn/models/WEAAEW/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/master/";
@@ -30,20 +30,31 @@ namespace NowSub.Desktop
         {
             new("silero_vad.onnx", 643854, "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6",
                 new[] { "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx",
-                    Hf(SileroMirror, "silero_vad.onnx"), Mirror(SileroMirror, "silero_vad.onnx") }),
+                    Hf(SileroMirror, "silero_vad.onnx"), Mirror(SileroMirror, "silero_vad.onnx"),
+                    Hf("LlamaPal/silero-vad", "silero_vad.onnx"), Mirror("LlamaPal/silero-vad", "silero_vad.onnx"),
+                    "https://raw.githubusercontent.com/maxwhipw/marmalade-stt-android/main/app/src/main/assets/vad/silero_vad.onnx" }),
             new("sense-voice/tokens.txt", 315894, "f449eb28dc567533d7fa59be34e2abca8784f771850c78a47fb731a31429a1dc",
                 new[] { Hf(SenseVoice, "tokens.txt"), Mirror(SenseVoice, "tokens.txt"), ModelScope + "tokens.txt" }),
             new("sense-voice/model.int8.onnx", 239233841, "c71f0ce00bec95b07744e116345e33d8cbbe08cef896382cf907bf4b51a2cd51",
                 new[] { Hf(SenseVoice, "model.int8.onnx"), Mirror(SenseVoice, "model.int8.onnx"),
-                    ModelScope + "model.int8.onnx", Hf(SenseVoiceMirror, "model.int8.onnx"), Mirror(SenseVoiceMirror, "model.int8.onnx") }),
+                    ModelScope + "model.int8.onnx", Hf(SenseVoiceMirror, "model.int8.onnx"), Mirror(SenseVoiceMirror, "model.int8.onnx"),
+                    Hf("twmht/sherpa-onnx-sense-voice-small", "model.int8.onnx"), Mirror("twmht/sherpa-onnx-sense-voice-small", "model.int8.onnx") }),
         };
 
-        public static async Task Run(string root, Action<string> log, CancellationToken token)
+        public static Task Run(string root, Action<string> log, CancellationToken token) => Run(root, Models, log, token);
+        internal static bool Present(string root) => Models.All(model =>
+        {
+            var file = new FileInfo(Path.Combine(root, model.Path));
+            return file.Exists && file.Length == model.Size;
+        });
+
+        internal static async Task Run(string root, Model[] models, Action<string> log, CancellationToken token)
         {
             Directory.CreateDirectory(root);
             using var installLock = File.Open(Path.Combine(root, ".download.lock"), FileMode.OpenOrCreate,
                 FileAccess.ReadWrite, FileShare.None);
-            await Task.WhenAll(Models.Select(model => Install(model, root, log, token)));
+            await Parallel.ForEachAsync(models, new ParallelOptions { MaxDegreeOfParallelism = 2, CancellationToken = token },
+                (model, stop) => new ValueTask(Install(model, root, log, stop)));
         }
 
         private static async Task Install(Model model, string root, Action<string> log, CancellationToken token)
@@ -54,6 +65,8 @@ namespace NowSub.Desktop
                 log($"模型已通过校验：{model.Path}");
                 return;
             }
+            if (model.Sources.Length == 0)
+                throw new IOException($"缺少匹配的模型下载源：{model.Path}");
 
             Directory.CreateDirectory(Path.GetDirectoryName(target));
             string stage = target + ".partial";

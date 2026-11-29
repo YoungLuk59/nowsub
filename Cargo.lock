@@ -1005,6 +1005,16 @@ name = "nowsub-module-api"
 version = "0.1.0"
 
 [[package]]
+name = "nowsub-translate-local"
+version = "0.1.0"
+dependencies = [
+ "nowsub-module-api",
+ "serde",
+ "serde_json",
+ "ureq",
+]
+
+[[package]]
 name = "num-conv"
 version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"

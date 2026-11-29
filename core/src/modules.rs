@@ -27,7 +27,15 @@ pub unsafe fn load<T>(
                 .all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_'),
         "无效模块名"
     );
-    let path = folder(args)?
+    let root = if category == "tr" {
+        std::env::var_os("NOWSUB_STATE_DIR")
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+            .unwrap_or(folder(args)?)
+    } else {
+        folder(args)?
+    };
+    let path = root
         .join("modules")
         .join(format!("{name}.{category}.nowsub"));
     let library =
