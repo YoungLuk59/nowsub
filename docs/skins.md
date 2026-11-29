@@ -36,7 +36,7 @@
 
 默认按可用高度等比缩放两侧装饰，并横向拉伸中部铺满；窄窗会留出字幕阅读区。每种语言限制为一行，过长时保留该行后半段。设置顶层 `"backgroundFill": true` 可让较高的对话框占满窗体。渲染时对四角等比缩放，拉伸中间和直边，原文和译文可在阅读区内换行。适合装饰集中于四角、边缘中段平直的素材。
 
-可用 `backgroundScale` 为紧凑对话框预留更多高度，取值 1–2，字号仍由全局排版决定。`backgroundInsets` 可为左右两侧分别设置最小留白，例如 `[0.28, 0.12]`。两个值分别是窗体宽度的比例，范围均为 0–0.45。
+可用 `backgroundScale` 为紧凑对话框预留更多高度，取值 1–4，字号仍由全局排版决定。`backgroundInsets` 可为左右两侧分别设置最小留白，例如 `[0.28, 0.12]`。两个值分别是窗体宽度的比例，范围均为 0–0.45。
 
 可用 `backgroundSlices` 指定伸缩切线，按左、上、右、下的顺序填写占原图尺寸的比例。切线应穿过无装饰的区域。同一轴两端的占比之和须小于 1。启用 `backgroundFill` 时会同时使用横向和纵向切线，紧凑对话框只使用左右切线。
 
@@ -50,7 +50,7 @@
 
 本机设置页可用 `window.nowsub.skin.get()` 和 `window.nowsub.skin.subscribe(callback)` 读取当前皮肤与列表。
 
-`skins/strawberry-milk` 保存了「草莓奶油」的清单、对话框、封面、WOFF2 和字体许可。将清单、清单引用的两张 WebP 图片、字体和许可放入 ZIP 根目录，即可生成 `草莓奶油-v0.1.4.skin.nowsub`。源目录里的 PNG 保留为原图。皮肤使用 [荆南麦圆体](https://github.com/maoken-fonts/KNMaiyuan)（SIL OFL 1.1）。
+`skins/strawberry-milk` 保存了「草莓奶油」的清单、对话框、封面、WOFF2 和字体许可。将清单、清单引用的两张 WebP 图片、字体和许可放入 ZIP 根目录，即可生成 `草莓奶油-v0.1.5.skin.nowsub`。源目录里的 PNG 保留为原图。皮肤使用 [荆南麦圆体](https://github.com/maoken-fonts/KNMaiyuan)（SIL OFL 1.1）。
 
 「月夜来信」「薄荷汽水」「蜂蜜布丁」「星轨协议」的源文件分别位于 `skins/moon-letter`、`skins/mint-soda` 、`skins/honey-pudding` 和 `skins/starrail-protocol`。将各自目录中的文件压缩到 ZIP 根目录。三款分别使用宋体、微软正黑体和楷体，由系统提供。字号、字距和行高以「字幕排版」页的设置为准。
 

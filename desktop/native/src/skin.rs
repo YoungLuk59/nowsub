@@ -349,13 +349,20 @@ impl Library {
             self.active() == "nowsub.sakura-story" && skin["backgroundSlices"].is_null();
         style["backgroundFill"] =
             json!(!legacy_sakura && skin["backgroundFill"].as_bool().unwrap_or(false));
-        let scale = skin["backgroundScale"].as_f64().unwrap_or_else(|| {
-            if self.active() == "nowsub.strawberry-milk" {
-                2.
-            } else {
-                1.
+        let scale = match self.active() {
+            "nowsub.strawberry-milk"
+                if version(&skin["version"]).is_some_and(|value| value < [0, 1, 5]) =>
+            {
+                4.
             }
-        });
+            _ => skin["backgroundScale"].as_f64().unwrap_or_else(|| {
+                if self.active() == "nowsub.sakura-story" {
+                    2.
+                } else {
+                    1.
+                }
+            }),
+        };
         style["backgroundScale"] = json!(scale);
         style["backgroundInsets"] = skin["backgroundInsets"].clone();
         style["backgroundSlices"] = skin["backgroundSlices"].clone();
@@ -473,7 +480,7 @@ fn read_package(file: &Path) -> Result<SkinPackage> {
     }
     if let Some(scale) = skin.get("backgroundScale") {
         ensure!(
-            skin["background"].is_string() && within(scale, 1., 2.),
+            skin["background"].is_string() && within(scale, 1., 4.),
             "字幕背景倍率无效"
         );
     }
@@ -828,7 +835,7 @@ mod tests {
             .update_style(&json!({"size":63,"letterSpacing":1.13,"lineHeight":1.36,"hold":7.5}))?;
         let style = library.style();
         assert_eq!(style["size"], 63);
-        assert_eq!(style["backgroundScale"], 2.0);
+        assert_eq!(style["backgroundScale"], 4.0);
         assert!(style["backgroundImage"]
             .as_str()
             .unwrap()

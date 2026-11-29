@@ -56,16 +56,16 @@ body[data-view="caption"] { height: 100%; min-height: 0; overflow: hidden; }
 body[data-view="settings"], body[data-view="docs"] { background: var(--page); }
 body[data-view="settings"] {
   --skin-hue: 163.125;
-  --page: hsl(var(--skin-hue) 18% 10%);
-  --rail: hsl(var(--skin-hue) 22% 13%);
-  --card: hsl(var(--skin-hue) 19% 16%);
-  --raised: hsl(var(--skin-hue) 21% 19%);
-  --edge: hsl(var(--skin-hue) 13% 27%);
+  --page: hsl(var(--skin-hue) 12% 15%);
+  --rail: hsl(var(--skin-hue) 15% 18%);
+  --card: hsl(var(--skin-hue) 14% 21%);
+  --raised: hsl(var(--skin-hue) 16% 25%);
+  --edge: hsl(var(--skin-hue) 13% 32%);
   --text: hsl(var(--skin-hue) 12% 94%);
   --muted: hsl(var(--skin-hue) 9% 73%);
   --mint: hsl(var(--skin-hue) 52% 72%);
   --focus: hsl(var(--skin-hue) 68% 82%);
-  --selected: hsl(var(--skin-hue) 38% 24%);
+  --selected: hsl(var(--skin-hue) 29% 31%);
   --switch-on: hsl(var(--skin-hue) 29% 35%);
 }
 .settings { width: 100%; height: 100dvh; min-height: 400px; display: grid; grid-template: "rail content" minmax(0, 1fr) / 174px minmax(0, 1fr); background: var(--page); }

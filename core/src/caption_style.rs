@@ -145,7 +145,7 @@ impl CaptionStyle {
         }
         for (key, field, min, max) in [
             ("size", &mut self.size, 12.0, 150.0),
-            ("backgroundScale", &mut self.background_scale, 1., 2.),
+            ("backgroundScale", &mut self.background_scale, 1., 4.),
             ("hold", &mut self.hold, 0.5, 30.0),
             ("outline", &mut self.outline, 0.0, 24.0),
             ("shadow", &mut self.shadow, 0.0, 100.0),

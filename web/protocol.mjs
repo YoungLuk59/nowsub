@@ -5,7 +5,7 @@ export const defaultStyle = Object.freeze({
 
 const limits = {
   size: [12, 150], hold: [.5, 30], outline: [0, 24], shadow: [0, 100],
-  backgroundScale: [1, 2], blur: [0, 16], distance: [0, 32], letterSpacing: [.8, 1.5], lineHeight: [.8, 2],
+  backgroundScale: [1, 4], blur: [0, 16], distance: [0, 32], letterSpacing: [.8, 1.5], lineHeight: [.8, 2],
 };
 
 export function mergeStyle(current, update) {
