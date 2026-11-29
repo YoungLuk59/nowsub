@@ -9,7 +9,9 @@ if (settings) {
   subscribeHost(mountSettings(host));
 } else {
   const { createRenderer } = await import('./renderer.mjs');
+  const drawCaptionControls = host && (await import('./caption-controls.mjs')).drawCaptionControls;
   const caption = document.querySelector('#caption');
+  const controls = document.querySelector('#caption-controls');
   caption.hidden = false;
   const draw = createRenderer(caption);
   let style = { ...defaultStyle };
@@ -18,7 +20,10 @@ if (settings) {
   let expiry = 0;
   let persistent = false;
   let editing = false;
+  let hovering = false;
+  let locked = false;
   const placeholder = ['实时字幕预览', '字幕プレビュー'];
+  const redrawControls = () => drawCaptionControls?.(controls, editing || hovering, locked);
 
   function redraw() {
     clearTimeout(expiry);
@@ -36,10 +41,12 @@ if (settings) {
       redraw();
     } else if (host && message?.type === 'window') {
       caption.dataset.background = data?.background || 'transparent';
-      caption.toggleAttribute('data-locked', Boolean(data?.locked || data?.clickThrough));
+      locked = Boolean(data?.locked || data?.clickThrough);
+      redrawControls();
     } else if (host && message?.type === 'editing') {
       editing = data?.settings === true;
-      caption.toggleAttribute('data-controls', editing || data?.hover === true);
+      hovering = data?.hover === true;
+      redrawControls();
       redraw();
     } else if (message?.type === 'caption') {
       lines = captionLines(data);
@@ -51,7 +58,10 @@ if (settings) {
     }
   }
 
-  new ResizeObserver(redraw).observe(caption);
+  new ResizeObserver(() => {
+    redraw();
+    redrawControls();
+  }).observe(caption);
   window.addEventListener('resize', redraw);
   redraw();
   if (host) {

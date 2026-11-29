@@ -625,6 +625,7 @@ fn asset(path: &str) -> Option<&'static [u8]> {
         "/player.mjs" => include_bytes!("../../../web/player.mjs"),
         "/protocol.mjs" => include_bytes!("../../../web/protocol.mjs"),
         "/renderer.mjs" => include_bytes!("../../../web/renderer.mjs"),
+        "/caption-controls.mjs" => include_bytes!("../../../web/caption-controls.mjs"),
         "/balanced-lines.mjs" => include_bytes!("../../../web/balanced-lines.mjs"),
         "/settings.mjs" => include_bytes!("../../../web/settings.mjs"),
         "/skins.mjs" => include_bytes!("../../../web/skins.mjs"),
