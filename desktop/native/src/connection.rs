@@ -15,12 +15,13 @@ use url::Url;
 
 pub fn start(
     endpoint: Url,
+    language: String,
     commands: Receiver<Value>,
     shutdown: Arc<AtomicBool>,
     notify: impl Fn(Value) + Send + 'static,
 ) {
     thread::spawn(move || {
-        let mut desired = [json!({"type":"set_language","lang":"auto"}), Value::Null];
+        let mut desired = [json!({"type":"set_language","lang":language}), Value::Null];
         let mut selected_input = None;
         let mut style = Map::new();
         let mut list_inputs = false;

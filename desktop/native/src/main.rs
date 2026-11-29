@@ -10,6 +10,8 @@ mod desktop;
 #[cfg(target_os = "windows")]
 mod download;
 #[cfg(target_os = "windows")]
+mod locale;
+#[cfg(target_os = "windows")]
 mod models;
 #[cfg(target_os = "windows")]
 mod services;

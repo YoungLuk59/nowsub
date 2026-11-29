@@ -16,7 +16,7 @@ use std::{
 use crate::{download, models};
 
 const CREATE_NO_WINDOW: u32 = 0x08000000;
-pub type Reporter = Arc<dyn Fn(String) + Send + Sync>;
+pub type Reporter = Arc<dyn Fn(&'static str) + Send + Sync>;
 
 #[derive(Clone)]
 pub struct Paths {
@@ -171,7 +171,7 @@ impl Services {
     }
     fn launch_core(&self, restart: bool) -> Result<Option<ChildStdout>> {
         if restart {
-            (self.report)("正在重启服务…".into());
+            (self.report)("serviceRestarting");
             stop(&mut self.core.lock().unwrap());
         }
         let program = self.paths.runtime.join("nowsub-core.exe");
@@ -182,11 +182,11 @@ impl Services {
         let root = self.paths.models();
         let models = models::recognition();
         if !download::present(&root, &models) {
-            (self.report)("正在准备识别模型…".into());
+            (self.report)("recognitionPreparing");
             download::run(
                 &root,
                 &models,
-                &|_| (self.report)("正在下载识别模型…".into()),
+                &|_| (self.report)("recognitionDownloading"),
                 &self.closing,
             )?;
         }
@@ -237,7 +237,7 @@ impl Services {
             &assets,
             &|msg| {
                 if msg.contains('块') {
-                    (self.report)("正在下载翻译模型…".into());
+                    (self.report)("translationDownloading");
                 }
             },
             cancel,

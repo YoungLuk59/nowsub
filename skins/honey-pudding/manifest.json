@@ -2,6 +2,12 @@
   "schema": 1,
   "id": "nowsub.honey-pudding",
   "name": "蜂蜜布丁",
+  "names": {
+    "ja": "蜂蜜プリン",
+    "en": "Honey Pudding",
+    "yue": "蜂蜜布甸",
+    "ko": "꿀 푸딩"
+  },
   "version": "0.1.4",
   "author": {
     "name": "NowSub"

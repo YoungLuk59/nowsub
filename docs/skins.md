@@ -7,6 +7,7 @@
   "schema": 1,
   "id": "example.clear-outline",
   "name": "清晰描边",
+  "names": { "en": "Clear Outline", "ja": "くっきり縁取り" },
   "version": "0.1.123",
   "author": { "name": "作者", "link": "https://example.com/author" },
   "link": "https://example.com/skin",
@@ -27,7 +28,7 @@
 }
 ```
 
-`id` 是长期稳定的皮肤标识，升级时继续使用。设置值按皮肤 ID 保存。作者链接可选，皮肤链接使用 HTTPS。封面宽度应大于高度，最大 2048×1536，文件不超过 768 KiB。
+`id` 是长期稳定的皮肤标识，升级时继续使用。设置值按皮肤 ID 保存。可选的 `names` 用语言标签指定显示名称，例如 `en`、`ja` 或 `en-US`。设置列表和托盘菜单优先匹配界面语言的完整标签，其次匹配主语言，缺项时显示 `name`。匹配忽略大小写，`name` 始终必填。作者链接可选，皮肤链接使用 HTTPS。封面宽度应大于高度，最大 2048×1536，文件不超过 768 KiB。
 
 设置类型支持 `range`、`toggle`、`select`、`color` 和 `text`。滑块需要 `min`、`max` 和 `step`。选项需要 `options` 列表，每项有 `label` 和 `value`。可选的 `styleKey` 将该项绑定到现有字幕参数，同步应用到桌面和浏览器源。
 

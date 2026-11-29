@@ -113,7 +113,8 @@ export function createLoadingIndicator(container) {
     if (reducedMotion.matches) update();
   });
 
-  return loading => {
+  return (loading, label) => {
+    if (label) indicator.setAttribute('aria-label', label);
     if (indicator.hidden === !loading) return;
     indicator.hidden = !loading;
     if (loading && draw === undefined) {

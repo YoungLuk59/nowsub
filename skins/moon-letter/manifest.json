@@ -2,6 +2,12 @@
   "schema": 1,
   "id": "nowsub.moon-letter",
   "name": "月夜来信",
+  "names": {
+    "ja": "月夜の手紙",
+    "en": "Moonlit Letter",
+    "yue": "月夜來信",
+    "ko": "달밤의 편지"
+  },
   "version": "0.1.4",
   "author": {
     "name": "NowSub"

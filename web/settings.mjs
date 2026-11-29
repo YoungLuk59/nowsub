@@ -4,13 +4,14 @@ import { mountSkins } from './skins.mjs';
 export function mountSettings(host) {
   document.body.append(document.querySelector('#settings').content.cloneNode(true));
   const settingsPane = document.querySelector('.settings');
+  let messages = {};
+  const t = (key, fallback) => messages[key] ?? fallback;
+  const named = (key, fallback, name) => t(key, fallback).replace('{name}', () => name);
   const device = document.querySelector('#input-device');
   const inputRow = document.querySelector('#input-row');
   const languages = document.querySelector('#languages');
   const languageMenu = languages.querySelector('select');
   const languageTabs = [...languages.querySelectorAll('input[name="language"]')];
-  languageMenu.replaceChildren(...languageTabs.map(tab =>
-    new Option(tab.labels[0].textContent.trim(), tab.value, tab.defaultChecked)));
   const translation = document.querySelector('#page-translation');
   const downloads = translation.querySelector('.translation-downloads');
   const translationModules = new Map();
@@ -22,8 +23,9 @@ export function mountSettings(host) {
     const status = card.querySelector('.translation-status');
     const progress = download.querySelector('progress');
     const percentage = download.querySelector('output');
-    const name = card.querySelector('strong').textContent;
-    translationModules.set(direction, { input, button, status, download, progress, percentage, name });
+    const label = card.querySelector('strong');
+    const downloadLabel = download.querySelector('span');
+    translationModules.set(direction, { input, button, status, download, progress, percentage, label, downloadLabel });
     button.addEventListener('click', () => void call(button.dataset.method, direction));
   }
   const controls = [...document.querySelectorAll('[data-style]')];
@@ -46,15 +48,23 @@ export function mountSettings(host) {
   const version = document.querySelector('#settings-version');
   const windowInputs = document.querySelectorAll('[data-window]');
   const backgroundMenu = document.querySelector('select[data-window="background"]');
-  backgroundMenu.replaceChildren(...[...document.querySelectorAll('input[data-window="background"]')].map(tab =>
-    new Option(tab.labels[0].textContent.trim(), tab.value, tab.defaultChecked)));
+  const backgroundTabs = [...document.querySelectorAll('input[data-window="background"]')];
+
+  function syncMenu(menu, tabs) {
+    const options = tabs.map(tab => new Option(t(tab.value, tab.labels[0].textContent.trim()), tab.value,
+      tab.defaultChecked, tab.checked));
+    menu.replaceChildren(...options);
+  }
+
+  syncMenu(languageMenu, languageTabs);
+  syncMenu(backgroundMenu, backgroundTabs);
   const updateSkins = mountSkins(host, (method, argument) => {
     if ((method === 'selectSkin' || method === 'resetSkinStyle') && frame) {
       cancelAnimationFrame(frame);
       flush();
     }
     return call(method, argument);
-  });
+  }, t, named);
   let style = { ...defaultStyle };
   let skinDefaults = {};
   const sharedLayout = new Set(['size', 'letterSpacing', 'lineHeight']);
@@ -62,11 +72,15 @@ export function mountSettings(host) {
   let frame = 0;
   let readInputs = false;
   const dragging = new Set();
-  title.textContent = navigation.querySelector('[aria-current="page"]').dataset.title;
+  function updateTitle(option = navigation.querySelector('[aria-current="page"]')) {
+    title.textContent = t(option.dataset.i18nPageTitle, option.dataset.title);
+  }
+
+  updateTitle();
   navigation.addEventListener('click', event => {
     const selected = event.target.closest('[data-page]');
     if (!selected || selected.hasAttribute('aria-current')) return;
-    title.textContent = selected.dataset.title;
+    updateTitle(selected);
     panel.scrollTop = 0;
     for (const option of navigation.querySelectorAll('[data-page]')) {
       const current = option === selected;
@@ -129,13 +143,12 @@ export function mountSettings(host) {
     }
   }
 
-  function renderStyle() {
+  function renderStyle(refreshFontLabels = false) {
     setSkinAccent(style.hue);
-    const family = style.font || '系统默认';
-    if (fontValue.textContent !== family) {
-      fontValue.textContent = family;
-      if (fontPicker.matches(':popover-open')) renderFontOptions();
-    }
+    const family = style.font || t('systemDefault', '系统默认');
+    const fontChanged = fontValue.textContent !== family;
+    if (fontChanged) fontValue.textContent = family;
+    if ((fontChanged || refreshFontLabels) && fontPicker.matches(':popover-open')) renderFontOptions();
     for (const control of controls) {
       const key = control.dataset.style;
       if (dragging.has(key) || Object.hasOwn(patch, key)) continue;
@@ -211,9 +224,9 @@ export function mountSettings(host) {
       option.addEventListener('click', () => chooseFont(family));
       options.append(option);
     }
-    if (!query) add(null, '系统默认');
+    if (!query) add(null, t('systemDefault', '系统默认'));
     for (const family of families) add(family, family);
-    if (query && !families.length) add(query, `使用「${query}」`);
+    if (query && !families.length) add(query, named('useFont', '使用「{name}」', query));
     fontOptions.replaceChildren(options);
     placeFontPicker();
   }
@@ -272,11 +285,69 @@ export function mountSettings(host) {
     languageMenu.value = value;
   }
 
-  languages.addEventListener('change', event => {
+  let confirmedLanguage = 'auto';
+  let languageRequest = 0;
+  languages.addEventListener('change', async event => {
     const { value } = event.target;
+    const request = ++languageRequest;
     showLanguage(value);
-    void call('setLanguage', value);
+    if (await call('setLanguage', value) === undefined && request === languageRequest) {
+      showLanguage(confirmedLanguage);
+    }
   });
+
+  function renderModule(module) {
+    const { input, button, status, download, progress, percentage, label, downloadLabel, info } = module;
+    const name = t(input.value, label.textContent);
+    label.textContent = name;
+    downloadLabel.textContent = name;
+    const installed = Boolean(info?.installed);
+    button.textContent = installed ? t('uninstall', '卸载') : t('install', '安装');
+    button.setAttribute('aria-label', installed
+      ? named('removeDirection', '卸载{name}', name) : named('installDirection', '安装{name}', name));
+    input.setAttribute('aria-label', named('enableDirection', '启用{name}', name));
+    progress.setAttribute('aria-label', named('directionProgress', '{name}安装进度', name));
+    if (!info) return;
+
+    const installing = info.operation === 'install';
+    input.checked = info.enabled;
+    input.disabled = !info.available || !installed || Boolean(info.operation);
+    button.disabled = !info.available || info.external || Boolean(info.operation);
+    button.dataset.method = installed ? 'uninstallTranslation' : 'installTranslation';
+    status.textContent = installing ? t('installing', '安装中') : info.operation === 'uninstall'
+      ? t('uninstalling', '卸载中') : info.external ? t('externalModule', '外部模块')
+      : installed ? t('installed', '已安装') : t('notInstalled', '未安装');
+    download.hidden = !installing;
+    if (installing) {
+      progress.value = info.progress;
+      percentage.value = `${info.progress}%`;
+    }
+  }
+
+  function applyLanguage(item) {
+    confirmedLanguage = item.lang ?? 'auto';
+    if (item.messages && typeof item.locale === 'string') {
+      messages = item.messages;
+      document.documentElement.lang = item.locale;
+      document.title = t('settingsTitle', 'NowSub 设置');
+      for (const element of settingsPane.querySelectorAll('[data-i18n]')) {
+        element.textContent = t(element.dataset.i18n, element.textContent);
+      }
+      for (const [marker, attribute] of [['label', 'aria-label'], ['title', 'title'], ['placeholder', 'placeholder']]) {
+        for (const element of settingsPane.querySelectorAll(`[data-i18n-${marker}]`)) {
+          const key = element.getAttribute(`data-i18n-${marker}`);
+          element.setAttribute(attribute, t(key, element.getAttribute(attribute)));
+        }
+      }
+      syncMenu(languageMenu, languageTabs);
+      syncMenu(backgroundMenu, backgroundTabs);
+      updateTitle();
+      renderStyle(true);
+      for (const module of translationModules.values()) renderModule(module);
+      updateSkins.updateNames();
+    }
+    showLanguage(confirmedLanguage);
+  }
   device.addEventListener('change', () => {
     if (device.value) void call('setInput', device.value);
   });
@@ -312,14 +383,18 @@ export function mountSettings(host) {
     if (!usable) {
       // 查询失败时保留上一份可选列表，避免网络重连造成控件跳动。
       if (item.error && !device.disabled) return;
-      device.replaceChildren(new Option(item.error ? '无法读取设备' : '由上游提供音频', ''));
+      const key = item.error ? 'deviceError' : 'upstreamAudio';
+      const option = new Option(t(key, item.error ? '无法读取设备' : '由上游提供音频'), '');
+      option.dataset.i18n = key;
+      device.replaceChildren(option);
       device.disabled = true;
       return;
     }
     const entries = document.createDocumentFragment();
     for (const entry of devices) {
       if (entry?.id == null) continue;
-      const option = new Option(entry.name ?? '系统默认', String(entry.id));
+      const option = new Option(entry.name ?? t('systemDefault', '系统默认'), String(entry.id));
+      if (entry.name == null) option.dataset.i18n = 'systemDefault';
       if (entry.id === item.active || (entry.name && entry.name === item.active)) option.selected = true;
       entries.append(option);
     }
@@ -354,7 +429,7 @@ export function mountSettings(host) {
           if (field.styleKey && typeof field.default === 'number') skinDefaults[field.styleKey] = field.default;
         }
         showSkinControls(active);
-        updateSkins(item);
+        updateSkins.render(item);
         break;
       }
       case 'desktop':
@@ -372,7 +447,7 @@ export function mountSettings(host) {
         }
         break;
       case 'language':
-        showLanguage(item.lang ?? payload);
+        applyLanguage(typeof payload === 'string' ? { lang: payload } : item);
         break;
       case 'inputs':
         selectDevice(item);
@@ -382,24 +457,8 @@ export function mountSettings(host) {
           for (const info of payload) {
             const module = translationModules.get(info.id);
             if (!module) continue;
-            const { input, button, status, download, progress, percentage, name } = module;
-            const installing = info.operation === 'install';
-            input.checked = info.enabled;
-            input.disabled = !info.available || !info.installed || Boolean(info.operation);
-            button.disabled = !info.available || info.external || Boolean(info.operation);
-            button.dataset.method = info.installed ? 'uninstallTranslation' : 'installTranslation';
-            const action = info.installed ? '卸载' : '安装';
-            if (button.textContent !== action) button.textContent = action;
-            button.setAttribute('aria-label', action + name);
-            const label = installing ? '安装中' : info.operation === 'uninstall' ? '卸载中' :
-              info.external ? '外部模块' : info.installed ? '已安装' : '未安装';
-            if (status.textContent !== label) status.textContent = label;
-            download.hidden = !installing;
-            if (installing) {
-              progress.value = info.progress;
-              const value = `${info.progress}%`;
-              if (percentage.textContent !== value) percentage.textContent = value;
-            }
+            module.info = info;
+            renderModule(module);
           }
           downloads.hidden = ![...translationModules.values()].some(module => !module.download.hidden);
         }

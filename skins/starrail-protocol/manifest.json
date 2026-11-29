@@ -2,6 +2,12 @@
   "schema": 1,
   "id": "nowsub.starrail-protocol",
   "name": "星轨协议",
+  "names": {
+    "ja": "星軌協定",
+    "en": "Starrail Protocol",
+    "yue": "星軌協議",
+    "ko": "별길 협약"
+  },
   "version": "0.1.1",
   "author": {
     "name": "NowSub"

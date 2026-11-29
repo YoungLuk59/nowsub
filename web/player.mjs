@@ -30,6 +30,8 @@ if (settings) {
   let loading = false;
   let locked = false;
   let previewLanguage = 'auto';
+  let previewLocale = 'zh';
+  let loadingLabel;
   let previewTranslation;
   const redrawControls = () => drawCaptionControls?.(controls, hovering, locked && !editing);
 
@@ -40,7 +42,10 @@ if (settings) {
     if (!persistent && remaining <= 0) lines = [];
     const hasLines = lines.some(Boolean);
     const preview = editing && (!hasLines || persistent);
-    draw(loading ? [] : preview ? captionPreview(previewLanguage, previewTranslation) : lines, style,
+    const hasDirection = previewTranslation?.enabled
+      && (previewTranslation.direction || previewTranslation.directions?.length);
+    const sampleLanguage = previewLanguage === 'auto' && !hasDirection ? previewLocale : previewLanguage;
+    draw(loading ? [] : preview ? captionPreview(sampleLanguage, previewTranslation) : lines, style,
       !preview && translationPlaceholder);
     if (hasLines && !persistent) expiry = setTimeout(redraw, Math.max(1, remaining));
   }
@@ -56,13 +61,24 @@ if (settings) {
       redrawControls();
     } else if (host && message?.type === 'language') {
       previewLanguage = message.lang;
+      if (typeof message.locale === 'string') {
+        previewLocale = message.locale;
+        document.documentElement.lang = previewLocale;
+      }
+      const labels = message.messages;
+      if (labels) {
+        document.title = labels.captionTitle;
+        caption.setAttribute('aria-label', labels.captions);
+        loadingLabel = labels.loadingModel;
+        showLoading(loading, loadingLabel);
+      }
       redraw();
     } else if (host && message?.type === 'translation') {
       previewTranslation = message;
       redraw();
     } else if (host && message?.type === 'modelLoading') {
       loading = data === true;
-      showLoading(loading);
+      showLoading(loading, loadingLabel);
       redraw();
     } else if (host && message?.type === 'editing') {
       editing = data?.settings === true;

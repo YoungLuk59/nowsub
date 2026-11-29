@@ -1,4 +1,4 @@
-export function mountSkins(host, call) {
+export function mountSkins(host, call, t, named) {
   const list = document.querySelector('#skin-list');
   const fields = document.querySelector('#skin-fields');
   const importButton = document.querySelector('#import-skin');
@@ -8,6 +8,7 @@ export function mountSkins(host, call) {
   const uninstall = menu.querySelector('[data-skin-command="uninstallSkin"]');
   let targetId;
   let selected;
+  let cards = new Map();
   let layout;
 
   for (const action of [source, reset, uninstall]) {
@@ -21,6 +22,7 @@ export function mountSkins(host, call) {
     event.preventDefault();
     event.stopPropagation();
     targetId = skin.id;
+    updateMenuName();
     source.disabled = !skin.link || typeof host.openSkinLink !== 'function';
     reset.disabled = typeof host.resetSkinStyle !== 'function';
     uninstall.disabled = isActive || skin.id === 'default' || typeof host.uninstallSkin !== 'function';
@@ -36,6 +38,19 @@ export function mountSkins(host, call) {
   const builtin = { id: 'default', name: '默认字幕', author: { name: 'NowSub' }, version: '1.0.0', settings: [] };
   importButton.disabled = typeof host.importSkin !== 'function';
   importButton.addEventListener('click', () => void call('importSkin'));
+
+  function updateMenuName() {
+    const name = cards.get(targetId)?.name.textContent;
+    menu.setAttribute('aria-label', name
+      ? named('namedSkinActions', '{name}的操作', name) : t('skinActions', '皮肤操作'));
+  }
+
+  function updateNames() {
+    for (const { cover } of cards.values()) {
+      if (cover.tagName !== 'IMG') cover.textContent = t('captions', '实时字幕');
+    }
+    if (menu.matches(':popover-open')) updateMenuName();
+  }
 
   function buildControl(field, saved) {
     const label = document.createElement('label');
@@ -94,6 +109,7 @@ export function mountSkins(host, call) {
     if (layout !== currentLayout || selected !== active.id) {
       if (menu.matches(':popover-open')) menu.hidePopover();
       list.replaceChildren();
+      cards = new Map();
       for (const skin of skins) {
         const card = document.createElement('button');
         card.type = 'button';
@@ -105,12 +121,12 @@ export function mountSkins(host, call) {
           cover.src = skin.cover;
           cover.alt = '';
           cover.draggable = false;
-        } else cover.textContent = '实时字幕';
+        }
         const meta = document.createElement('span');
         meta.className = 'skin-meta';
         const isActive = skin.id === active.id;
         const name = document.createElement('strong');
-        name.textContent = skin.name;
+        cards.set(skin.id, { name, cover });
         card.setAttribute('aria-pressed', String(isActive));
         card.setAttribute('aria-haspopup', 'true');
         card.addEventListener('click', () => {
@@ -145,7 +161,11 @@ export function mountSkins(host, call) {
         }
       }
     }
+    for (const skin of skins) {
+      cards.get(skin.id).name.textContent = skin.displayName ?? skin.name;
+    }
+    updateNames();
   }
   render();
-  return render;
+  return { render, updateNames };
 }

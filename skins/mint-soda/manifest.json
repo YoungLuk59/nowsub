@@ -2,6 +2,12 @@
   "schema": 1,
   "id": "nowsub.mint-soda",
   "name": "薄荷汽水",
+  "names": {
+    "ja": "ミントソーダ",
+    "en": "Mint Soda",
+    "yue": "薄荷汽水",
+    "ko": "민트 소다"
+  },
   "version": "0.1.4",
   "author": {
     "name": "NowSub"

@@ -16,7 +16,7 @@ use std::{
 use url::Url;
 
 use crate::{
-    connection, download, models,
+    connection, download, locale::UiLocale, models,
     services::{self, Paths, Services},
     skin,
 };
@@ -51,6 +51,8 @@ extern "C" {
     ) -> i32;
     fn ns_post(mode: i32, json: *const c_char, event: bool);
     fn ns_ready(mode: i32);
+    fn ns_refresh_locale(caption: *const c_char, settings: *const c_char);
+    fn ns_copy_source(mode: i32, address: *const c_char) -> bool;
     fn ns_toast(text: *const c_char) -> bool;
     fn ns_window(mode: i32, command: i32, text: *const c_char);
     fn ns_caption_options(
@@ -64,13 +66,13 @@ extern "C" {
     );
     fn ns_wake();
     fn ns_fonts() -> *const c_char;
-    fn ns_error(message: *const c_char);
+    fn ns_error(title: *const c_char, message: *const c_char);
     fn ns_import_running(path: *const c_char) -> i32;
 }
 
 enum Notice {
     Frame(Value),
-    Service(String),
+    Service(&'static str),
     CoreStarted(u64, Result<()>),
     TranslationProgress(usize, u8),
     TranslationManaged(usize, bool, Result<()>),
@@ -95,6 +97,7 @@ struct App {
     translation_busy: [Option<bool>; 3],
     translation_progress: [u8; 3],
     language: String,
+    locale: UiLocale,
     window: Value,
     snapshot: HashMap<String, Value>,
     startup_status: Option<String>,
@@ -118,6 +121,18 @@ impl App {
             self.snapshot.insert(key.to_owned(), message.clone());
         }
         post(-1, json!({"kind":"event","data":message}), true);
+    }
+    fn text(&self, key: &str) -> &'static str {
+        self.locale.text(key).to_str().unwrap()
+    }
+    fn status_text(&mut self, key: &str) {
+        self.status(self.text(key));
+    }
+    fn publish_language(&mut self) {
+        self.publish(json!({
+            "type":"language", "lang":self.language, "locale":self.locale.language(),
+            "messages":self.locale.messages(),
+        }));
     }
     fn start_core(&mut self, restart: bool) {
         self.core_start += 1;
@@ -153,7 +168,7 @@ impl App {
         let _ = self.connection.send(value);
     }
     fn publish_skins(&mut self, apply: bool) {
-        self.publish(json!({"type":"skins","data":self.skins.snapshot()}));
+        self.publish(json!({"type":"skins","data":self.skins.snapshot(&self.locale)}));
         if apply {
             self.publish_skin_style();
         }
@@ -170,14 +185,9 @@ impl App {
         Ok(())
     }
     fn caption_demo(&mut self) {
-        let text = match self.language.as_str() {
-            "en" => "NowSub · Live captions",
-            "ja" => "ただいま、字幕を表示しています。",
-            "ko" => "지금 실시간 자막을 표시하고 있습니다.",
-            "yue" => "聲音到咗，字幕就嚟。",
-            _ => "声音所至，字幕即现。",
-        };
-        self.publish(json!({"type":"caption","channel":"speech","data":{"text":text,"lang":self.language,"final":true,"demo":true}}));
+        self.publish(json!({"type":"caption","channel":"speech","data":{
+            "text":self.text("demo"),"lang":self.locale.language(),"final":true,"demo":true,
+        }}));
     }
     fn translation_available(&self) -> bool {
         !self.demo && loopback(&self.endpoint)
@@ -198,11 +208,13 @@ impl App {
     fn manage_translation(&mut self, index: usize, install: bool) -> Result<()> {
         ensure!(
             self.translation_available(),
-            "当前连接不支持管理本机翻译模块。"
+            "{}",
+            self.text("manageTranslationUnavailable")
         );
         ensure!(
             !self.service.external_translation(index),
-            "外部翻译模块由其原目录管理。"
+            "{}",
+            self.text("externalTranslationManaged")
         );
         if self.translation_busy[index].is_some() || self.translation_installed[index] == install {
             return Ok(());
@@ -235,7 +247,8 @@ impl App {
         if !directions.is_empty() {
             ensure!(
                 !self.demo && loopback(&self.endpoint),
-                "当前连接不支持本机翻译。"
+                "{}",
+                self.text("translationUnavailable")
             );
             ensure!(
                 directions.iter().all(|mode| {
@@ -247,7 +260,8 @@ impl App {
                                 && self.translation_busy[index].is_none()
                         })
                 }),
-                "请先安装所选翻译模块。"
+                "{}",
+                self.text("installTranslationFirst")
             );
             services::ensure_module(&self.paths)?;
         }
@@ -279,7 +293,7 @@ impl App {
         }
         let cancel = Arc::new(AtomicBool::new(false));
         self.translation_tasks[index] = Some(cancel.clone());
-        self.status("正在启动翻译…");
+        self.status_text("translationStarting");
         let service = self.service.clone();
         let sender = self.notices.clone();
         thread::spawn(move || {
@@ -289,7 +303,7 @@ impl App {
     }
     fn receive(&mut self, event: Notice) {
         match event {
-            Notice::Service(text) => self.status(&text),
+            Notice::Service(key) => self.status_text(key),
             Notice::CoreStarted(start, result) => {
                 if start == self.core_start {
                     self.publish(json!({"type":"modelLoading","data":false}));
@@ -322,7 +336,7 @@ impl App {
                     return;
                 }
                 match result {
-                    Ok(()) => self.status("翻译已就绪"),
+                    Ok(()) => self.status_text("translationReady"),
                     Err(error) => {
                         let mut remaining = self.translation_directions.clone();
                         remaining.retain(|mode| *mode != TRANSLATION_MODES[index]);
@@ -352,7 +366,7 @@ impl App {
                     }
                     self.publish(message);
                 }
-                Some("style" | "language") => self.publish(message),
+                Some("style") => self.publish(message),
                 _ => {}
             },
         }
@@ -386,10 +400,11 @@ impl App {
                 return Ok(json!(names.lines().collect::<Vec<_>>()));
             }
             "setStyle" => {
-                let object = argument.as_object().context("无效的字幕样式。")?;
+                let object = argument.as_object().context(self.text("invalidStyle"))?;
                 ensure!(
                     object.keys().all(|key| STYLE_KEYS.contains(&key.as_str())),
-                    "无效的字幕样式。"
+                    "{}",
+                    self.text("invalidStyle")
                 );
                 self.remember_default_skin_style()?;
                 self.skins.update_style(argument)?;
@@ -399,10 +414,22 @@ impl App {
                 let language = argument
                     .as_str()
                     .filter(|value| LANGUAGES.contains(value))
-                    .context("无效的优先语言。")?;
-                self.language = language.to_owned();
+                    .context(self.text("invalidLanguage"))?;
+                if language != self.language {
+                    save_language(&self.paths.state, language)
+                        .context(self.text("saveLanguageFailed"))?;
+                    self.language = language.to_owned();
+                }
+                self.locale = UiLocale::resolve(language);
+                self.publish_language();
+                self.publish_skins(false);
+                unsafe {
+                    ns_refresh_locale(
+                        self.locale.text("captionTitle").as_ptr(),
+                        self.locale.text("settingsTitle").as_ptr(),
+                    );
+                }
                 if self.demo {
-                    self.publish(json!({"type":"language","lang":language}));
                     self.caption_demo();
                 } else {
                     self.command(json!({"type":"set_language","lang":language}));
@@ -414,15 +441,15 @@ impl App {
                 }
             }
             "setInput" => {
-                ensure!(!self.host_input, "无法选择此输入。");
+                ensure!(!self.host_input, "{}", self.text("cannotSelectInput"));
                 let input = argument
                     .as_str()
                     .filter(|value| value.len() <= 512)
-                    .context("无效的输入设备。")?;
+                    .context(self.text("invalidInput"))?;
                 self.command(json!({"type":"set_input","id":input}));
             }
             "setTranslation" => {
-                let enabled = argument.as_bool().context("无效的翻译状态。")?;
+                let enabled = argument.as_bool().context(self.text("invalidTranslationState"))?;
                 let directions = TRANSLATION_MODES
                     .into_iter()
                     .enumerate()
@@ -439,7 +466,7 @@ impl App {
                 let index = TRANSLATION_MODES
                     .iter()
                     .position(|mode| argument == *mode)
-                    .context("无效的翻译方向。")?;
+                    .context(self.text("invalidDirection"))?;
                 self.manage_translation(index, method == "installTranslation")?;
             }
             "selectTranslation" => {
@@ -453,7 +480,8 @@ impl App {
                         requested.iter().all(|item| item
                             .as_str()
                             .is_some_and(|mode| TRANSLATION_MODES.contains(&mode))),
-                        "无效的翻译方向。"
+                        "{}",
+                        self.text("invalidDirection")
                     );
                     directions.extend(
                         TRANSLATION_MODES
@@ -463,12 +491,12 @@ impl App {
                 }
                 self.set_translation(directions)?;
             }
-            "getSkinState" => return Ok(self.skins.snapshot()),
+            "getSkinState" => return Ok(self.skins.snapshot(&self.locale)),
             "resetSkinStyle" => {
                 let id = match argument {
                     Value::Null => None,
                     Value::String(id) => Some(id.as_str()),
-                    _ => return Err(anyhow!("无效的皮肤")),
+                    _ => return Err(anyhow!("{}", self.text("invalidSkin"))),
                 };
                 let active = self.skins.reset_style(id)?;
                 self.publish_skins(active);
@@ -477,16 +505,16 @@ impl App {
             "selectSkin" => {
                 self.remember_default_skin_style()?;
                 self.skins
-                    .select(argument.as_str().context("无效的皮肤")?)?;
+                    .select(argument.as_str().context(self.text("invalidSkin"))?)?;
                 self.publish_skins(true);
                 action(0, 6, "");
             }
             "uninstallSkin" => {
-                let id = argument.as_str().context("无效的皮肤")?;
+                let id = argument.as_str().context(self.text("invalidSkin"))?;
                 let result = self.skins.uninstall(id);
                 self.publish_skins(false);
                 result?;
-                self.status("已卸载字幕皮肤");
+                self.status_text("skinRemoved");
             }
             "setSkinValues" => {
                 self.skins.update(argument)?;
@@ -496,11 +524,11 @@ impl App {
                 let url = self
                     .skins
                     .link(argument.as_str().unwrap_or(""))
-                    .context("皮肤链接不可用")?;
+                    .context(self.text("unavailableSkinLink"))?;
                 action(mode, 3, url);
             }
             "setWindow" => {
-                let changes = argument.as_object().context("无效的窗体设置。")?;
+                let changes = argument.as_object().context(self.text("invalidWindow"))?;
                 let mut next = self.window.clone();
                 for (key, value) in changes {
                     let valid = match key.as_str() {
@@ -514,7 +542,7 @@ impl App {
                         ),
                         _ => false,
                     };
-                    ensure!(valid, "无效的窗体设置。");
+                    ensure!(valid, "{}", self.text("invalidWindow"));
                     next[key] = value.clone();
                 }
                 save_window(&self.paths.state, &next)?;
@@ -522,21 +550,63 @@ impl App {
                 self.apply_window();
                 self.publish(json!({"type":"window","data":self.window}));
             }
-            "copySource" => action(mode, 4, &address(&self.endpoint, false)),
+            "copySource" => {
+                let address = CString::new(address(&self.endpoint, false))?;
+                let copied = unsafe { ns_copy_source(mode, address.as_ptr()) };
+                self.status_text(if copied { "sourceCopied" } else { "copyFailed" });
+            }
             "openApiDocs" => action(mode, 3, &address(&self.endpoint, true)),
             "hideWindow" => action(mode, 0, ""),
             "showSettings" => action(mode, 1, ""),
             "moveWindow" => action(mode, 2, ""),
-            _ => return Err(anyhow!("不支持的窗口命令。")),
+            _ => return Err(anyhow!("{}", self.text("unsupportedCommand"))),
         }
         Ok(Value::Null)
     }
 }
 
+fn read_language(state: &Path) -> String {
+    fs::read_to_string(state.join("language.json"))
+        .ok()
+        .and_then(|text| serde_json::from_str::<String>(&text).ok())
+        .filter(|lang| LANGUAGES.contains(&lang.as_str()))
+        .unwrap_or_else(|| "auto".into())
+}
+
+#[cfg(test)]
+mod language_tests {
+    use super::*;
+
+    #[test]
+    fn preferred_language_survives_reload() {
+        let state = env::temp_dir().join(format!("nowsub-language-{}", std::process::id()));
+        fs::create_dir(&state).unwrap();
+        assert_eq!(read_language(&state), "auto");
+        save_language(&state, "ja").unwrap();
+        assert_eq!(read_language(&state), "ja");
+        save_language(&state, "en").unwrap();
+        assert_eq!(read_language(&state), "en");
+        fs::write(state.join("language.json"), r#""fr""#).unwrap();
+        assert_eq!(read_language(&state), "auto");
+        fs::write(state.join("language.json"), "{").unwrap();
+        assert_eq!(read_language(&state), "auto");
+        fs::remove_file(state.join("language.json")).unwrap();
+        fs::remove_dir(state).unwrap();
+    }
+}
+
+fn save_language(state: &Path, language: &str) -> Result<()> {
+    save_setting(state, "language", &json!(language))
+}
+
 fn save_window(state: &Path, value: &Value) -> Result<()> {
-    let staged = state.join(format!("caption-window-{}.tmp", std::process::id()));
+    save_setting(state, "caption-window", value)
+}
+
+fn save_setting(state: &Path, name: &str, value: &Value) -> Result<()> {
+    let staged = state.join(format!("{name}-{}.tmp", std::process::id()));
     fs::write(&staged, serde_json::to_vec_pretty(value)?)?;
-    fs::rename(staged, state.join("caption-window.json"))?;
+    fs::rename(staged, state.join(format!("{name}.json")))?;
     Ok(())
 }
 
@@ -612,7 +682,7 @@ fn option<'a>(args: &'a [String], name: &str) -> Result<Option<&'a str>> {
         .transpose()
 }
 
-fn app_main(args: &[String], paths: Paths) -> Result<i32> {
+fn app_main(args: &[String], paths: Paths, language: &str) -> Result<i32> {
     fs::create_dir_all(&paths.state)?;
     let requested_skin = option(args, "--import-skin")?.or_else(|| {
         args.first().map(String::as_str).filter(|arg| {
@@ -750,6 +820,7 @@ fn app_main(args: &[String], paths: Paths) -> Result<i32> {
         skins.import(source)?;
     }
     let translation_installed = std::array::from_fn(|index| service.translation_installed(index));
+    let locale = UiLocale::resolve(language);
     let mut app = App {
         paths,
         endpoint,
@@ -767,7 +838,8 @@ fn app_main(args: &[String], paths: Paths) -> Result<i32> {
         translation_installed,
         translation_busy: [None; 3],
         translation_progress: [0; 3],
-        language: "auto".into(),
+        language: language.to_owned(),
+        locale,
         window,
         snapshot: Default::default(),
         startup_status: None,
@@ -780,11 +852,11 @@ fn app_main(args: &[String], paths: Paths) -> Result<i32> {
     );
     app.publish(json!({"type":"window","data":app.window}));
     if imported_skin.is_some() {
-        app.status("已导入字幕皮肤");
+        app.status_text("skinImported");
     }
     let apply_skin = app.skins.restore_style();
     app.publish_skins(apply_skin);
-    app.publish(json!({"type":"language","lang":"auto"}));
+    app.publish_language();
     app.publish_translation_modules();
     if demo {
         app.caption_demo();
@@ -793,6 +865,7 @@ fn app_main(args: &[String], paths: Paths) -> Result<i32> {
         let sender = app.notices.clone();
         connection::start(
             app.endpoint.clone(),
+            app.language.clone(),
             recv,
             app.stop.clone(),
             move |message| send_notice(&sender, Notice::Frame(message)),
@@ -823,11 +896,17 @@ fn app_main(args: &[String], paths: Paths) -> Result<i32> {
 
 pub fn run() -> i32 {
     let args = env::args().skip(1).collect::<Vec<_>>();
-    match paths().and_then(|paths| app_main(&args, paths)) {
+    let paths = paths();
+    let language = paths
+        .as_ref()
+        .map(|paths| read_language(&paths.state))
+        .unwrap_or_else(|_| "auto".into());
+    match paths.and_then(|paths| app_main(&args, paths, &language)) {
         Ok(code) => code,
         Err(error) => {
             if let Ok(message) = CString::new(error.to_string()) {
-                unsafe { ns_error(message.as_ptr()) };
+                let title = UiLocale::resolve(&language).text("captionTitle");
+                unsafe { ns_error(title.as_ptr(), message.as_ptr()) };
             }
             1
         }
@@ -916,6 +995,13 @@ unsafe extern "C" fn ns_editing(app: *mut c_void, settings: bool, hover: bool) {
 }
 
 #[no_mangle]
+unsafe extern "C" fn ns_text(app: *const c_void, key: *const c_char) -> *const c_char {
+    let app = &*app.cast::<App>();
+    let key = CStr::from_ptr(key).to_str().unwrap();
+    app.locale.text(key).as_ptr()
+}
+
+#[no_mangle]
 unsafe extern "C" fn ns_menu_items(
     app: *mut c_void,
     context: *mut c_void,
@@ -936,55 +1022,40 @@ unsafe extern "C" fn ns_menu_items(
             enabled,
         );
     };
-    for (key, label, default) in [
-        ("visible", "显示字幕浮窗", true),
-        ("topmost", "保持最前", true),
-        ("frame", "显示标准窗体", false),
-        ("taskbar", "显示任务栏", true),
-        ("locked", "锁定位置和尺寸", false),
-        ("clickThrough", "穿透点击", false),
+    for (key, default) in [
+        ("visible", true),
+        ("topmost", true),
+        ("frame", false),
+        ("taskbar", true),
+        ("locked", false),
+        ("clickThrough", false),
     ] {
         let on = app.window[key].as_bool().unwrap_or(default);
-        add(1, label, "setWindow", json!({(key):!on}), on, true);
+        add(1, app.text(key), "setWindow", json!({(key):!on}), on, true);
     }
-    for (key, label) in [
-        ("transparent", "透明"),
-        ("green", "绿幕"),
-        ("blue", "蓝幕"),
-        ("black", "黑底"),
-    ] {
+    for key in ["transparent", "green", "blue", "black"] {
         let on = app.window["background"].as_str().unwrap_or("transparent") == key;
-        add(2, label, "setWindow", json!({"background":key}), on, true);
+        add(2, app.text(key), "setWindow", json!({"background":key}), on, true);
     }
-    let language = app
-        .snapshot
-        .get("language")
-        .and_then(|value| value["lang"].as_str())
-        .unwrap_or(&app.language);
-    for (key, label) in LANGUAGES
-        .iter()
-        .zip(["自动", "中文", "日语", "粤语", "英语", "韩语"])
-    {
-        add(3, label, "setLanguage", json!(key), *key == language, true);
+    for &key in LANGUAGES {
+        add(3, app.text(key), "setLanguage", json!(key), key == app.language, true);
     }
-    for (id, label, selected) in app.skins.choices() {
+    for (id, label, selected) in app.skins.choices(&app.locale) {
         add(4, label, "selectSkin", json!(id), selected, true);
     }
-    add(4, "导入皮肤…", "importSkin", Value::Null, false, true);
+    add(4, &format!("{}…", app.text("importSkin")), "importSkin", Value::Null, false, true);
     let translation_available = app.translation_available();
     add(
         5,
-        "仅字幕",
+        app.text("captionsOnly"),
         "selectTranslation",
         json!([]),
         app.translation_directions.is_empty(),
         true,
     );
-    for (direction, label) in [
-        ("yue-zh", "粤语 → 中文"),
-        ("zh-ja", "中文 → 日语"),
-        ("ja-zh", "日语 → 中文"),
-    ] {
+    for direction in std::iter::once("yue-zh").chain(
+        TRANSLATION_MODES.into_iter().filter(|mode| *mode != "yue-zh"),
+    ) {
         let index = TRANSLATION_MODES
             .iter()
             .position(|mode| *mode == direction)
@@ -998,7 +1069,7 @@ unsafe extern "C" fn ns_menu_items(
         }
         add(
             5,
-            label,
+            app.text(direction),
             "selectTranslation",
             json!(next),
             selected,
@@ -1007,8 +1078,8 @@ unsafe extern "C" fn ns_menu_items(
                 && app.translation_busy[index].is_none(),
         );
     }
-    add(0, "复制网页源地址", "copySource", Value::Null, false, true);
-    add(0, "查看 API 文档", "openApiDocs", Value::Null, false, true);
+    add(0, app.text("copySource"), "copySource", Value::Null, false, true);
+    add(0, app.text("apiDocs"), "openApiDocs", Value::Null, false, true);
 }
 
 #[no_mangle]
@@ -1027,7 +1098,7 @@ unsafe extern "C" fn ns_menu_command(app: *mut c_void, command: *const c_char) {
 unsafe extern "C" fn ns_restart(app: *mut c_void) {
     let app = &mut *app.cast::<App>();
     if app.local {
-        app.status("正在重启服务…");
+        app.status_text("serviceRestarting");
         app.start_core(true);
     }
 }
@@ -1048,9 +1119,9 @@ unsafe extern "C" fn ns_import(app: *mut c_void, path: *const c_char, apply: boo
                 app.publish_skins(style_before != app.skins.style());
             }
             match selection {
-                Err(error) => app.status(&format!("已导入皮肤，应用失败：{error}")),
-                Ok(()) if apply => app.status("已导入并应用字幕皮肤"),
-                Ok(()) => app.status("已导入字幕皮肤"),
+                Err(error) => app.status(&format!("{} ({error})", app.text("skinApplyFailed"))),
+                Ok(()) if apply => app.status_text("skinApplied"),
+                Ok(()) => app.status_text("skinImported"),
             }
             true
         }

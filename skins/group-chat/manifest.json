@@ -2,6 +2,12 @@
   "schema": 1,
   "id": "nowsub.group-chat",
   "name": "群聊气泡",
+  "names": {
+    "ja": "チャット",
+    "en": "Group Chat",
+    "yue": "群聊氣泡",
+    "ko": "그룹 채팅"
+  },
   "version": "0.1.0",
   "author": {
     "name": "NowSub"

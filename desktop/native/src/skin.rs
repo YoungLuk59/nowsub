@@ -1,3 +1,4 @@
+use crate::locale::UiLocale;
 use anyhow::{ensure, Context, Result};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Map, Value};
@@ -86,7 +87,7 @@ impl Library {
         self.items.insert(
             "default".into(),
             json!({
-                "id":"default","name":"默认字幕","author":{"name":"NowSub"},
+                "id":"default","name":"默认字幕","names":{"ja":"既定字幕","en":"Default captions","yue":"預設字幕","ko":"기본 자막"},"author":{"name":"NowSub"},
                 "version":"1.0.0","link":"https://nowsub.magiconch.com/","settings":[]
             }),
         );
@@ -267,12 +268,13 @@ impl Library {
         }
         out
     }
-    pub fn snapshot(&self) -> Value {
+    pub fn snapshot(&self, locale: &UiLocale) -> Value {
         let items = self
             .items
             .values()
             .cloned()
             .map(|mut skin| {
+                skin["displayName"] = json!(locale.skin_name(&skin));
                 if let Some(fields) = skin["settings"].as_array_mut() {
                     fields.retain(|field| !field["styleKey"].as_str().is_some_and(shared_layout));
                 }
@@ -281,11 +283,14 @@ impl Library {
             .collect::<Vec<_>>();
         json!({"active":self.active(),"items":items,"values":self.values()})
     }
-    pub fn choices(&self) -> impl Iterator<Item = (&str, &str, bool)> {
+    pub fn choices<'a>(
+        &'a self,
+        locale: &'a UiLocale,
+    ) -> impl Iterator<Item = (&'a str, &'a str, bool)> {
         let active = self.active();
         self.items
             .iter()
-            .map(move |(id, skin)| (id.as_str(), skin["name"].as_str().unwrap(), id == active))
+            .map(move |(id, skin)| (id.as_str(), locale.skin_name(skin), id == active))
     }
     pub fn link(&self, id: &str) -> Option<&str> {
         self.items.get(id)?["link"].as_str()
@@ -481,6 +486,24 @@ fn read_package(file: &Path) -> Result<SkinPackage> {
         "皮肤 ID 无效"
     );
     ensure!(nonempty(&skin["name"], 60), "皮肤名称无效");
+    if let Some(names) = skin.get("names") {
+        let names = names.as_object().context("皮肤本地化名称无效")?;
+        let mut tags = std::collections::HashSet::new();
+        ensure!(
+            names.iter().all(|(tag, name)| {
+                let mut subtags = tag.split('-');
+                let language = subtags.next().unwrap();
+                (2..=8).contains(&language.len())
+                    && language.bytes().all(|byte| byte.is_ascii_alphabetic())
+                    && subtags.all(|part| {
+                        (1..=8).contains(&part.len()) && part.bytes().all(|byte| byte.is_ascii_alphanumeric())
+                    })
+                    && tags.insert(tag.to_ascii_lowercase())
+                    && nonempty(name, 60)
+            }),
+            "皮肤本地化名称无效"
+        );
+    }
     ensure!(nonempty(&skin["author"]["name"], 60), "皮肤作者无效");
     ensure!(safe_link(&skin["link"]), "皮肤链接必须为 HTTPS");
     if !skin["author"]["link"].is_null() {
@@ -780,6 +803,18 @@ mod tests {
         let id = "nowsub.strawberry-milk";
         library.remember_default_style(&json!({"size":47,"shadow":40}))?;
         library.select(id)?;
+        let en = UiLocale::resolve("en");
+        let snapshot = library.snapshot(&en);
+        let skin = snapshot["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|skin| skin["id"] == id)
+            .unwrap();
+        assert_eq!(skin["name"], "草莓奶油");
+        assert_eq!(skin["displayName"], "Strawberry Cream");
+        assert!(library.choices(&en).any(|choice| choice == (id, "Strawberry Cream", true)));
+
         library.update_style(&json!({"size":63,"letterSpacing":1.13,"lineHeight":1.36}))?;
         let style = library.style();
         assert_eq!(style["size"], 63);

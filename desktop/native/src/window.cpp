@@ -29,6 +29,7 @@ extern "C" void ns_drain(void*);
 extern "C" void ns_restart(void*);
 extern "C" bool ns_import(void*, const char*, bool);
 extern "C" void ns_editing(void*, bool, bool);
+extern "C" const char* ns_text(const void*, const char*);
 extern "C" void ns_menu_items(void*, void*, void (*)(void*, int, const char*, const char*, bool, bool));
 extern "C" void ns_menu_command(void*, const char*);
 extern "C" const unsigned char* ns_asset(void*, const char*, size_t*);
@@ -203,6 +204,8 @@ struct Host {
     void menu();
     void apply_caption_options();
     void update_tray();
+    std::wstring text(const char* key) const { return wide(ns_text(app, key)); }
+
     void show_toast(const std::wstring& text) {
         if (!exiting) toast.show(settings.wanted ? settings.hwnd :
             caption.wanted ? caption.hwnd : GetForegroundWindow(), text);
@@ -228,8 +231,9 @@ struct Host {
     void error(HRESULT code) {
         if (exiting) return;
         wchar_t message[160];
-        swprintf_s(message, L"无法打开实时字幕界面，请检查 Microsoft Edge WebView2 运行时。\n错误 0x%08X", static_cast<unsigned>(code));
-        MessageBoxW(caption.hwnd, message, L"NowSub", MB_OK | MB_ICONERROR);
+        swprintf_s(message, L"0x%08X", static_cast<unsigned>(code));
+        const auto detail = text("webviewError") + L"\n" + message;
+        MessageBoxW(caption.hwnd, detail.c_str(), text("captionTitle").c_str(), MB_OK | MB_ICONERROR);
     }
 };
 
@@ -528,7 +532,9 @@ LRESULT CALLBACK dispatch_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lp
         OPENFILENAMEW dialog{};
         dialog.lStructSize = sizeof(dialog);
         dialog.hwndOwner = host->settings.hwnd;
-        dialog.lpstrFilter = L"NowSub 皮肤 (*.skin.nowsub)\0*.skin.nowsub\0";
+        auto filter = host->text("skinFiles") + L" (*.skin.nowsub)";
+        filter.append(1, L'\0').append(L"*.skin.nowsub").append(1, L'\0');
+        dialog.lpstrFilter = filter.c_str();
         dialog.lpstrFile = file;
         dialog.nMaxFile = _countof(file);
         dialog.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
@@ -546,19 +552,20 @@ LRESULT CALLBACK dispatch_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lp
 
 void Host::menu() {
     HMENU items = CreatePopupMenu();
-    AppendMenuW(items, MF_STRING, 2, L"设置");
+    AppendMenuW(items, MF_STRING, 2, text("settings").c_str());
     AppendMenuW(items, MF_SEPARATOR, 0, nullptr);
     struct MenuItems {
+        const Host& host;
         HMENU groups[6];
         std::vector<std::string> commands;
-    } rows{{items, items, nullptr, nullptr, nullptr, nullptr}, {}};
+    } rows{*this, {items, items, nullptr, nullptr, nullptr, nullptr}, {}};
     ns_menu_items(app, &rows, [](void* context, int group, const char* label, const char* command, bool checked, bool enabled) {
         auto& rows = *static_cast<MenuItems*>(context);
         if (!rows.groups[group]) {
-            const wchar_t* labels[] = {nullptr, nullptr, L"窗体底色", L"优先语言", L"字幕皮肤", L"实时翻译"};
+            const char* labels[] = {nullptr, nullptr, "background", "preferredLanguage", "skins", "translation"};
             if (group == 3) AppendMenuW(rows.groups[0], MF_SEPARATOR, 0, nullptr);
             rows.groups[group] = CreatePopupMenu();
-            AppendMenuW(rows.groups[0], MF_POPUP, reinterpret_cast<UINT_PTR>(rows.groups[group]), labels[group]);
+            AppendMenuW(rows.groups[0], MF_POPUP, reinterpret_cast<UINT_PTR>(rows.groups[group]), rows.host.text(labels[group]).c_str());
         }
         auto text = wide(label);
         for (size_t pos = 0; (pos = text.find(L'&', pos)) != std::wstring::npos; pos += 2)
@@ -568,11 +575,11 @@ void Host::menu() {
         rows.commands.emplace_back(command);
     });
     AppendMenuW(items, MF_SEPARATOR, 0, nullptr);
-    AppendMenuW(items, MF_STRING | (owns_service ? 0 : MF_GRAYED), 3, L"重启服务");
-    AppendMenuW(items, MF_STRING, 4, L"打开程序目录");
-    AppendMenuW(items, MF_STRING, 5, L"打开配置目录");
+    AppendMenuW(items, MF_STRING | (owns_service ? 0 : MF_GRAYED), 3, text("restartService").c_str());
+    AppendMenuW(items, MF_STRING, 4, text("openProgram").c_str());
+    AppendMenuW(items, MF_STRING, 5, text("openConfig").c_str());
     AppendMenuW(items, MF_SEPARATOR, 0, nullptr);
-    AppendMenuW(items, MF_STRING, 6, L"退出 NowSub");
+    AppendMenuW(items, MF_STRING, 6, text("quit").c_str());
     POINT p{};
     GetCursorPos(&p);
     HWND owner = settings.wanted ? settings.hwnd : caption.wanted ? caption.hwnd : dispatch;
@@ -867,9 +874,9 @@ extern "C" int ns_run(void* app, const char* runtime, const char* state, bool st
         RegisterClassW(&window);
         host.dispatch = CreateWindowW(L"NowSub.Tray", L"NowSub", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, module, &host);
         host.caption.hwnd = CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP | WS_EX_APPWINDOW, ClassName,
-            L"NowSub 实时字幕", WS_POPUP, 0, 0, 900, 300, nullptr, nullptr, module, &host.caption);
+            host.text("captionTitle").c_str(), WS_POPUP, 0, 0, 900, 300, nullptr, nullptr, module, &host.caption);
         host.settings.hwnd = CreateWindowExW(WS_EX_TOOLWINDOW, ClassName,
-            L"实时字幕设置", WS_POPUP, 0, 0, 900, 300, nullptr, nullptr, module, &host.settings);
+            host.text("settingsTitle").c_str(), WS_POPUP, 0, 0, 900, 300, nullptr, nullptr, module, &host.settings);
         if (!host.dispatch || !host.caption.hwnd || !host.settings.hwnd) {
             OleUninitialize();
             return 1;
@@ -896,7 +903,7 @@ extern "C" int ns_run(void* app, const char* runtime, const char* state, bool st
         host.tray.uFlags = NIF_ICON | NIF_TIP | NIF_MESSAGE;
         host.tray.uCallbackMessage = Tray;
         host.tray.hIcon = icon;
-        wcscpy_s(host.tray.szTip, L"NowSub 实时字幕");
+        wcscpy_s(host.tray.szTip, host.text("captionTitle").c_str());
         ns_drain(app);
         host.update_tray();
         if (host.caption_options.visible) host.open(host.caption, !standalone && !show_settings);
@@ -936,6 +943,15 @@ extern "C" void ns_post(int mode, const char* json, bool event) {
         if (view->web && (mode == -1 || mode == view->mode) && (!event || view->ready))
             view->web->PostWebMessageAsJson(wide(json).c_str());
     }
+}
+
+extern "C" void ns_refresh_locale(const char* caption_title, const char* settings_title) {
+    if (!running) return;
+    const auto caption = wide(caption_title);
+    SetWindowTextW(running->caption.hwnd, caption.c_str());
+    SetWindowTextW(running->settings.hwnd, wide(settings_title).c_str());
+    wcscpy_s(running->tray.szTip, caption.c_str());
+    if (running->tray_visible) Shell_NotifyIconW(NIM_MODIFY, &running->tray);
 }
 
 extern "C" void ns_ready(int mode) {
@@ -1029,26 +1045,28 @@ extern "C" void ns_window(int mode, int command, const char* text) {
         PostMessageW(view.hwnd, WM_NCLBUTTONDOWN, HTCAPTION, MAKELPARAM(point.x, point.y));
     }
     if (command == 3) ShellExecuteW(view.hwnd, L"open", wide(text).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
-    if (command == 4) {
-        bool copied = false;
-        if (OpenClipboard(view.hwnd)) {
-            const auto address = wide(text);
-            const auto size = (address.size() + 1) * sizeof(wchar_t);
-            if (const auto block = GlobalAlloc(GMEM_MOVEABLE, size)) {
-                if (const auto data = GlobalLock(block)) {
-                    memcpy(data, address.c_str(), size);
-                    GlobalUnlock(block);
-                    copied = EmptyClipboard() && SetClipboardData(CF_UNICODETEXT, block);
-                }
-                if (!copied) GlobalFree(block);
-            }
-            CloseClipboard();
-        }
-        running->show_toast(copied ? L"已复制网页源地址" : L"无法复制网页源地址");
-    }
     if (command == 5) PostMessageW(running->dispatch, ImportSkin, 0, 0);
     if (command == 6 && running->caption.wanted)
         SetWindowPos(running->caption.hwnd, HWND_TOP, 0, 0, 0, 0, ZOrderOnly);
+}
+
+extern "C" bool ns_copy_source(int mode, const char* text) {
+    if (!running) return false;
+    const auto hwnd = (mode ? running->settings : running->caption).hwnd;
+    if (!OpenClipboard(hwnd)) return false;
+    bool copied = false;
+    const auto address = wide(text);
+    const auto size = (address.size() + 1) * sizeof(wchar_t);
+    if (const auto block = GlobalAlloc(GMEM_MOVEABLE, size)) {
+        if (const auto data = GlobalLock(block)) {
+            memcpy(data, address.c_str(), size);
+            GlobalUnlock(block);
+            copied = EmptyClipboard() && SetClipboardData(CF_UNICODETEXT, block);
+        }
+        if (!copied) GlobalFree(block);
+    }
+    CloseClipboard();
+    return copied;
 }
 
 extern "C" const char* ns_fonts() {
@@ -1067,6 +1085,6 @@ extern "C" const char* ns_fonts() {
     return list.c_str();
 }
 
-extern "C" void ns_error(const char* message) {
-    MessageBoxW(nullptr, wide(message).c_str(), L"NowSub 实时字幕", MB_OK | MB_ICONERROR);
+extern "C" void ns_error(const char* title, const char* message) {
+    MessageBoxW(nullptr, wide(message).c_str(), wide(title).c_str(), MB_OK | MB_ICONERROR);
 }

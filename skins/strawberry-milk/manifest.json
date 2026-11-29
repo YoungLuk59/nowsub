@@ -2,6 +2,12 @@
   "schema": 1,
   "id": "nowsub.strawberry-milk",
   "name": "草莓奶油",
+  "names": {
+    "ja": "苺クリーム",
+    "en": "Strawberry Cream",
+    "yue": "士多啤梨忌廉",
+    "ko": "딸기 크림"
+  },
   "version": "0.1.3",
   "author": {
     "name": "NowSub"
