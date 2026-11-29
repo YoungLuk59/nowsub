@@ -1,0 +1,154 @@
+using System;
+using System.IO;
+using System.Net.WebSockets;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Channels;
+using System.Threading.Tasks;
+
+namespace NowSub.Desktop
+{
+    internal sealed class CaptionMessage
+    {
+        public string type { get; set; }
+        public string channel { get; set; }
+        public string lang { get; set; }
+        public CaptionData data { get; set; }
+        public bool selectable { get; set; }
+        public InputDevice[] devices { get; set; }
+        public string active { get; set; }
+        public string error { get; set; }
+    }
+
+    internal sealed class InputDevice
+    {
+        public string id { get; set; }
+        public string name { get; set; }
+    }
+
+    internal sealed class CaptionData
+    {
+        public string text { get; set; }
+        public string lang { get; set; }
+    }
+
+    internal sealed class CaptionConnection : IDisposable
+    {
+        private readonly CancellationTokenSource stop = new CancellationTokenSource();
+        private readonly Task running;
+        private readonly Channel<bool> changed = Channel.CreateBounded<bool>(new BoundedChannelOptions(1) { SingleReader = true });
+        private string requestedLanguage;
+        private string requestedInput;
+        private int listInputs;
+        private int disposed;
+
+        public CaptionConnection(Uri address, string language, Action<string> status, Action<CaptionData> caption, Action<string> applied, Action<CaptionMessage> inputs = null)
+        {
+            requestedLanguage = language;
+            running = Task.Run(() => Listen(address, status, caption, applied, inputs, stop.Token));
+        }
+
+        public void RequestInputs(string id = null)
+        {
+            if (id == null) Interlocked.Exchange(ref listInputs, 1);
+            else Interlocked.Exchange(ref requestedInput, id);
+            changed.Writer.TryWrite(true);
+        }
+
+        public void SetLanguage(string language)
+        {
+            Volatile.Write(ref requestedLanguage, language);
+            changed.Writer.TryWrite(true);
+        }
+
+        private async Task WriteCommands(ClientWebSocket socket, CancellationToken session)
+        {
+            string sent = null;
+            do
+            {
+                string language = Volatile.Read(ref requestedLanguage);
+                if (language != sent)
+                {
+                    byte[] request = JsonSerializer.SerializeToUtf8Bytes(new { type = "set_language", lang = language });
+                    await socket.SendAsync(new ArraySegment<byte>(request), WebSocketMessageType.Text, true, session);
+                    sent = language;
+                }
+                bool list = Interlocked.Exchange(ref listInputs, 0) != 0;
+                string id = Interlocked.Exchange(ref requestedInput, null);
+                if (list || id != null)
+                {
+                    // 切换设备也会返回设备列表，合并两种请求时保留切换操作。
+                    byte[] input = JsonSerializer.SerializeToUtf8Bytes(new { type = id == null ? "get_inputs" : "set_input", id });
+                    await socket.SendAsync(new ArraySegment<byte>(input), WebSocketMessageType.Text, true, session);
+                }
+            } while (await changed.Reader.ReadAsync(session));
+        }
+
+        private async Task Listen(Uri address, Action<string> status, Action<CaptionData> caption, Action<string> applied, Action<CaptionMessage> inputs, CancellationToken stop)
+        {
+            try
+            {
+                while (!stop.IsCancellationRequested)
+                {
+                    status("连接中");
+                    try
+                    {
+                        using (var socket = new ClientWebSocket())
+                        using (var connecting = CancellationTokenSource.CreateLinkedTokenSource(stop))
+                        {
+                            connecting.CancelAfter(TimeSpan.FromSeconds(5));
+                            await socket.ConnectAsync(address, connecting.Token);
+                            status("已连接");
+                            using var session = CancellationTokenSource.CreateLinkedTokenSource(stop);
+                            Task read = ReadFrames(socket, caption, applied, inputs, session.Token);
+                            Task write = WriteCommands(socket, session.Token);
+                            await Task.WhenAny(read, write);
+                            session.Cancel();
+                            await Task.WhenAll(read, write);
+                        }
+                    }
+                    catch (WebSocketException) { }
+                    catch (IOException) { }
+                    catch (OperationCanceledException) when (!stop.IsCancellationRequested) { }
+                    stop.ThrowIfCancellationRequested();
+                    status("等待连接");
+                    await Task.Delay(TimeSpan.FromSeconds(3), stop);
+                }
+            }
+            catch (OperationCanceledException) when (stop.IsCancellationRequested) { }
+        }
+
+        private static async Task ReadFrames(ClientWebSocket socket, Action<CaptionData> caption, Action<string> applied, Action<CaptionMessage> inputs, CancellationToken stop)
+        {
+            var bytes = new byte[4096];
+            var options = new JsonSerializerOptions { MaxDepth = 16 };
+            using (var message = new MemoryStream())
+            {
+                while (socket.State == WebSocketState.Open)
+                {
+                    WebSocketReceiveResult frame = await socket.ReceiveAsync(new ArraySegment<byte>(bytes), stop);
+                    if (frame.MessageType == WebSocketMessageType.Close) return;
+                    if (frame.MessageType != WebSocketMessageType.Text) continue;
+                    if (message.Length + frame.Count > 65536) return;
+                    message.Write(bytes, 0, frame.Count);
+                    if (!frame.EndOfMessage) continue;
+                    CaptionMessage item = null;
+                    try { item = JsonSerializer.Deserialize<CaptionMessage>(message.GetBuffer().AsSpan(0, (int)message.Length), options); }
+                    catch (JsonException) { }
+                    message.SetLength(0);
+                    if (item != null && item.type == "caption" && item.channel == "speech" && item.data != null
+                        && !String.IsNullOrWhiteSpace(item.data.text)) caption(item.data);
+                    if (item?.type == "language") applied(item.lang);
+                    if (item?.type == "inputs") inputs?.Invoke(item);
+                }
+            }
+        }
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref disposed, 1) != 0) return;
+            stop.Cancel();
+            _ = running.ContinueWith(task => stop.Dispose(), TaskScheduler.Default);
+        }
+    }
+}

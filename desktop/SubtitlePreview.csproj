@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Version>0.1.0</Version>
+    <AssemblyName>NowSub</AssemblyName>
+    <RootNamespace>NowSub.Desktop</RootNamespace>
+    <Product>NowSub</Product>
+    <Description>NowSub Windows live captions</Description>
+    <ApplicationManifest>Preview.manifest</ApplicationManifest>
+    <!-- WPF owns the process DPI mode. Only the standard color chooser uses Windows Forms. -->
+    <NoWarn>$(NoWarn);WFAC010</NoWarn>
+    <EnableDefaultPageItems>false</EnableDefaultPageItems>
+    <DebugType>none</DebugType>
+    <DebugSymbols>false</DebugSymbols>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="PreviewTheme.xaml" LogicalName="SubtitleTheme" />
+  </ItemGroup>
+</Project>

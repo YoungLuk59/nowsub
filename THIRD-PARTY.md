@@ -1,0 +1,8 @@
+# 源码与第三方资源
+
+NowSub 的初始实现来自同一作者的实时字幕和本地识别桥。仓库中的自有源码使用 MIT 许可。
+
+- [sherpa-onnx 1.13.2](https://github.com/k2-fsa/sherpa-onnx/blob/v1.13.2/LICENSE) 提供 VAD、重采样及 SenseVoice 推理绑定。其静态包还含 ONNX Runtime、Kaldi 等第三方代码，分发二进制时应一并附上原生依赖的许可与声明。
+- [SenseVoice](https://github.com/FunAudioLLM/SenseVoice) 的 ONNX 模型资源沿用下载包中的说明，该资源指向 [FunASR 模型许可说明](https://github.com/modelscope/FunASR#license)。
+- [Silero VAD](https://github.com/snakers4/silero-vad/blob/master/LICENSE) 的模型许可及版权声明见上游仓库。
+- Rust 与 .NET 依赖各自保留原许可。模型、音频样本和编译产物不进入 Git 历史。

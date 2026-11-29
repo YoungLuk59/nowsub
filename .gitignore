@@ -1,0 +1,14 @@
+/target/
+/build/
+/dist/
+**/bin/
+**/obj/
+/models/
+*.exe
+*.dll
+*.pdb
+*.onnx
+*.nowsub
+*.audcore
+.env
+.env.*

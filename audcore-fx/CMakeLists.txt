@@ -1,0 +1,11 @@
+cmake_minimum_required(VERSION 3.22)
+project(NowSubAudcoreFX VERSION 0.1.4 LANGUAGES CXX)
+
+add_library(NowSubFx SHARED Rack.cpp)
+target_compile_features(NowSubFx PRIVATE cxx_std_17)
+target_compile_definitions(NowSubFx PRIVATE AUDCORE_FX_EXPORTS AUDCORE_FX_RACK_ONLY NOMINMAX WIN32_LEAN_AND_MEAN NOWSUB_VERSION="${PROJECT_VERSION}")
+target_link_libraries(NowSubFx PRIVATE ws2_32)
+set_target_properties(NowSubFx PROPERTIES MSVC_RUNTIME_LIBRARY "MultiThreaded" OUTPUT_NAME "NowSub-v${PROJECT_VERSION}" SUFFIX ".fx.audcore")
+if(MSVC)
+  target_compile_options(NowSubFx PRIVATE /utf-8 /W4)
+endif()

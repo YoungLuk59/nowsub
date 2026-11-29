@@ -1,0 +1,360 @@
+//! 音频输入 → VAD → 语音识别 → WebSocket 的状态机。
+//!
+//! 用 sherpa VAD 的分段能力切 final：VAD 完结一段 → 跑识别发 final（带 t0/dur）。
+//! 说话期间每 interim_every_ms 把当前缓冲整体跑一次识别，发 transient interim。
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::RecvTimeoutError;
+use std::sync::Arc;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use crate::cli::{Args, LIVE_LANGUAGES};
+use crate::input_control::{Inputs, Request};
+use crate::ws::{Broadcast, LanguageSelection, LanguageState, WsHandle};
+use crate::{
+    audio::InputModule,
+    recognition::{RecognizerModule, Translator},
+    vad,
+};
+use sherpa_onnx::LinearResampler;
+
+const WINDOW: usize = 512; // silero v5 @16k 固定窗口，别改
+
+fn now_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+fn rms_ok(samples: &[f32], min_rms: f32) -> bool {
+    if min_rms <= 0.0 || samples.is_empty() {
+        return true;
+    }
+    let sumsq: f64 = samples.iter().map(|&s| (s as f64) * (s as f64)).sum();
+    let rms = (sumsq / samples.len() as f64).sqrt();
+    rms as f32 >= min_rms
+}
+
+fn effective_char_count(text: &str) -> usize {
+    text.chars().filter(|c| c.is_alphanumeric()).count()
+}
+
+fn last_soft_boundary(text: &str) -> Option<usize> {
+    text.char_indices()
+        .rev()
+        .find(|(_, c)| matches!(c, '，' | ',' | '。' | '.'))
+        .map(|(i, c)| i + c.len_utf8())
+}
+
+pub fn run(
+    args: &Args,
+    ws: WsHandle,
+    stop: Arc<AtomicBool>,
+    language: Option<&LanguageSelection>,
+    commands: Option<std::sync::mpsc::Receiver<Request>>,
+) -> anyhow::Result<()> {
+    // 模型先加载（慢），再开麦克风
+    let vad = vad::create(args);
+    let recognizer = RecognizerModule::load(args)?;
+    let translator = Translator::load(args)?;
+    let send = |mut caption: Broadcast, language| {
+        caption.translation = translator
+            .as_ref()
+            .and_then(|stage| stage.translate(&caption.text, caption.lang.as_deref()));
+        ws.send(caption, language);
+    };
+    let profiles = if language.is_some() {
+        LIVE_LANGUAGES
+            .iter()
+            .map(|code| {
+                let mut profile = args.clone();
+                profile.lang = (*code).into();
+                recognizer.create(&profile)
+            })
+            .collect::<anyhow::Result<Vec<_>>>()?
+    } else {
+        vec![recognizer.create(args)?]
+    };
+    let language_state = || language.map(LanguageSelection::get);
+    let transcribe = |samples: &[f32]| loop {
+        let state = language_state();
+        let index = state.map_or(0, LanguageState::index);
+        let result = profiles[index].transcribe(16000, samples);
+        if state == language_state() || stop.load(Ordering::Relaxed) {
+            break (state, result);
+        }
+    };
+
+    let source = InputModule::load(args)?;
+    let initial = args
+        .input_config
+        .clone()
+        .or_else(|| args.pcm_shared.clone())
+        .unwrap_or_else(|| {
+            if args.input.as_deref().is_none_or(|name| name == "device") {
+                format!("match:{}", args.device)
+            } else {
+                String::new()
+            }
+        });
+    let mut input = match source.open(&initial) {
+        Ok(input) => Some(input),
+        Err(error) if source.selectable() => {
+            eprintln!("[audio] {error:#}");
+            None
+        }
+        Err(error) => return Err(error),
+    };
+    let mut inputs = Inputs::default();
+    let mut input_sample_rate = 0;
+    let mut resampler: Option<LinearResampler> = None;
+
+    eprintln!("[run] 就绪，开始说话…（Ctrl+C 退出）");
+
+    let mut buffer: Vec<f32> = Vec::new();
+    let mut offset: usize = 0;
+    let mut speech_started = false;
+    let mut utt_start_wall_ms: i64 = 0;
+    let mut last_interim = Instant::now();
+    let mut interim_language = language_state();
+
+    let interim_every = Duration::from_millis(args.interim_every_ms);
+    let interim_enabled = args.interim_every_ms != 0 && args.recognizer != "volcengine";
+    let input_wait = Duration::from_millis(if commands.is_some() { 20 } else { 200 });
+
+    loop {
+        if stop.load(Ordering::SeqCst) {
+            break;
+        }
+
+        if let Some(request) = commands.as_ref().and_then(|queue| queue.try_recv().ok()) {
+            if inputs.apply(request, &source, &mut input) {
+                input_sample_rate = 0;
+                buffer.clear();
+                offset = 0;
+                speech_started = false;
+                vad.reset();
+            }
+        }
+        let Some(stream) = input.as_ref() else {
+            std::thread::sleep(input_wait);
+            continue;
+        };
+        match stream.recv_timeout(input_wait) {
+            Ok(chunk) => {
+                if chunk.discontinuity || chunk.sample_rate != input_sample_rate {
+                    if input_sample_rate != 0 {
+                        eprintln!(
+                            "[audio] 输入重同步：{}Hz → {}Hz",
+                            input_sample_rate, chunk.sample_rate
+                        );
+                    }
+                    input_sample_rate = chunk.sample_rate;
+                    resampler = if input_sample_rate != 16000 {
+                        Some(
+                            LinearResampler::create(input_sample_rate, 16000)
+                                .expect("创建重采样器失败"),
+                        )
+                    } else {
+                        None
+                    };
+                    buffer.clear();
+                    offset = 0;
+                    speech_started = false;
+                    vad.reset();
+                }
+                if let Some(ref r) = resampler {
+                    let resampled = r.resample(&chunk.samples, false);
+                    buffer.extend_from_slice(&resampled);
+                } else {
+                    buffer.extend_from_slice(&chunk.samples);
+                }
+            }
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => {
+                if source.selectable() {
+                    input = None;
+                    continue;
+                }
+                eprintln!("[run] 音频流已关闭，退出");
+                break;
+            }
+        }
+
+        // 按 512 喂 VAD
+        while offset + WINDOW <= buffer.len() {
+            vad.accept_waveform(&buffer[offset..offset + WINDOW]);
+            if !speech_started && vad.detected() {
+                speech_started = true;
+                utt_start_wall_ms = now_ms();
+                last_interim = Instant::now();
+                interim_language = language_state();
+            }
+            offset += WINDOW;
+        }
+
+        // 未进入说话且缓冲过大 → 丢掉前面的静音，控制内存与 interim 计算量
+        if !speech_started && buffer.len() > 10 * WINDOW {
+            let keep_from = buffer.len() - 10 * WINDOW;
+            buffer.drain(0..keep_from);
+            offset = offset.saturating_sub(keep_from);
+        }
+
+        // interim：说话期间周期性整体重算
+        let mut forced_text_cut: Option<Vec<f32>> = None;
+        if speech_started
+            && interim_enabled
+            && (last_interim.elapsed() >= interim_every || interim_language != language_state())
+            && rms_ok(&buffer, args.min_rms)
+        {
+            let (decoded_language, result) = transcribe(&buffer);
+            interim_language = decoded_language;
+            if let Some(p) = result {
+                let text_chars = effective_char_count(&p.text);
+                let elapsed_ms = now_ms().saturating_sub(utt_start_wall_ms);
+                let boundary = (args.max_text_chars > 0 && text_chars > args.max_text_chars)
+                    .then(|| {
+                        last_soft_boundary(&p.text)
+                            .or_else(|| p.ends_sentence.then_some(p.text.len()))
+                    })
+                    .flatten();
+                let sentence_cut = boundary.is_some();
+                let time_cut = args.max_speech_ms > 0 && elapsed_ms >= args.max_speech_ms as i64;
+                let should_cut = sentence_cut || time_cut;
+                if should_cut {
+                    let reason = if sentence_cut {
+                        "sentence boundary"
+                    } else {
+                        "hard time limit"
+                    };
+                    eprintln!(
+                        "[asr] force-final: {reason}, chars={text_chars}, elapsed={elapsed_ms}ms"
+                    );
+                    let mut final_p = p.clone();
+                    let retained_audio = if let Some(cut_at) = boundary {
+                        final_p.text.truncate(cut_at);
+                        let prefix_chars = effective_char_count(&final_p.text);
+                        let split_at =
+                            buffer.len().saturating_mul(prefix_chars) / text_chars.max(1);
+                        // Keep a small overlap so speech immediately after punctuation is not lost.
+                        let tail_from = split_at.saturating_sub(1600);
+                        buffer[tail_from..].to_vec()
+                    } else {
+                        Vec::new()
+                    };
+                    log_final(&final_p);
+                    send(
+                        Broadcast {
+                            translation: None,
+                            text: final_p.text,
+                            lang: final_p.lang,
+                            final_: true,
+                            emotion: final_p.emotion,
+                            event: final_p.event,
+                            t0: Some(utt_start_wall_ms),
+                            dur: Some(elapsed_ms),
+                        },
+                        decoded_language,
+                    );
+                    forced_text_cut = Some(retained_audio);
+                } else {
+                    send(
+                        Broadcast {
+                            translation: None,
+                            text: p.text,
+                            lang: p.lang,
+                            final_: false,
+                            emotion: p.emotion,
+                            event: p.event,
+                            t0: None,
+                            dur: None,
+                        },
+                        decoded_language,
+                    );
+                }
+            }
+            last_interim = Instant::now();
+        }
+
+        if let Some(retained_audio) = forced_text_cut {
+            buffer = retained_audio;
+            offset = 0;
+            speech_started = false;
+            vad.reset();
+            continue;
+        }
+
+        // final：处理 VAD 已完结的语音段
+        let mut got_segment = false;
+        while !vad.is_empty() {
+            got_segment = true;
+            if let Some(segment) = vad.front() {
+                let seg_samples = segment.samples().to_vec();
+                vad.pop();
+
+                let dur = (seg_samples.len() as f64 / 16000.0 * 1000.0) as i64;
+                if dur >= args.min_speech_ms as i64 && rms_ok(&seg_samples, args.min_rms) {
+                    if let (decoded_language, Some(p)) = transcribe(&seg_samples) {
+                        log_final(&p);
+                        send(
+                            Broadcast {
+                                translation: None,
+                                text: p.text,
+                                lang: p.lang,
+                                final_: true,
+                                emotion: p.emotion,
+                                event: p.event,
+                                t0: Some(utt_start_wall_ms),
+                                dur: Some(dur),
+                            },
+                            decoded_language,
+                        );
+                    }
+                }
+            } else {
+                vad.pop();
+            }
+        }
+        if got_segment {
+            buffer.clear();
+            offset = 0;
+            speech_started = false;
+        }
+    }
+
+    Ok(())
+}
+
+fn log_final(p: &crate::recognition::Caption) {
+    let lang = p.lang.as_deref().unwrap_or("?");
+    let mut extras = Vec::new();
+    if let Some(e) = &p.emotion {
+        extras.push(format!("emo:{e}"));
+    }
+    if let Some(e) = &p.event {
+        extras.push(format!("event:{e}"));
+    }
+    let suffix = if extras.is_empty() {
+        String::new()
+    } else {
+        format!("  <{}>", extras.join(" "))
+    };
+    eprintln!("[asr] [{lang}] {}{suffix}", p.text);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{effective_char_count, last_soft_boundary};
+
+    #[test]
+    fn effective_chars_ignore_spaces_and_punctuation() {
+        assert_eq!(effective_char_count("你好，world 123！"), 10);
+    }
+
+    #[test]
+    fn soft_boundary_searches_back_from_the_end() {
+        let text = "问情像是放纵的纸，你可知道这样会让我";
+        let cut = last_soft_boundary(text).unwrap();
+        assert_eq!(&text[..cut], "问情像是放纵的纸，");
+    }
+}
