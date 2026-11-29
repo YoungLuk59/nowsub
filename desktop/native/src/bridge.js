@@ -50,7 +50,7 @@
     uninstallSkin: id => call("uninstallSkin", id),
     openSkinLink: id => call("openSkinLink", id),
     setSkinValues: values => call("setSkinValues", values),
-    resetSkinStyle: () => call("resetSkinStyle"),
+    resetSkinStyle: id => call("resetSkinStyle", id),
     skin: Object.freeze({
       get: () => call("getSkinState"),
       set: values => call("setSkinValues", values),

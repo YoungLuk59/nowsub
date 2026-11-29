@@ -39,10 +39,12 @@
 
 `fontFile` 可指定字体文件的 HTTPS 地址，供网页源使用，也可用于只提供远程字体的皮肤。字体服务器须允许跨域访问，推荐使用固定版本的 WOFF2，亦可使用 TTF。应用皮肤时才请求字体，加载期间或下载失败时使用本机字体。手动选择字体会覆盖皮肤字体。
 
-所有皮肤默认同时渲染原文和译文。原文在上，译文采用同一套样式并缩小字号。译文到达前显示原文，两段文字随同一条字幕一起清除。
+`style.hue` 可指定皮肤主色，使用 0–255 的整数色相。主色用于整套设置界面的配色，可在皮肤页调整，恢复默认样式会还原清单里的主色。
+
+所有皮肤默认同时渲染原文和译文。原文在上，译文采用同一套样式并缩小字号。译文到达前，下方预留区域用原文占位。译文到达后就地替换，两段文字随同一条字幕一起清除。
 
 宿主向本机设置页注入 `window.nowsub.skin.get()`、`window.nowsub.skin.set({ edge: 6 })` 和 `window.nowsub.skin.subscribe(callback)`。快照包含当前皮肤、设置项定义和当前值。更新只提交变化的键，宿主按清单校验类型和粒度。当前格式使用清单的样式和控件声明。
 
-`skins/strawberry-milk` 保存了「草莓奶油」的清单、对话框、封面、WOFF2 和字体许可。将目录中的文件直接压缩到 ZIP 根目录，即可生成 `草莓奶油-v0.1.1.skin.nowsub`。皮肤使用 [荆南麦圆体](https://github.com/maoken-fonts/KNMaiyuan)（SIL OFL 1.1）。
+`skins/strawberry-milk` 保存了「草莓奶油」的清单、对话框、封面、WOFF2 和字体许可。将目录中的文件直接压缩到 ZIP 根目录，即可生成 `草莓奶油-v0.1.2.skin.nowsub`。皮肤使用 [荆南麦圆体](https://github.com/maoken-fonts/KNMaiyuan)（SIL OFL 1.1）。
 
-「月夜来信」「薄荷汽水」「蜂蜜布丁」的源文件分别位于 `skins/moon-letter`、`skins/mint-soda` 和 `skins/honey-pudding`。将各自目录中的文件压缩到 ZIP 根目录。三款分别使用宋体、微软正黑体和楷体，由系统提供。字号、字距和行高以「屏幕组件」的字幕排版设置为准。
+「月夜来信」「薄荷汽水」「蜂蜜布丁」「星轨协议」的源文件分别位于 `skins/moon-letter`、`skins/mint-soda` 、`skins/honey-pudding` 和 `skins/starrail-protocol`。将各自目录中的文件压缩到 ZIP 根目录。三款分别使用宋体、微软正黑体和楷体，由系统提供。字号、字距和行高以「屏幕组件」的字幕排版设置为准。

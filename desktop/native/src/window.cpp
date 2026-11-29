@@ -361,7 +361,7 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpar
         if (view->mode) return settings_hit_test(hwnd, lparam);
         if (!view->mode) {
             if (view->through) return HTTRANSPARENT;
-            if (!view->locked && (host.settings.wanted || host.hovering_caption)) {
+            if (!view->locked && host.hovering_caption) {
                 RECT client{};
                 GetClientRect(hwnd, &client);
                 POINT corner{client.right, client.bottom};
@@ -709,8 +709,19 @@ HRESULT Host::init(View& view, unsigned serial, ICoreWebView2Controller* control
     view.web->add_NewWindowRequested(Callback<ICoreWebView2NewWindowRequestedEventHandler>(
         [](ICoreWebView2*, ICoreWebView2NewWindowRequestedEventArgs* args) { return args->put_Handled(TRUE); }).Get(), &token);
     view.web->add_PermissionRequested(Callback<ICoreWebView2PermissionRequestedEventHandler>(
-        [](ICoreWebView2*, ICoreWebView2PermissionRequestedEventArgs* args) {
-            return args->put_State(COREWEBVIEW2_PERMISSION_STATE_DENY);
+        [mode = view.mode, document](ICoreWebView2*, ICoreWebView2PermissionRequestedEventArgs* args) {
+            COREWEBVIEW2_PERMISSION_KIND kind{};
+            BOOL initiated = FALSE;
+            LPWSTR uri{};
+            const bool allow = mode && SUCCEEDED(args->get_PermissionKind(&kind))
+                && kind == COREWEBVIEW2_PERMISSION_KIND_LOCAL_FONTS
+                && SUCCEEDED(args->get_IsUserInitiated(&initiated)) && initiated
+                && SUCCEEDED(args->get_Uri(&uri)) && uri
+                && (document == uri || std::wstring(uri) == Origin || std::wstring(uri) == std::wstring(Origin) + L"/");
+            CoTaskMemFree(uri);
+            ComPtr<ICoreWebView2PermissionRequestedEventArgs3> request;
+            if (SUCCEEDED(args->QueryInterface(IID_PPV_ARGS(&request)))) request->put_SavesInProfile(FALSE);
+            return args->put_State(allow ? COREWEBVIEW2_PERMISSION_STATE_ALLOW : COREWEBVIEW2_PERMISSION_STATE_DENY);
         }).Get(), &token);
     ComPtr<ICoreWebView2_4> downloads;
     if (SUCCEEDED(view.web.As(&downloads)))
@@ -1036,6 +1047,8 @@ extern "C" void ns_window(int mode, int command, const char* text) {
         running->show_toast(copied ? L"已复制网页源地址" : L"无法复制网页源地址");
     }
     if (command == 5) PostMessageW(running->dispatch, ImportSkin, 0, 0);
+    if (command == 6 && running->caption.wanted)
+        SetWindowPos(running->caption.hwnd, HWND_TOP, 0, 0, 0, 0, ZOrderOnly);
 }
 
 extern "C" const char* ns_fonts() {

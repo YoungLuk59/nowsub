@@ -25,6 +25,7 @@ const TRANSLATION_MODES: [&str; 3] = ["zh-ja", "ja-zh", "yue-zh"];
 const LANGUAGES: &[&str] = &["auto", "zh", "ja", "yue", "en", "ko"];
 const STYLE_KEYS: &[&str] = &[
     "font",
+    "hue",
     "size",
     "hold",
     "outline",
@@ -464,8 +465,13 @@ impl App {
             }
             "getSkinState" => return Ok(self.skins.snapshot()),
             "resetSkinStyle" => {
-                self.skins.reset_style()?;
-                self.publish_skins(true);
+                let id = match argument {
+                    Value::Null => None,
+                    Value::String(id) => Some(id.as_str()),
+                    _ => return Err(anyhow!("无效的皮肤")),
+                };
+                let active = self.skins.reset_style(id)?;
+                self.publish_skins(active);
             }
             "importSkin" => action(mode, 5, ""),
             "selectSkin" => {
@@ -473,6 +479,7 @@ impl App {
                 self.skins
                     .select(argument.as_str().context("无效的皮肤")?)?;
                 self.publish_skins(true);
+                action(0, 6, "");
             }
             "uninstallSkin" => {
                 let id = argument.as_str().context("无效的皮肤")?;

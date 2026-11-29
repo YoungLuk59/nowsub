@@ -2,8 +2,36 @@ export function mountSkins(host, call) {
   const list = document.querySelector('#skin-list');
   const fields = document.querySelector('#skin-fields');
   const importButton = document.querySelector('#import-skin');
+  const menu = document.querySelector('#skin-menu');
+  const source = menu.querySelector('[data-skin-command="openSkinLink"]');
+  const reset = menu.querySelector('[data-skin-command="resetSkinStyle"]');
+  const uninstall = menu.querySelector('[data-skin-command="uninstallSkin"]');
+  let targetId;
   let selected;
   let layout;
+
+  for (const action of [source, reset, uninstall]) {
+    action.addEventListener('click', () => {
+      menu.hidePopover();
+      void call(action.dataset.skinCommand, targetId);
+    });
+  }
+
+  function openMenu(event, card, skin, isActive) {
+    event.preventDefault();
+    event.stopPropagation();
+    targetId = skin.id;
+    source.disabled = !skin.link || typeof host.openSkinLink !== 'function';
+    reset.disabled = typeof host.resetSkinStyle !== 'function';
+    uninstall.disabled = isActive || skin.id === 'default' || typeof host.uninstallSkin !== 'function';
+    if (!menu.matches(':popover-open')) menu.showPopover();
+    const anchor = card.getBoundingClientRect();
+    const x = event.clientX || anchor.left + 12;
+    const y = event.clientY || anchor.top + 12;
+    menu.style.left = `${Math.max(4, Math.min(x, innerWidth - menu.offsetWidth - 4))}px`;
+    menu.style.top = `${Math.max(4, Math.min(y, innerHeight - menu.offsetHeight - 4))}px`;
+    menu.querySelector('button:not(:disabled)')?.focus();
+  }
 
   const builtin = { id: 'default', name: '默认字幕', author: { name: 'NowSub' }, version: '1.0.0', settings: [] };
   importButton.disabled = typeof host.importSkin !== 'function';
@@ -64,47 +92,40 @@ export function mountSkins(host, call) {
     const active = skins.find(skin => skin.id === state.active) || skins[0];
     const currentLayout = JSON.stringify(skins.map(({ id, version }) => [id, version]));
     if (layout !== currentLayout || selected !== active.id) {
+      if (menu.matches(':popover-open')) menu.hidePopover();
       list.replaceChildren();
       for (const skin of skins) {
-        const card = document.createElement('article');
+        const card = document.createElement('button');
+        card.type = 'button';
         card.className = 'skin-card';
         card.toggleAttribute('data-active', skin.id === active.id);
-        const cover = document.createElement(skin.cover ? 'img' : 'div');
+        const cover = document.createElement(skin.cover ? 'img' : 'span');
         cover.className = 'skin-cover';
         if (skin.cover) {
           cover.src = skin.cover;
           cover.alt = '';
           cover.draggable = false;
         } else cover.textContent = '实时字幕';
-        const meta = document.createElement('div');
+        const meta = document.createElement('span');
         meta.className = 'skin-meta';
         const isActive = skin.id === active.id;
-        const name = document.createElement(isActive ? 'strong' : 'button');
+        const name = document.createElement('strong');
         name.textContent = skin.name;
-        if (!isActive) {
-          name.type = 'button';
-          name.className = 'skin-name';
-          name.addEventListener('click', () => void call('selectSkin', skin.id));
-          card.addEventListener('click', event => {
-            if (!event.target.closest('button, a')) void call('selectSkin', skin.id);
-          });
-        }
+        card.setAttribute('aria-pressed', String(isActive));
+        card.setAttribute('aria-haspopup', 'true');
+        card.addEventListener('click', () => {
+          if (!isActive) void call('selectSkin', skin.id);
+        });
         const detail = document.createElement('small');
-        const subtitle = `${skin.author?.name || 'NowSub'} · v${skin.version}`;
-        if (skin.link && typeof host.openSkinLink === 'function') {
-          const link = document.createElement('a');
-          link.href = skin.link;
-          link.textContent = subtitle;
-          link.addEventListener('click', event => { event.preventDefault(); void call('openSkinLink', skin.id); });
-          detail.append(link);
-        } else detail.textContent = subtitle;
+        detail.textContent = `${skin.author?.name || 'NowSub'} · v${skin.version}`;
         meta.append(name, detail);
-        const remove = document.createElement('button');
-        remove.type = 'button';
-        remove.textContent = '卸载';
-        remove.disabled = isActive || skin.id === 'default' || typeof host.uninstallSkin !== 'function';
-        remove.addEventListener('click', () => void call('uninstallSkin', skin.id));
-        card.append(cover, meta, remove);
+        card.addEventListener('contextmenu', event => openMenu(event, card, skin, isActive));
+        card.addEventListener('keydown', event => {
+          if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
+            openMenu(event, card, skin, isActive);
+          }
+        });
+        card.append(cover, meta);
         list.append(card);
       }
       fields.replaceChildren(...(active.settings || []).map(field =>

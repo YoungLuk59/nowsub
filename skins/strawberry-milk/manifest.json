@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "nowsub.strawberry-milk",
   "name": "草莓奶油",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "author": {
     "name": "NowSub"
   },
@@ -19,6 +19,7 @@
     "blur": 0,
     "distance": 0,
     "textColor": "#69283d",
-    "outlineColor": "#fff0f1"
+    "outlineColor": "#fff0f1",
+    "hue": 246
   }
 }

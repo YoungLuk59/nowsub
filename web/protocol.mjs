@@ -1,5 +1,5 @@
 export const defaultStyle = Object.freeze({
-  font: null, fontFile: null, backgroundImage: null, backgroundFill: false, size: 50, hold: 4, outline: 8, shadow: 55, blur: 5, distance: 3,
+  font: null, hue: 116, fontFile: null, backgroundImage: null, backgroundFill: false, size: 50, hold: 4, outline: 8, shadow: 55, blur: 5, distance: 3,
   textColor: '#ffffff', outlineColor: '#000000', letterSpacing: 1.1, lineHeight: 1.18,
 });
 
@@ -14,6 +14,7 @@ export function mergeStyle(current, update) {
   for (const [key, [min, max]] of Object.entries(limits)) {
     if (Number.isFinite(update[key])) result[key] = Math.max(min, Math.min(max, update[key]));
   }
+  if (Number.isInteger(update.hue) && update.hue >= 0 && update.hue <= 255) result.hue = update.hue;
   if (update.font === null || (typeof update.font === 'string' && update.font.length <= 100)) {
     result.font = update.font?.trim() || null;
     if (!('fontFile' in update)) result.fontFile = null;
@@ -83,5 +84,8 @@ function captionText(text) {
 }
 
 export function captionLines(data) {
-  return [captionText(data?.text), captionText(data?.translation?.text)];
+  const original = captionText(data?.text);
+  const translated = captionText(data?.translation?.text);
+  const placeholder = data?.translation?.pending === true || data?.translation?.unavailable === true;
+  return [original, translated || (placeholder ? original : '')];
 }

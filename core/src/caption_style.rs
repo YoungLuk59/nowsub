@@ -15,6 +15,7 @@ pub struct CaptionStyle {
     font_file: Option<String>,
     background_image: Option<String>,
     background_fill: bool,
+    hue: u8,
     size: f64,
     hold: f64,
     outline: f64,
@@ -34,6 +35,7 @@ impl Default for CaptionStyle {
             font_file: None,
             background_image: None,
             background_fill: false,
+            hue: 116,
             size: 50.0,
             hold: 4.0,
             outline: 8.0,
@@ -81,6 +83,9 @@ impl CaptionStyle {
             }) {
                 self.font_file = Some(url.into());
             }
+        }
+        if let Some(hue) = patch["hue"].as_u64().and_then(|hue| u8::try_from(hue).ok()) {
+            self.hue = hue;
         }
         if let Some(fill) = patch["backgroundFill"].as_bool() {
             self.background_fill = fill;

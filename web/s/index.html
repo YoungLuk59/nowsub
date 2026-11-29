@@ -149,22 +149,29 @@
               <button type="button" id="import-skin">导入皮肤</button>
             </div>
             <div id="skin-list" class="skin-list"></div>
+            <div id="skin-menu" class="settings-popover skin-menu" popover aria-label="皮肤操作">
+              <button type="button" data-skin-command="openSkinLink">查看来源页</button>
+              <button type="button" data-skin-command="resetSkinStyle">恢复默认样式</button>
+              <button type="button" data-skin-command="uninstallSkin">卸载</button>
+            </div>
             <div id="skin-fields" class="skin-fields" hidden></div>
           <section class="appearance" aria-labelledby="appearance-title">
           <div class="section-heading">
             <h2 id="appearance-title">字幕样式</h2>
             <button type="button" id="reset-skin-style">恢复默认</button>
           </div>
-          <label class="font-row" for="font">
-            <span>字体</span>
-            <input id="font" list="font-list" data-style="font" placeholder="系统默认，或输入字体名称" autocomplete="off" maxlength="100">
-            <datalist id="font-list">
-              <option value="Segoe UI"></option><option value="Microsoft YaHei UI"></option>
-              <option value="Yu Gothic UI"></option><option value="Meiryo"></option>
-              <option value="Arial"></option><option value="SimHei"></option>
-            </datalist>
-          </label>
+          <div class="setting-row setting-pair">
+            <span id="font-label">字体</span>
+            <button type="button" id="font" class="font-picker-trigger" popovertarget="font-picker" aria-labelledby="font-label font-value">
+              <span id="font-value">系统默认</span><span aria-hidden="true">▾</span>
+            </button>
+            <div id="font-picker" class="settings-popover font-picker" popover aria-labelledby="font-label">
+              <input id="font-search" type="search" placeholder="搜索已安装字体" aria-label="搜索已安装字体" autocomplete="off" maxlength="100">
+              <div id="font-options" class="font-options" aria-label="字体列表"></div>
+            </div>
+          </div>
           <div class="sliders">
+            <label class="range-row"><span>主色 H</span><input id="skin-hue" data-style="hue" type="range" min="0" max="255" step="1" data-unit=""><output for="skin-hue"></output></label>
             <label class="range-row"><span>维持时间</span><input id="hold" data-style="hold" type="range" min=".5" max="30" step=".1" data-unit="s"><output for="hold"></output></label>
             <label class="range-row"><span>描边</span><input id="outline" data-style="outline" type="range" min="0" max="24" step="1" data-unit="px"><output for="outline"></output></label>
             <label class="range-row"><span>投影</span><input id="shadow" data-style="shadow" type="range" min="0" max="100" step="1" data-unit="%"><output for="shadow"></output></label>
@@ -172,8 +179,8 @@
             <label class="range-row"><span>投影距离</span><input id="distance" data-style="distance" type="range" min="0" max="32" step="1" data-unit="px"><output for="distance"></output></label>
           </div>
           <div class="colors">
-            <label>文字颜色 <input data-style="textColor" type="color"></label>
-            <label>描边颜色 <input data-style="outlineColor" type="color"></label>
+            <label class="setting-pair"><span>文字颜色</span><input data-style="textColor" type="color"></label>
+            <label class="setting-pair"><span>描边颜色</span><input data-style="outlineColor" type="color"></label>
           </div>
           </section>
           </div>

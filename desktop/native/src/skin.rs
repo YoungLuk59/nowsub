@@ -344,15 +344,18 @@ impl Library {
         self.update_style(&Value::Object(values))
     }
 
-    pub fn reset_style(&mut self) -> Result<()> {
-        let id = self.active();
+    pub fn reset_style(&mut self, id: Option<&str>) -> Result<bool> {
+        let id = id.unwrap_or_else(|| self.active());
+        ensure!(self.items.contains_key(id), "找不到字幕皮肤");
+        let active = id == self.active();
         let mut next = self.settings.clone();
         for section in ["styles", "values"] {
             if let Some(items) = next[section].as_object_mut() {
                 items.remove(id);
             }
         }
-        self.store(next)
+        self.store(next)?;
+        Ok(active)
     }
 
     pub fn update_style(&mut self, patch: &Value) -> Result<()> {
@@ -391,7 +394,7 @@ impl Library {
     }
     pub fn style(&self) -> Value {
         let mut style = json!({
-            "font":null,"size":50,"hold":4,"outline":8,"shadow":55,"blur":5,"distance":3,
+            "font":null,"hue":116,"size":50,"hold":4,"outline":8,"shadow":55,"blur":5,"distance":3,
             "textColor":"#ffffff","outlineColor":"#000000","letterSpacing":1.1
         });
         let skin = &self.items[self.active()];
@@ -609,6 +612,7 @@ fn png_dimensions(png: &[u8]) -> Option<(u32, u32)> {
 fn valid_style(key: &str, value: &Value) -> bool {
     match key {
         "font" => value.is_null() || nonempty(value, 100),
+        "hue" => value.as_u64().is_some_and(|hue| hue <= 255),
         "textColor" | "outlineColor" => color(value),
         "size" => within(value, 12., 150.),
         "hold" => within(value, 0.5, 30.),
@@ -766,11 +770,17 @@ mod tests {
         assert!(library.font_bytes(route).is_none());
         library.select(id)?;
         assert_eq!(Library::open(&state).style()["size"], 63);
-        library.update_style(&json!({"font":"Arial","outline":12}))?;
-        library.reset_style()?;
+        library.update_style(&json!({"font":"Arial","outline":12,"hue":32}))?;
+        assert_eq!(library.style()["hue"], 32);
+        library.select("default")?;
+        assert!(!library.reset_style(Some(id))?);
+        assert_eq!(library.style()["shadow"], 40);
+        library.select(id)?;
+        assert!(library.reset_style(None)?);
         let reset = library.style();
         assert_eq!(reset["font"], "KN Maiyuan");
         assert_eq!(reset["outline"], 0);
+        assert_eq!(reset["hue"], 246);
         assert_eq!(reset["size"], 63);
         assert_eq!(reset["letterSpacing"], 1.13);
         assert_eq!(reset["lineHeight"], 1.36);
