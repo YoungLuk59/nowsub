@@ -1,3 +1,5 @@
+import { balancedLines } from './balanced-lines.mjs';
+
 const maxLines = 3;
 const words = segmenter('word');
 const graphemes = segmenter('grapheme');
@@ -10,9 +12,41 @@ function segments(text, engine) {
   return engine ? Array.from(engine.segment(text), item => item.segment) : Array.from(text);
 }
 
+function measureSpaced(context, text, spacing) {
+  if ('letterSpacing' in context || !spacing) return context.measureText(text).width;
+  const glyphs = segments(text, graphemes);
+  return glyphs.reduce((sum, glyph) => sum + context.measureText(glyph).width, 0)
+    + Math.max(0, glyphs.length - 1) * spacing;
+}
+
+function paintLine(context, text, x, y, limit, stroke, spacing) {
+  if ('letterSpacing' in context || !spacing) {
+    if (stroke) context.strokeText(text, x, y, limit);
+    context.fillText(text, x, y, limit);
+    return;
+  }
+  // 旧版 OBS 浏览器的 Canvas 没有 letterSpacing，用字素簇处理额外间距。
+  const glyphs = segments(text, graphemes);
+  const width = measureSpaced(context, text, spacing);
+  const scale = width > limit ? limit / width : 1;
+  let offset = x - width * scale / 2;
+  for (const glyph of glyphs) {
+    const glyphWidth = context.measureText(glyph).width;
+    const center = offset + glyphWidth * scale / 2;
+    if (stroke) context.strokeText(glyph, center, y, glyphWidth * scale);
+    context.fillText(glyph, center, y, glyphWidth * scale);
+    offset += (glyphWidth + spacing) * scale;
+  }
+}
+
 export function wrapCaption(text, limit, measure) {
   const lines = [];
   for (const paragraph of text.split(/\r?\n/u)) {
+    const balanced = balancedLines(paragraph, limit, maxLines - lines.length, measure);
+    if (balanced) {
+      lines.push(...balanced);
+      continue;
+    }
     let line = '';
     const pieces = segments(paragraph, words).flatMap(word =>
       /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(word)
@@ -167,8 +201,10 @@ export function createRenderer(container, raster = container.querySelector('#ras
     const layout = scale => texts.map((text, index) => {
       const size = style.size * scale * (index === 0 ? 1 : .72);
       const font = `700 ${size}px ${family}`;
+      const spacing = Math.round((style.letterSpacing - 1) * size * 1000) / 1000;
       context.font = font;
-      return { font, lines: wrapCaption(text, limit, value => context.measureText(value).width), size };
+      if ('letterSpacing' in context) context.letterSpacing = `${spacing}px`;
+      return { font, lines: wrapCaption(text, limit, value => measureSpaced(context, value, spacing)), size, spacing };
     });
     let scale = 1;
     let groups = layout(scale);
@@ -189,12 +225,12 @@ export function createRenderer(container, raster = container.querySelector('#ras
       ctx.fillStyle = fill;
       let y = height * .93 - padding;
       for (let groupIndex = groups.length - 1; groupIndex >= 0; groupIndex--) {
-        const { font, lines, size } = groups[groupIndex];
+        const { font, lines, size, spacing } = groups[groupIndex];
         ctx.font = font;
+        if ('letterSpacing' in ctx) ctx.letterSpacing = `${spacing}px`;
         ctx.lineWidth = style.outline * size / style.size;
         for (let i = lines.length - 1; i >= 0; i--) {
-          if (style.outline > 0) ctx.strokeText(lines[i], left, y, limit);
-          ctx.fillText(lines[i], left, y, limit);
+          paintLine(ctx, lines[i], left, y, limit, style.outline > 0, spacing);
           y -= size * 1.18;
         }
         y -= gap * scale;

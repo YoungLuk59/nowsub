@@ -15,6 +15,7 @@ pub struct CaptionStyle {
     shadow: f64,
     blur: f64,
     distance: f64,
+    letter_spacing: f64,
     text_color: String,
     outline_color: String,
 }
@@ -29,6 +30,7 @@ impl Default for CaptionStyle {
             shadow: 55.0,
             blur: 5.0,
             distance: 3.0,
+            letter_spacing: 1.1,
             text_color: "#ffffff".into(),
             outline_color: "#000000".into(),
         }
@@ -55,6 +57,7 @@ impl CaptionStyle {
             ("shadow", &mut self.shadow, 0.0, 100.0),
             ("blur", &mut self.blur, 0.0, 16.0),
             ("distance", &mut self.distance, 0.0, 32.0),
+            ("letterSpacing", &mut self.letter_spacing, 0.8, 1.5),
         ] {
             if let Some(value) = patch[key].as_f64().filter(|value| value.is_finite()) {
                 *field = value.clamp(min, max);
@@ -185,17 +188,25 @@ mod tests {
         fs::create_dir_all(&directory).unwrap();
         let path = directory.join("caption-style.json");
         let mut style = StyleState::at_path(Some(path.clone()));
+        assert_eq!(style.value.letter_spacing, 1.1);
         assert!(style.apply(&json!({"size": 999, "font": "Arial", "textColor": "#AA7702"})));
         style.save_pending(true);
         assert!(style.apply(&json!({"hold": 0.75, "font": null, "outlineColor": "inherit"})));
         style.save_pending(true);
 
+        assert_eq!(
+            StyleState::at_path(Some(path.clone())).value.letter_spacing,
+            1.1
+        );
+        assert!(style.apply(&json!({"letterSpacing": 1.18})));
+        style.save_pending(true);
         let loaded = StyleState::at_path(Some(path));
         assert_eq!(loaded.value.size, 150.0);
         assert_eq!(loaded.value.hold, 0.75);
         assert_eq!(loaded.value.font, None);
         assert_eq!(loaded.value.text_color, "#aa7702");
         assert_eq!(loaded.value.outline_color, "#000000");
+        assert_eq!(loaded.value.letter_spacing, 1.18);
         fs::remove_file(directory.join("caption-style.json")).unwrap();
         fs::remove_dir(directory).unwrap();
     }

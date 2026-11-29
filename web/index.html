@@ -26,6 +26,8 @@
           <div class="settings-brand"><img src="/nowsub-icon.png" alt="" width="22" height="22">NowSub</div>
           <button type="button" data-page="general" data-title="识别与翻译" aria-controls="page-general" aria-current="page">设置</button>
           <button type="button" data-page="captions" data-title="字幕外观" aria-controls="page-captions">字幕组件</button>
+          <button type="button" data-page="skins" data-title="字幕皮肤" aria-controls="page-skins">皮肤</button>
+          <button type="button" data-page="source" data-title="添加到 OBS" aria-controls="page-source">网页源</button>
           <button type="button" data-page="api" data-title="开发接口" aria-controls="page-api">API</button>
           <button type="button" data-page="support" data-title="支持开发" aria-controls="page-support">赞助</button>
           <button type="button" data-page="about" data-title="NowSub" aria-controls="page-about">关于</button>
@@ -37,7 +39,7 @@
             <select id="input-device" disabled><option value="">读取设备中…</option></select>
           </label>
           <fieldset id="languages">
-            <legend>优先语言</legend>
+            <legend id="language-label">优先语言</legend>
             <div class="languages">
               <label><input type="radio" name="language" value="auto" checked><span>自动</span></label>
               <label><input type="radio" name="language" value="zh"><span>中文</span></label>
@@ -46,6 +48,7 @@
               <label><input type="radio" name="language" value="en"><span>英语</span></label>
               <label><input type="radio" name="language" value="ko"><span>韩语</span></label>
             </div>
+            <select id="language-menu" aria-labelledby="language-label"></select>
           </fieldset>
           <label class="setting-row setting-switch" for="translation">
             <span>实时翻译</span>
@@ -56,20 +59,22 @@
 
         <section class="component-page" id="page-captions" aria-label="字幕组件" hidden>
           <div class="component-controls">
-          <section class="skin-section" aria-labelledby="skin-title">
-            <div class="section-heading">
-              <h2 id="skin-title">皮肤</h2>
-              <button type="button" id="import-skin">导入皮肤</button>
-            </div>
-            <div id="skin-list" class="skin-list"></div>
-            <div id="skin-fields" class="skin-fields" hidden></div>
-          </section>
           <section class="window-options" aria-labelledby="window-title">
             <h2 id="window-title">窗体</h2>
+            <label class="setting-row setting-switch"><span>保持最前</span><input type="checkbox" data-window="topmost" checked><span class="switch-track" aria-hidden="true"></span></label>
             <label class="setting-row setting-switch"><span>显示标准窗体</span><input type="checkbox" data-window="frame"><span class="switch-track" aria-hidden="true"></span></label>
             <label class="setting-row setting-switch"><span>显示任务栏</span><input type="checkbox" data-window="taskbar" checked><span class="switch-track" aria-hidden="true"></span></label>
             <label class="setting-row setting-switch"><span>锁定位置和尺寸</span><input type="checkbox" data-window="locked"><span class="switch-track" aria-hidden="true"></span></label>
             <label class="setting-row setting-switch"><span>穿透点击</span><input type="checkbox" data-window="clickThrough"><span class="switch-track" aria-hidden="true"></span></label>
+            <fieldset class="backdrops">
+              <legend>窗体底色</legend>
+              <div class="languages background-tabs">
+                <label><input type="radio" name="window-background" data-window="background" value="transparent" checked><span>透明</span></label>
+                <label><input type="radio" name="window-background" data-window="background" value="green"><span>绿幕</span></label>
+                <label><input type="radio" name="window-background" data-window="background" value="blue"><span>蓝幕</span></label>
+                <label><input type="radio" name="window-background" data-window="background" value="black"><span>黑底</span></label>
+              </div>
+            </fieldset>
           </section>
           <section class="appearance" aria-labelledby="appearance-title">
           <h2 id="appearance-title">字幕样式</h2>
@@ -89,6 +94,7 @@
             <label>投影 <output for="shadow"></output><input id="shadow" data-style="shadow" type="range" min="0" max="100" step="1" data-unit="%"></label>
             <label>投影模糊 <output for="blur"></output><input id="blur" data-style="blur" type="range" min="0" max="16" step="1" data-unit="px"></label>
             <label>投影距离 <output for="distance"></output><input id="distance" data-style="distance" type="range" min="0" max="32" step="1" data-unit="px"></label>
+            <label>字距 <output for="letter-spacing"></output><input id="letter-spacing" data-style="letterSpacing" type="range" min=".8" max="1.5" step=".01" data-unit="×"></label>
           </div>
           <div class="colors">
             <label>文字颜色 <input data-style="textColor" type="color"></label>
@@ -96,26 +102,29 @@
           </div>
           </section>
           </div>
-          <div class="component-preview">
-            <fieldset class="backdrops">
-              <legend>窗体底色</legend>
-              <div class="languages background-tabs">
-                <label><input type="radio" name="window-background" data-window="background" value="transparent" checked><span>透明</span></label>
-                <label><input type="radio" name="window-background" data-window="background" value="green"><span>绿幕</span></label>
-                <label><input type="radio" name="window-background" data-window="background" value="blue"><span>蓝幕</span></label>
-                <label><input type="radio" name="window-background" data-window="background" value="black"><span>黑底</span></label>
-              </div>
-            </fieldset>
-            <div id="settings-preview" class="preview-frame" role="img" aria-label="原文和译文的字幕预览">
-              <canvas aria-hidden="true"></canvas>
-              <canvas hidden aria-hidden="true"></canvas>
+        </section>
+        <section class="component-page" id="page-skins" aria-label="皮肤" hidden>
+          <div class="component-controls">
+            <div class="section-heading">
+              <h2>已安装</h2>
+              <button type="button" id="import-skin">导入皮肤</button>
             </div>
+            <div id="skin-list" class="skin-list"></div>
+            <div id="skin-fields" class="skin-fields" hidden></div>
           </div>
         </section>
         <section class="info-page" id="page-api" aria-label="API" hidden>
           <h2>本机 WebSocket</h2>
           <p>连接后接收实时字幕、译文和样式。浏览器源可直接添加到 OBS。</p>
           <code id="settings-api-address" hidden></code>
+          <button type="button" data-action="docs">查看 API 文档</button>
+        </section>
+        <section class="info-page source-page" id="page-source" aria-label="网页源" hidden>
+          <h2>网页源地址</h2>
+          <code id="settings-source-address"></code>
+          <button type="button" class="primary" data-action="copy">复制网页源地址</button>
+          <dl><dt>推荐尺寸</dt><dd>900 × 300 px</dd></dl>
+          <p>在 OBS 添加「浏览器」来源，填入网页源地址和尺寸。</p>
         </section>
         <section class="info-page" id="page-support" aria-label="赞助" hidden>
           <p>暂无赞助入口。</p>
@@ -123,15 +132,18 @@
         <section class="info-page" id="page-about" aria-label="关于" hidden>
           <p id="settings-version"></p>
           <p>本地实时字幕与翻译。支持独立运行，也可接收声核通道音频。</p>
+          <details>
+            <summary>第三方许可</summary>
+            <pre id="third-party-notices"></pre>
+          </details>
         </section>
         </div>
       </div>
 
-      <footer class="settings-footer" aria-label="网页源">
-        <button type="button" data-action="docs">查看 API 文档</button>
+      <div class="settings-status">
+        <span id="language-status">优先语言　自动</span>
         <output id="feedback" aria-live="polite"></output>
-        <button type="button" class="primary" data-action="copy">复制网页源地址</button>
-      </footer>
+      </div>
     </main>
   </template>
 </body>

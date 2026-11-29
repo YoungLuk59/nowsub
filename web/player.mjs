@@ -17,13 +17,16 @@ if (settings) {
   let arrived = 0;
   let expiry = 0;
   let persistent = false;
+  let editing = false;
+  const placeholder = ['实时字幕预览', '字幕プレビュー'];
 
   function redraw() {
     clearTimeout(expiry);
     const remaining = style.hold * 1000 - (Date.now() - arrived);
     if (!persistent && remaining <= 0) lines = [];
-    draw(lines, style);
-    if (lines.some(Boolean) && !persistent) expiry = setTimeout(redraw, Math.max(1, remaining));
+    const hasLines = lines.some(Boolean);
+    draw(hasLines ? lines : editing ? placeholder : [], style);
+    if (hasLines && !persistent) expiry = setTimeout(redraw, Math.max(1, remaining));
   }
 
   function receive(message) {
@@ -33,6 +36,11 @@ if (settings) {
       redraw();
     } else if (host && message?.type === 'window') {
       caption.dataset.background = data?.background || 'transparent';
+      caption.toggleAttribute('data-locked', Boolean(data?.locked || data?.clickThrough));
+    } else if (host && message?.type === 'editing') {
+      editing = data?.settings === true;
+      caption.toggleAttribute('data-controls', editing || data?.hover === true);
+      redraw();
     } else if (message?.type === 'caption') {
       lines = captionLines(data);
       persistent = Boolean(host && data?.demo === true);

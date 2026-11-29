@@ -1,5 +1,4 @@
 import { defaultStyle, mergeStyle } from './protocol.mjs';
-import { createRenderer } from './renderer.mjs';
 import { mountSkins } from './skins.mjs';
 
 export function mountSettings(host) {
@@ -8,24 +7,26 @@ export function mountSettings(host) {
   const device = document.querySelector('#input-device');
   const inputRow = document.querySelector('#input-row');
   const languages = document.querySelector('#languages');
+  const languageMenu = languages.querySelector('select');
+  const languageTabs = [...languages.querySelectorAll('input[name="language"]')];
+  const languageStatus = document.querySelector('#language-status');
+  languageMenu.replaceChildren(...languageTabs.map(tab =>
+    new Option(tab.labels[0].textContent.trim(), tab.value, tab.defaultChecked)));
   const translation = document.querySelector('#translation');
   const controls = [...document.querySelectorAll('[data-style]')];
-  const preview = document.querySelector('#settings-preview');
   const navigation = document.querySelector('.settings-nav');
   const title = document.querySelector('#settings-title');
   const apiAddress = document.querySelector('#settings-api-address');
+  const sourceAddress = document.querySelector('#settings-source-address');
+  const thirdParty = document.querySelector('#third-party-notices');
   const version = document.querySelector('#settings-version');
   const windowInputs = document.querySelectorAll('[data-window]');
   const updateSkins = mountSkins(host, (method, argument) => call(method, argument));
-  const [raster, composite] = preview.querySelectorAll('canvas');
-  const draw = createRenderer(preview, raster, composite);
   let style = { ...defaultStyle };
   let patch = {};
   let frame = 0;
   let readInputs = false;
   const dragging = new Set();
-  const paintPreview = () => draw(['实时字幕', 'リアルタイム字幕'], style);
-  new ResizeObserver(paintPreview).observe(preview);
   title.textContent = navigation.querySelector('[aria-current="page"]').dataset.title;
   navigation.addEventListener('click', event => {
     const selected = event.target.closest('[data-page]');
@@ -42,7 +43,6 @@ export function mountSettings(host) {
     input.addEventListener('change', () => {
       const key = input.dataset.window;
       const value = input.type === 'checkbox' ? input.checked : input.value;
-      if (key === 'background') preview.dataset.background = value;
       if (typeof host.setWindow === 'function') void call('setWindow', { [key]: value });
     });
   }
@@ -75,7 +75,6 @@ export function mountSettings(host) {
       if (control.value !== value) control.value = value;
       formatRange(control);
     }
-    paintPreview();
   }
 
   function flush() {
@@ -100,14 +99,23 @@ export function mountSettings(host) {
       style = mergeStyle(style, update);
       patch[key] = style[key];
       formatRange(control);
-      paintPreview();
       if (!frame) frame = requestAnimationFrame(flush);
     });
   }
   renderStyle();
 
+  function showLanguage(value) {
+    const tab = languageTabs.find(tab => tab.value === value);
+    if (!tab) return;
+    tab.checked = true;
+    languageMenu.value = value;
+    languageStatus.textContent = `优先语言　${languageMenu.selectedOptions[0].text}`;
+  }
+
   languages.addEventListener('change', event => {
-    if (event.target.name === 'language') void call('setLanguage', event.target.value);
+    const { value } = event.target;
+    showLanguage(value);
+    void call('setLanguage', value);
   });
   device.addEventListener('change', () => {
     if (device.value) void call('setInput', device.value);
@@ -122,8 +130,10 @@ export function mountSettings(host) {
   document.querySelector('[data-action="docs"]').addEventListener('click', () => void call('openApiDocs'));
   document.querySelector('[data-action="hide"]').addEventListener('click', () => void call('hideWindow'));
   if (typeof host.moveWindow === 'function') {
-    document.querySelector('.settings-header').addEventListener('pointerdown', event => {
-      if (event.button === 0 && !event.target.closest('button')) void call('moveWindow');
+    document.querySelector('.settings').addEventListener('pointerdown', event => {
+      if (event.button !== 0 || event.target.closest('button, a, input, select, textarea, label, code, pre, summary, [contenteditable]')) return;
+      event.preventDefault();
+      void call('moveWindow');
     });
   }
   if (typeof host.getFonts === 'function') void call('getFonts').then(names => {
@@ -173,7 +183,6 @@ export function mountSettings(host) {
           if (input.type === 'checkbox' && typeof value === 'boolean') input.checked = value;
           if (input.type === 'radio' && typeof value === 'string') input.checked = input.value === value;
         }
-        if (typeof item.background === 'string') preview.dataset.background = item.background;
         break;
       case 'skins':
         updateSkins(item);
@@ -184,6 +193,8 @@ export function mountSettings(host) {
           apiAddress.hidden = false;
         }
         if (typeof item.version === 'string') version.textContent = `v${item.version}`;
+        if (typeof item.source === 'string') sourceAddress.textContent = item.source;
+        if (typeof item.thirdParty === 'string') thirdParty.textContent = item.thirdParty;
         inputRow.hidden = Boolean(item.hostInput);
         translation.disabled = Boolean(item.demo);
         if (!item.hostInput && !item.demo && !readInputs) {
@@ -194,13 +205,9 @@ export function mountSettings(host) {
       case 'feedback':
         if (typeof payload === 'string') inform(payload);
         break;
-      case 'language': {
-        const language = item.lang ?? payload;
-        for (const control of languages.querySelectorAll('input')) {
-          if (control.value === language) control.checked = true;
-        }
+      case 'language':
+        showLanguage(item.lang ?? payload);
         break;
-      }
       case 'inputs':
         selectDevice(item);
         if (item.error) inform(item.error);

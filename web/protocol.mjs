@@ -1,11 +1,11 @@
 export const defaultStyle = Object.freeze({
   font: null, size: 50, hold: 4, outline: 8, shadow: 55, blur: 5, distance: 3,
-  textColor: '#ffffff', outlineColor: '#000000',
+  textColor: '#ffffff', outlineColor: '#000000', letterSpacing: 1.1,
 });
 
 const limits = {
   size: [12, 150], hold: [.5, 30], outline: [0, 24], shadow: [0, 100],
-  blur: [0, 16], distance: [0, 32],
+  blur: [0, 16], distance: [0, 32], letterSpacing: [.8, 1.5],
 };
 
 export function mergeStyle(current, update) {

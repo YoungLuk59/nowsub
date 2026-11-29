@@ -19,17 +19,30 @@ body { color: var(--text); font: 14px/1.4 system-ui, "Segoe UI", sans-serif; }
 body[data-view="caption"] { height: 100%; min-height: 0; overflow: hidden; }
 .caption { position: fixed; inset: 0; overflow: hidden; background: transparent; }
 .caption canvas { display: block; width: 100%; height: 100%; pointer-events: none; }
+.caption[data-controls]::before, .caption[data-controls]:not([data-locked])::after {
+  content: ""; position: absolute; z-index: 1; pointer-events: none;
+}
+.caption[data-controls]::before { inset: 0; border: 2px dashed #e9f1ff; }
+.caption[data-controls]:not([data-locked])::after {
+  right: 4px; bottom: 4px; width: 15px; height: 15px;
+  border-radius: 50%; background: #3488ff; border: 1px solid #fff;
+}
 
 body[data-view="settings"], body[data-view="docs"] { background: var(--page); }
-.settings { width: min(100%, 860px); height: 100dvh; min-height: 400px; margin-inline: auto; display: grid; grid-template: "rail header" 82px "rail content" minmax(0, 1fr) "rail footer" 66px / 174px minmax(0, 1fr); background: var(--page); }
-.settings-header, .settings-footer { display: flex; align-items: center; gap: 10px; padding-inline: 22px; }
+.settings { width: 100%; height: 100dvh; min-height: 400px; display: grid; grid-template: "rail header" 82px "rail content" minmax(0, 1fr) "status status" 28px / 174px minmax(0, 1fr); background: var(--page); }
+.settings-header { display: flex; align-items: center; gap: 10px; padding-inline: 22px; }
 .settings-header { grid-area: header; padding-top: 5px; }
-.settings-footer { grid-area: footer; }
 h1, h2, fieldset { margin: 0; }
 .settings h1 { font-size: 24px; font-weight: 700; letter-spacing: -.025em; }
 .settings h2 { font-size: 16px; font-weight: 650; }
 .settings-header button[data-action="hide"] { margin-inline-start: auto; }
-#feedback { flex: 1; text-align: center; min-width: 0; min-height: 1.4em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12px; }
+.settings { cursor: move; }
+.settings :is(button, a, select, input, label, textarea, [contenteditable]) { cursor: default; }
+.settings :is(button, a, summary, label:has(input[type="radio"], input[type="checkbox"]), input[type="range"], input[type="color"], select):not(:disabled) { cursor: pointer; }
+.settings :is(input:not([type]), input[type="text"], textarea, code, pre, [contenteditable]) { cursor: text; }
+.settings-status { grid-area: status; display: flex; gap: 16px; align-items: center; padding-inline: 14px; background: var(--rail); color: var(--muted); font-size: 12px; }
+.settings-status span { flex: none; }
+#feedback { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .settings-grid { display: contents; }
 .settings-nav { grid-area: rail; display: flex; flex-direction: column; align-items: stretch; gap: 4px; padding: 18px 12px; min-width: 0; background: var(--rail); }
 .settings-brand { display: flex; align-items: center; gap: 9px; margin: 0 10px 14px; min-height: 43px; font-size: 19px; font-weight: 700; }
@@ -46,10 +59,15 @@ h1, h2, fieldset { margin: 0; }
 .info-page p { margin: 0 0 12px; color: var(--muted); }
 .info-page p:last-child { margin-bottom: 0; }
 .info-page code { display: block; color: var(--mint); overflow-wrap: anywhere; }
-.component-page { display: grid; grid-template-columns: minmax(0, 1.13fr) minmax(0, .87fr); gap: 18px; height: 100%; }
-.component-controls { min-width: 0; overflow: auto; padding-right: 8px; scrollbar-width: thin; }
+.info-page button { margin-block: 12px 8px; }
+.source-page, .component-page { max-width: 560px; }
+.source-page code { margin-top: 8px; padding: 11px; border-radius: 6px; background: var(--card); }
+.source-page dl { display: flex; align-items: baseline; gap: 12px; margin: 18px 0 8px; }
+.source-page dd { margin: 0; font-variant-numeric: tabular-nums; }
+#third-party-notices { white-space: pre-wrap; overflow-wrap: anywhere; }
+.component-controls { min-width: 0; padding-bottom: 16px; }
 .component-controls > section + section { margin-top: 22px; }
-.component-controls h2, .component-preview h2 { margin-bottom: 12px; }
+.component-controls h2 { margin-bottom: 12px; }
 .component-controls .setting-row { min-height: 35px; margin-top: 6px; }
 .section-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
 .section-heading h2 { margin: 0; }
@@ -67,12 +85,16 @@ h1, h2, fieldset { margin: 0; }
 .skin-fields input[type="range"] { min-width: 0; width: 55%; accent-color: var(--mint); }
 .backdrops { margin-top: 12px; }
 .languages.background-tabs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.component-preview { display: flex; flex-direction: column; min-width: 0; gap: 9px; min-height: 0; }
-.component-preview .backdrops { margin: 0; }
-.component-preview .preview-frame { flex: 1; min-height: 175px; margin: 0; }
 fieldset { min-width: 0; padding: 0; border: 0; }
 legend { padding: 0; color: var(--muted); font-size: 12px; }
 .languages { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; background: var(--raised); padding: 4px; margin-top: 7px; border-radius: 7px; }
+#languages { container-type: inline-size; }
+#languages .languages { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+#language-menu { display: none; width: 100%; min-height: 42px; margin-top: 7px; }
+@container (width < 308px) {
+  #languages .languages { display: none; }
+  #language-menu { display: block; }
+}
 .languages label { position: relative; min-width: 0; cursor: pointer; }
 .languages input, .setting-switch input { position: absolute; inline-size: 1px; block-size: 1px; opacity: 0; }
 .languages span { display: grid; min-height: 34px; place-items: center; border-radius: 5px; white-space: nowrap; }
@@ -117,8 +139,6 @@ input::placeholder { color: #a3a3a3; }
 .colors { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 17px; }
 .colors label { display: flex; min-height: 36px; align-items: center; justify-content: space-between; gap: 8px; }
 .colors input, .skin-fields input[type="color"] { width: 37px; height: 29px; padding: 2px; border: 1px solid var(--edge); border-radius: 5px; background: var(--raised); cursor: pointer; }
-.preview-frame { position: relative; height: 164px; margin-bottom: 16px; overflow: hidden; border-radius: 7px; background: conic-gradient(#252525 25%, #2c2c2c 0 50%, #252525 0 75%, #2c2c2c 0) 0 0 / 18px 18px; }
-.preview-frame canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 [data-background="green"] { background: #00ff00; }
 [data-background="blue"] { background: #0000ff; }
 [data-background="black"] { background: #000; }
@@ -129,22 +149,18 @@ input::placeholder { color: #a3a3a3; }
 .docs a:hover { color: var(--gold); }
 
 @media (max-width: 580px) {
-  .settings { grid-template-columns: 113px minmax(0,1fr); grid-template-rows: 64px minmax(0, 1fr) 54px; }
+  .settings { grid-template-columns: 113px minmax(0,1fr); grid-template-rows: 64px minmax(0, 1fr) 28px; }
   .settings-nav { padding: 9px; }
   .settings-brand { margin-inline: 2px; gap: 6px; font-size: 15px; }
   .settings-nav button { padding-inline: 9px; }
-  .settings-header, .settings-footer, .settings-content { padding-inline: 12px; }
+  .settings-header, .settings-content { padding-inline: 12px; }
   .settings h1 { font-size: 20px; }
   .sliders { grid-template-columns: 1fr; }
-  .component-page { grid-template-columns: 1fr; height: auto; }
-  .component-controls { overflow: visible; padding-right: 0; }
-  .component-preview .preview-frame { height: 180px; }
 }
 @media (max-width: 390px) {
-  .settings { height: auto; min-height: 100dvh; grid-template: "rail" auto "header" 60px "content" 1fr "footer" 55px / minmax(0,1fr); }
+  .settings { height: auto; min-height: 100dvh; grid-template: "rail" auto "header" 60px "content" 1fr "status" 28px / minmax(0,1fr); }
   .settings-nav { flex-direction: row; flex-wrap: wrap; align-items: center; padding: 6px; }
   .settings-brand { flex-basis: 100%; min-height: 25px; margin-bottom: 2px; }
   .settings-nav button[data-page="support"] { margin-block-start: 0; }
   .settings-nav button { padding-inline: 7px; min-height: 34px; }
-  .settings-footer { gap: 5px; }
 }

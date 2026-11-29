@@ -30,6 +30,7 @@ const STYLE_KEYS: &[&str] = &[
     "shadow",
     "blur",
     "distance",
+    "letterSpacing",
     "textColor",
     "outlineColor",
 ];
@@ -47,7 +48,7 @@ extern "C" {
     fn ns_post(mode: i32, json: *const c_char, event: bool);
     fn ns_ready(mode: i32);
     fn ns_window(mode: i32, command: i32, text: *const c_char);
-    fn ns_caption_options(frame: bool, taskbar: bool, locked: bool, through: bool);
+    fn ns_caption_options(frame: bool, taskbar: bool, locked: bool, through: bool, topmost: bool);
     fn ns_wake();
     fn ns_fonts() -> *const c_char;
     fn ns_error(message: *const c_char);
@@ -104,6 +105,7 @@ impl App {
                 setting("taskbar", true),
                 setting("locked", false),
                 setting("clickThrough", false),
+                setting("topmost", true),
             )
         };
     }
@@ -312,7 +314,9 @@ impl App {
                 let mut next = self.window.clone();
                 for (key, value) in changes {
                     let valid = match key.as_str() {
-                        "frame" | "taskbar" | "locked" | "clickThrough" => value.is_boolean(),
+                        "frame" | "taskbar" | "locked" | "clickThrough" | "topmost" => {
+                            value.is_boolean()
+                        }
                         "background" => matches!(
                             value.as_str(),
                             Some("transparent" | "green" | "blue" | "black")
@@ -531,9 +535,10 @@ fn app_main(args: &[String], paths: Paths) -> Result<i32> {
         let sender = sender.clone();
         Arc::new(move |text| send_notice(&sender, Notice::Service(text)))
     });
-    let window = fs::read(paths.state.join("caption-window.json")).ok()
+    let mut window = fs::read(paths.state.join("caption-window.json")).ok()
         .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok()).filter(Value::is_object)
         .unwrap_or_else(|| json!({"frame":false,"taskbar":true,"locked":false,"clickThrough":false,"background":"transparent"}));
+    window["topmost"] = json!(window["topmost"].as_bool().unwrap_or(true));
     let skins = skin::Library::open(&paths.state);
     let mut app = App {
         paths,
@@ -555,7 +560,11 @@ fn app_main(args: &[String], paths: Paths) -> Result<i32> {
         snapshot: Default::default(),
         skins,
     };
-    app.publish(json!({"type":"desktop","hostInput":host_input,"demo":demo,"version":VERSION,"api":public_endpoint(&app.endpoint).as_str()}));
+    app.publish(
+        json!({"type":"desktop","hostInput":host_input,"demo":demo,"version":VERSION,
+        "api":public_endpoint(&app.endpoint).as_str(),"source":address(&app.endpoint,false),
+        "thirdParty":include_str!("../../../THIRD-PARTY.md")}),
+    );
     app.publish(json!({"type":"window","data":app.window}));
     let apply_skin = app.skins.snapshot()["active"] != "default";
     app.publish_skins(apply_skin);
@@ -616,6 +625,7 @@ fn asset(path: &str) -> Option<&'static [u8]> {
         "/player.mjs" => include_bytes!("../../../web/player.mjs"),
         "/protocol.mjs" => include_bytes!("../../../web/protocol.mjs"),
         "/renderer.mjs" => include_bytes!("../../../web/renderer.mjs"),
+        "/balanced-lines.mjs" => include_bytes!("../../../web/balanced-lines.mjs"),
         "/settings.mjs" => include_bytes!("../../../web/settings.mjs"),
         "/skins.mjs" => include_bytes!("../../../web/skins.mjs"),
         "/style.css" => include_bytes!("../../../web/style.css"),
@@ -664,6 +674,93 @@ unsafe extern "C" fn ns_drain(app: *mut c_void) {
     app.apply_window();
     while let Ok(event) = app.pending.try_recv() {
         app.receive(event);
+    }
+}
+
+#[no_mangle]
+unsafe extern "C" fn ns_editing(app: *mut c_void, settings: bool, hover: bool) {
+    let app = &mut *app.cast::<App>();
+    app.publish(json!({"type":"editing","data":{"settings":settings,"hover":hover}}));
+}
+
+#[no_mangle]
+unsafe extern "C" fn ns_menu_items(
+    app: *mut c_void,
+    context: *mut c_void,
+    append: extern "C" fn(*mut c_void, i32, *const c_char, *const c_char, bool, bool),
+) {
+    let app = &*app.cast::<App>();
+    let add = |group, label: &str, method, value, selected, enabled| {
+        let Ok(label) = CString::new(label) else {
+            return;
+        };
+        let command = CString::new(json!({"method":method,"arg":value}).to_string()).unwrap();
+        append(
+            context,
+            group,
+            label.as_ptr(),
+            command.as_ptr(),
+            selected,
+            enabled,
+        );
+    };
+    for (key, label, default) in [
+        ("topmost", "保持最前", true),
+        ("frame", "显示标准窗体", false),
+        ("taskbar", "显示任务栏", true),
+        ("locked", "锁定位置和尺寸", false),
+        ("clickThrough", "穿透点击", false),
+    ] {
+        let on = app.window[key].as_bool().unwrap_or(default);
+        add(1, label, "setWindow", json!({(key):!on}), on, true);
+    }
+    for (key, label) in [
+        ("transparent", "透明"),
+        ("green", "绿幕"),
+        ("blue", "蓝幕"),
+        ("black", "黑底"),
+    ] {
+        let on = app.window["background"].as_str().unwrap_or("transparent") == key;
+        add(2, label, "setWindow", json!({"background":key}), on, true);
+    }
+    let language = app
+        .snapshot
+        .get("language")
+        .and_then(|value| value["lang"].as_str())
+        .unwrap_or(&app.language);
+    for (key, label) in LANGUAGES
+        .iter()
+        .zip(["自动", "中文", "日语", "粤语", "英语", "韩语"])
+    {
+        add(3, label, "setLanguage", json!(key), *key == language, true);
+    }
+    for (id, label, selected) in app.skins.choices() {
+        add(4, label, "selectSkin", json!(id), selected, true);
+    }
+    add(4, "导入皮肤…", "importSkin", Value::Null, false, true);
+    let translating = app.translation.is_some();
+    add(
+        0,
+        "实时翻译",
+        "setTranslation",
+        json!(!translating),
+        translating,
+        !app.demo && loopback(&app.endpoint),
+    );
+    add(0, "复制网页源地址", "copySource", Value::Null, false, true);
+    add(0, "查看 API 文档", "openApiDocs", Value::Null, false, true);
+}
+
+#[no_mangle]
+unsafe extern "C" fn ns_menu_command(app: *mut c_void, command: *const c_char) {
+    let app = &mut *app.cast::<App>();
+    if let Ok(item) = serde_json::from_slice::<Value>(CStr::from_ptr(command).to_bytes()) {
+        if let Some(method) = item["method"].as_str() {
+            if let Err(error) = app.request(1, method, &item["arg"]) {
+                app.status(&error.to_string());
+                action(1, 1, "");
+            }
+        }
     }
 }
 

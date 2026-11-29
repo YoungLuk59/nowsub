@@ -13,8 +13,10 @@
 #include <algorithm>
 #include <atomic>
 #include <cstring>
+#include <cstdlib>
 #include <set>
 #include <string>
+#include <vector>
 
 using Microsoft::WRL::Callback;
 using Microsoft::WRL::ComPtr;
@@ -23,13 +25,31 @@ extern "C" void ns_message(void*, int, const char*);
 extern "C" void ns_drain(void*);
 extern "C" void ns_restart(void*);
 extern "C" void ns_import(void*, const char*);
+extern "C" void ns_editing(void*, bool, bool);
+extern "C" void ns_menu_items(void*, void*, void (*)(void*, int, const char*, const char*, bool, bool));
+extern "C" void ns_menu_command(void*, const char*);
 extern "C" const unsigned char* ns_asset(const char*, size_t*);
 
 namespace {
-constexpr UINT Wake = WM_APP + 1, Tray = WM_APP + 2, ImportSkin = WM_APP + 3;
+constexpr UINT Wake = WM_APP + 1, Tray = WM_APP + 2, ImportSkin = WM_APP + 3, Editing = WM_APP + 4;
 constexpr wchar_t Origin[] = L"https://app.nowsub.invalid";
 constexpr wchar_t ClassName[] = L"NowSub.ChromeCaption";
 std::atomic<HWND> wake_window;
+constexpr UINT ZOrderOnly = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
+constexpr UINT FirstDynamicMenuItem = 16;
+
+void set_topmost(HWND hwnd, bool enabled) {
+    const bool topmost = (GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
+    if (topmost == enabled) return;
+    SetWindowPos(hwnd, enabled ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0, ZOrderOnly);
+}
+
+RECT settings_extent(HWND hwnd, UINT dpi, int width, int height) {
+    RECT rect{0, 0, MulDiv(width, dpi, 96), MulDiv(height, dpi, 96)};
+    AdjustWindowRectExForDpi(&rect, static_cast<DWORD>(GetWindowLongPtrW(hwnd, GWL_STYLE)), FALSE,
+        static_cast<DWORD>(GetWindowLongPtrW(hwnd, GWL_EXSTYLE)), dpi);
+    return rect;
+}
 
 std::wstring wide(const char* value) {
     if (!value || !*value) return {};
@@ -59,6 +79,9 @@ struct View {
     unsigned generation{};
     bool wanted{}, ready{}, pending{};
     bool locked{}, through{};
+    bool drag_pending{}, resizing{};
+    POINT pressed{};
+    RECT initial_bounds{};
     ComPtr<ICoreWebView2Controller> controller;
     ComPtr<ICoreWebView2CompositionController> composition;
     ComPtr<ICoreWebView2> web;
@@ -86,17 +109,13 @@ struct View {
         target.Reset();
         device.Reset();
     }
-    void hide() {
-        ShowWindow(hwnd, SW_HIDE);
-        wanted = false;
-        release();
-    }
+    void hide();
 };
 
 struct Host {
     void* app{};
     HWND dispatch{};
-    bool standalone{}, owns_service{}, exiting{}, hover_dismissed{};
+    bool standalone{}, owns_service{}, exiting{}, hovering_caption{}, settings_positioned{};
     std::wstring runtime, state, profile;
     View caption, settings;
     ComPtr<ICoreWebView2Environment> environment;
@@ -106,11 +125,19 @@ struct Host {
     void start(View& view);
     HRESULT init(View& view, unsigned serial, ICoreWebView2Controller*, ICoreWebView2CompositionController*);
     void menu();
+    void hover(bool value) {
+        if (hovering_caption == value) return;
+        hovering_caption = value;
+        PostMessageW(dispatch, Editing, 0, 0);
+    }
+    void update_settings_z_order() {
+        const bool caption_topmost = (GetWindowLongPtrW(caption.hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
+        set_topmost(settings.hwnd, caption_topmost && caption.wanted && settings.wanted);
+    }
     void exit() {
         if (exiting) return;
         exiting = true;
         wake_window.store(nullptr);
-        KillTimer(dispatch, 1);
         Shell_NotifyIconW(NIM_DELETE, &tray);
         caption.hide();
         settings.hide();
@@ -123,6 +150,14 @@ struct Host {
         MessageBoxW(caption.hwnd, message, L"NowSub", MB_OK | MB_ICONERROR);
     }
 };
+
+void View::hide() {
+    ShowWindow(hwnd, SW_HIDE);
+    wanted = false;
+    host->update_settings_z_order();
+    if (mode) PostMessageW(host->dispatch, Editing, 0, 0);
+    release();
+}
 
 LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam) {
     if (message == WM_NCCREATE) {
@@ -138,19 +173,22 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpar
     case WM_SIZE: view->resize(); return 0;
     case WM_MOVE:
         if (view->controller) view->controller->NotifyParentWindowPositionChanged();
-        if (!view->mode && !host.standalone && host.settings.wanted)
-            host.open(host.settings, false);
         return 0;
+    case WM_GETMINMAXINFO:
+        if (view->mode) {
+            const auto rect = settings_extent(hwnd, GetDpiForWindow(hwnd), 360, 400);
+            auto info = reinterpret_cast<MINMAXINFO*>(lparam);
+            info->ptMinTrackSize = {rect.right-rect.left, rect.bottom-rect.top};
+            return 0;
+        }
+        break;
     case WM_DPICHANGED: {
         auto r = reinterpret_cast<const RECT*>(lparam);
         SetWindowPos(hwnd, nullptr, r->left, r->top, r->right-r->left, r->bottom-r->top, SWP_NOACTIVATE | SWP_NOZORDER);
         return 0;
     }
     case WM_CLOSE:
-        if (view->mode || host.standalone) {
-            if (view->mode) host.hover_dismissed = true;
-            view->hide();
-        } else host.exit();
+        if (view->mode) view->hide(); else host.exit();
         return 0;
     case WM_KEYDOWN:
         if (!view->mode && (wparam == VK_TAB || wparam == VK_SPACE)) { host.open(host.settings, true); return 0; }
@@ -158,6 +196,16 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpar
     case WM_NCHITTEST:
         if (!view->mode) {
             if (view->through) return HTTRANSPARENT;
+            if (!view->locked && (host.settings.wanted || host.hovering_caption)) {
+                RECT client{};
+                GetClientRect(hwnd, &client);
+                POINT corner{client.right, client.bottom};
+                ClientToScreen(hwnd, &corner);
+                const int handle = MulDiv(26, GetDpiForWindow(hwnd), 96);
+                const int x = GET_X_LPARAM(lparam), y = GET_Y_LPARAM(lparam);
+                if (x >= corner.x-handle && x < corner.x && y >= corner.y-handle && y < corner.y)
+                    return HTBOTTOMRIGHT;
+            }
             if (!view->locked && !(GetWindowLongPtrW(hwnd, GWL_STYLE) & WS_CAPTION)) {
                 RECT r{};
                 GetWindowRect(hwnd, &r);
@@ -171,6 +219,12 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpar
             }
         }
         break;
+    case WM_SETCURSOR:
+        if (!view->mode && !view->locked && !view->through && LOWORD(lparam) == HTCLIENT) {
+            SetCursor(LoadCursorW(nullptr, view->resizing ? IDC_SIZENWSE : IDC_SIZEALL));
+            return TRUE;
+        }
+        break;
     case WM_SYSCOMMAND:
         if (!view->mode && view->locked && ((wparam & 0xfff0) == SC_MOVE || (wparam & 0xfff0) == SC_SIZE))
             return 0;
@@ -178,11 +232,69 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpar
     case WM_RBUTTONUP:
     case WM_NCRBUTTONUP:
     case WM_CONTEXTMENU: host.menu(); return 0;
+    case WM_NCLBUTTONDOWN:
+        if (!view->mode && !view->locked && wparam == HTBOTTOMRIGHT
+            && !(GetWindowLongPtrW(hwnd, GWL_STYLE) & WS_CAPTION)) {
+            GetCursorPos(&view->pressed);
+            GetWindowRect(hwnd, &view->initial_bounds);
+            view->resizing = true;
+            SetCapture(hwnd);
+            return 0;
+        }
+        break;
     case WM_LBUTTONDOWN:
-        if (!view->mode && !view->locked) {
+        if (!view->mode && !view->locked && !view->through) {
+            GetCursorPos(&view->pressed);
+            view->drag_pending = true;
+            SetCapture(hwnd);
+            return 0;
+        }
+        break;
+    case WM_NCMOUSEMOVE:
+    case WM_MOUSEMOVE:
+        if (!view->mode && !view->through) {
+            const auto flags = static_cast<DWORD>(TME_LEAVE | (message == WM_NCMOUSEMOVE ? TME_NONCLIENT : 0));
+            TRACKMOUSEEVENT track{sizeof(track), flags, hwnd, 0};
+            TrackMouseEvent(&track);
+            host.hover(true);
+        }
+        if (view->resizing || view->drag_pending) {
             POINT p{};
             GetCursorPos(&p);
-            SendMessageW(hwnd, WM_NCLBUTTONDOWN, HTCAPTION, MAKELPARAM(p.x, p.y));
+            const int dx = p.x-view->pressed.x, dy = p.y-view->pressed.y;
+            if (view->resizing) {
+                const auto& r = view->initial_bounds;
+                const UINT dpi = GetDpiForWindow(hwnd);
+                SetWindowPos(hwnd, nullptr, 0, 0, std::max<int>(MulDiv(220, dpi, 96), r.right-r.left+dx),
+                    std::max<int>(MulDiv(72, dpi, 96), r.bottom-r.top+dy), SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+            } else if (abs(dx) >= GetSystemMetrics(SM_CXDRAG) || abs(dy) >= GetSystemMetrics(SM_CYDRAG)) {
+                ReleaseCapture();
+                SendMessageW(hwnd, WM_NCLBUTTONDOWN, HTCAPTION, MAKELPARAM(p.x, p.y));
+            }
+            return 0;
+        }
+        break;
+    case WM_MOUSELEAVE:
+    case WM_NCMOUSELEAVE:
+        if (!view->mode) {
+            POINT p{};
+            GetCursorPos(&p);
+            if (GetAncestor(WindowFromPoint(p), GA_ROOT) != hwnd) host.hover(false);
+        }
+        break;
+    case WM_LBUTTONUP:
+        if (view->drag_pending || view->resizing) {
+            ReleaseCapture();
+            return 0;
+        }
+        break;
+    case WM_CAPTURECHANGED:
+        view->resizing = view->drag_pending = false;
+        break;
+    case WM_LBUTTONDBLCLK:
+        if (!view->mode && !view->through) {
+            if (GetCapture() == hwnd) ReleaseCapture();
+            host.open(host.settings, true);
             return 0;
         }
         break;
@@ -197,6 +309,7 @@ LRESULT CALLBACK dispatch_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lp
     if (!host) return DefWindowProcW(hwnd, message, wparam, lparam);
     switch (message) {
     case Wake: ns_drain(host->app); return 0;
+    case Editing: if (!host->exiting) ns_editing(host->app, host->settings.wanted, host->hovering_caption); return 0;
     case ImportSkin: {
         wchar_t file[32768]{};
         OPENFILENAMEW dialog{};
@@ -211,26 +324,7 @@ LRESULT CALLBACK dispatch_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lp
     }
     case Tray:
         if (lparam == WM_RBUTTONUP) host->menu();
-        if (lparam == WM_LBUTTONUP) {
-            if (host->caption.wanted) host->caption.hide(); else host->open(host->caption, true);
-        }
-        return 0;
-    case WM_TIMER:
-        if (!host->standalone && host->caption.wanted) {
-            POINT cursor{};
-            RECT rect{}, settings{};
-            GetCursorPos(&cursor);
-            GetWindowRect(host->caption.hwnd, &rect);
-            GetWindowRect(host->settings.hwnd, &settings);
-            if (PtInRect(&rect, cursor)) {
-                if (!host->hover_dismissed && !host->settings.wanted && GetForegroundWindow() == host->caption.hwnd)
-                    host->open(host->settings, false);
-            } else {
-                if (host->settings.wanted && !PtInRect(&settings, cursor) && GetForegroundWindow() != host->settings.hwnd)
-                    host->settings.hide();
-                host->hover_dismissed = false;
-            }
-        }
+        if (lparam == WM_LBUTTONUP) host->open(host->settings, true);
         return 0;
     case WM_CLOSE: host->exit(); return 0;
     }
@@ -239,8 +333,24 @@ LRESULT CALLBACK dispatch_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lp
 
 void Host::menu() {
     HMENU items = CreatePopupMenu();
-    AppendMenuW(items, MF_STRING, 1, caption.wanted ? L"隐藏实时字幕" : L"显示实时字幕");
     AppendMenuW(items, MF_STRING, 2, L"设置");
+    AppendMenuW(items, MF_SEPARATOR, 0, nullptr);
+    struct MenuItems {
+        HMENU groups[5];
+        std::vector<std::string> commands;
+    } rows{{items, CreatePopupMenu(), CreatePopupMenu(), CreatePopupMenu(), CreatePopupMenu()}, {}};
+    const wchar_t* groups[] = {nullptr, L"字幕窗体", L"窗体底色", L"优先语言", L"皮肤"};
+    for (int i = 1; i < 5; ++i)
+        AppendMenuW(items, MF_POPUP, reinterpret_cast<UINT_PTR>(rows.groups[i]), groups[i]);
+    ns_menu_items(app, &rows, [](void* context, int group, const char* label, const char* command, bool checked, bool enabled) {
+        auto& rows = *static_cast<MenuItems*>(context);
+        auto text = wide(label);
+        for (size_t pos = 0; (pos = text.find(L'&', pos)) != std::wstring::npos; pos += 2)
+            text.insert(pos, 1, L'&');
+        AppendMenuW(rows.groups[group], MF_STRING | (checked ? MF_CHECKED : 0) | (enabled ? 0 : MF_GRAYED),
+            FirstDynamicMenuItem + rows.commands.size(), text.c_str());
+        rows.commands.emplace_back(command);
+    });
     AppendMenuW(items, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(items, MF_STRING | (owns_service ? 0 : MF_GRAYED), 3, L"重启服务");
     AppendMenuW(items, MF_STRING, 4, L"打开程序目录");
@@ -249,13 +359,14 @@ void Host::menu() {
     AppendMenuW(items, MF_STRING, 6, L"退出 NowSub");
     POINT p{};
     GetCursorPos(&p);
-    HWND owner = caption.wanted ? caption.hwnd : dispatch;
+    HWND owner = settings.wanted ? settings.hwnd : caption.hwnd;
     SetForegroundWindow(owner);
     UINT command = TrackPopupMenu(items, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON, p.x, p.y, 0, owner, nullptr);
     DestroyMenu(items);
     PostMessageW(owner, WM_NULL, 0, 0);
-    if (command == 1) { if (caption.wanted) caption.hide(); else open(caption, true); }
-    if (command == 2) { hover_dismissed = false; open(settings, true); }
+    if (command >= FirstDynamicMenuItem && command - FirstDynamicMenuItem < rows.commands.size())
+        ns_menu_command(app, rows.commands[command - FirstDynamicMenuItem].c_str());
+    if (command == 2) open(settings, true);
     if (command == 3 && owns_service) ns_restart(app);
     if (command == 4 || command == 5)
         ShellExecuteW(owner, L"open", (command == 4 ? runtime : state).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
@@ -264,21 +375,42 @@ void Host::menu() {
 
 void Host::open(View& view, bool active) {
     if (exiting || !view.hwnd) return;
-    if (view.mode && !standalone && caption.wanted) {
+    if (view.mode && !settings_positioned && caption.wanted) {
         RECT anchor{};
         GetWindowRect(caption.hwnd, &anchor);
         const UINT dpi = GetDpiForWindow(caption.hwnd);
-        const int width = MulDiv(860, dpi, 96), height = MulDiv(720, dpi, 96);
+        const auto extent = settings_extent(view.hwnd, dpi, 860, 720);
+        const int width = extent.right-extent.left, height = extent.bottom-extent.top;
         MONITORINFO monitor{sizeof(monitor)};
         GetMonitorInfoW(MonitorFromWindow(caption.hwnd, MONITOR_DEFAULTTONEAREST), &monitor);
         const auto work = monitor.rcWork;
-        const int x = std::clamp<int>(anchor.left + ((anchor.right-anchor.left)-width)/2, work.left, std::max<int>(work.left, work.right-width));
-        const int y = std::clamp<int>(anchor.top+10, work.top, std::max<int>(work.top, work.bottom-height));
-        SetWindowPos(view.hwnd, HWND_TOP, x, y, width, height, SWP_NOACTIVATE);
+        const POINT candidates[] = {{anchor.left-width, anchor.top}, {anchor.right, anchor.top},
+                                    {anchor.left, anchor.top-height}, {anchor.left, anchor.bottom}};
+        POINT closest{};
+        long long least_overlap = static_cast<long long>(width) * height + 1;
+        for (auto point : candidates) {
+            point.x = std::clamp<LONG>(point.x, work.left, std::max<LONG>(work.left, work.right-width));
+            point.y = std::clamp<LONG>(point.y, work.top, std::max<LONG>(work.top, work.bottom-height));
+            RECT placed{point.x, point.y, point.x+width, point.y+height}, overlap{};
+            const auto area = IntersectRect(&overlap, &placed, &anchor)
+                ? static_cast<long long>(overlap.right-overlap.left) * (overlap.bottom-overlap.top) : 0;
+            if (area < least_overlap) {
+                closest = point;
+                least_overlap = area;
+            }
+        }
+        SetWindowPos(view.hwnd, nullptr, closest.x, closest.y, width, height, SWP_NOACTIVATE | SWP_NOZORDER);
     }
     if (!view.wanted) {
         view.wanted = true;
+        if (view.mode) {
+            settings_positioned = true;
+            PostMessageW(dispatch, Editing, 0, 0);
+        }
         ShowWindow(view.hwnd, active ? SW_SHOWNORMAL : SW_SHOWNOACTIVATE);
+        update_settings_z_order();
+        if (view.mode && (GetWindowLongPtrW(view.hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST))
+            SetWindowPos(view.hwnd, HWND_TOPMOST, 0, 0, 0, 0, ZOrderOnly);
         start(view);
     }
     if (active) SetForegroundWindow(view.hwnd);
@@ -416,12 +548,13 @@ HRESULT Host::init(View& view, unsigned serial, ICoreWebView2Controller* control
             }).Get());
 }
 
-void center(HWND hwnd, int width, int logical_height) {
+void center(HWND hwnd, int logical_width, int logical_height, bool settings = false) {
     RECT area{};
     SystemParametersInfoW(SPI_GETWORKAREA, 0, &area, 0);
     const UINT dpi = GetDpiForWindow(hwnd);
-    width = MulDiv(width, dpi, 96);
-    const int height = MulDiv(logical_height, dpi, 96);
+    const auto extent = settings ? settings_extent(hwnd, dpi, logical_width, logical_height)
+        : RECT{0, 0, MulDiv(logical_width, dpi, 96), MulDiv(logical_height, dpi, 96)};
+    const int width = extent.right-extent.left, height = extent.bottom-extent.top;
     SetWindowPos(hwnd, nullptr, (area.left+area.right-width)/2, (area.top+area.bottom-height)/2,
         width, height, SWP_NOACTIVATE | SWP_NOZORDER);
 }
@@ -443,6 +576,7 @@ extern "C" int ns_run(void* app, const char* runtime, const char* state, bool st
         HINSTANCE module = GetModuleHandleW(nullptr);
         HICON icon = LoadIconW(module, MAKEINTRESOURCEW(1));
         WNDCLASSW window{};
+        window.style = CS_DBLCLKS;
         window.hInstance = module;
         window.lpfnWndProc = window_proc;
         window.hIcon = icon;
@@ -456,15 +590,16 @@ extern "C" int ns_run(void* app, const char* runtime, const char* state, bool st
         host.caption.hwnd = CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP | WS_EX_APPWINDOW, ClassName,
             L"NowSub 实时字幕", WS_POPUP, 0, 0, 900, 300, nullptr, nullptr, module, &host.caption);
         host.settings.hwnd = CreateWindowExW(WS_EX_TOOLWINDOW, ClassName,
-            L"实时字幕设置", WS_POPUP, 0, 0, 900, 300, nullptr, nullptr, module, &host.settings);
+            L"实时字幕设置", WS_POPUP | WS_THICKFRAME, 0, 0, 900, 300, nullptr, nullptr, module, &host.settings);
         if (!host.dispatch || !host.caption.hwnd || !host.settings.hwnd) {
             CoUninitialize();
             return 1;
         }
         center(host.caption.hwnd, 900, 300);
-        center(host.settings.hwnd, 860, 720);
+        center(host.settings.hwnd, 860, 720, true);
         running = &host;
         wake_window.store(host.dispatch);
+        ns_drain(app);
         if (standalone) {
             host.tray.cbSize = sizeof(host.tray);
             host.tray.hWnd = host.dispatch;
@@ -474,10 +609,8 @@ extern "C" int ns_run(void* app, const char* runtime, const char* state, bool st
             host.tray.hIcon = icon;
             wcscpy_s(host.tray.szTip, L"NowSub 实时字幕");
             Shell_NotifyIconW(NIM_ADD, &host.tray);
-        } else {
-            host.open(host.caption, true);
-            SetTimer(host.dispatch, 1, 25, nullptr);
         }
+        host.open(host.caption, !standalone);
         HRESULT hr = CreateCoreWebView2EnvironmentWithOptions(nullptr, host.profile.c_str(), nullptr,
             Callback<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler>(
                 [&host](HRESULT result, ICoreWebView2Environment* env) {
@@ -517,11 +650,13 @@ extern "C" void ns_ready(int mode) {
     if (running) (mode ? running->settings : running->caption).ready = true;
 }
 
-extern "C" void ns_caption_options(bool frame, bool taskbar, bool locked, bool through) {
+extern "C" void ns_caption_options(bool frame, bool taskbar, bool locked, bool through, bool topmost) {
     if (!running) return;
     auto& view = running->caption;
     view.locked = locked;
     view.through = through;
+    if ((locked || through) && GetCapture() == view.hwnd) ReleaseCapture();
+    if (through) running->hover(false);
     const auto oldStyle = GetWindowLongPtrW(view.hwnd, GWL_STYLE);
     const auto oldEx = GetWindowLongPtrW(view.hwnd, GWL_EXSTYLE);
     auto style = oldStyle & ~(WS_OVERLAPPEDWINDOW | WS_POPUP);
@@ -529,10 +664,13 @@ extern "C" void ns_caption_options(bool frame, bool taskbar, bool locked, bool t
     auto extended = oldEx & ~(WS_EX_APPWINDOW | WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT);
     extended |= taskbar ? WS_EX_APPWINDOW : WS_EX_TOOLWINDOW;
     if (through) extended |= WS_EX_TRANSPARENT;
-    if (oldStyle == style && oldEx == extended) return;
-    SetWindowLongPtrW(view.hwnd, GWL_STYLE, style);
-    SetWindowLongPtrW(view.hwnd, GWL_EXSTYLE, extended);
-    SetWindowPos(view.hwnd, nullptr, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    if (oldStyle != style || oldEx != extended) {
+        SetWindowLongPtrW(view.hwnd, GWL_STYLE, style);
+        SetWindowLongPtrW(view.hwnd, GWL_EXSTYLE, extended);
+        SetWindowPos(view.hwnd, nullptr, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOZORDER | ZOrderOnly);
+    }
+    set_topmost(view.hwnd, topmost);
+    running->update_settings_z_order();
 }
 
 extern "C" void ns_window(int mode, int command, const char* text) {

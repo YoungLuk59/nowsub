@@ -144,6 +144,12 @@ impl Library {
     pub fn snapshot(&self) -> Value {
         json!({"active":self.active(),"items":self.items.values().collect::<Vec<&Value>>(),"values":self.values()})
     }
+    pub fn choices(&self) -> impl Iterator<Item = (&str, &str, bool)> {
+        let active = self.active();
+        self.items
+            .iter()
+            .map(move |(id, skin)| (id.as_str(), skin["name"].as_str().unwrap(), id == active))
+    }
     pub fn link(&self, id: &str) -> Option<&str> {
         self.items.get(id)?["link"].as_str()
     }
@@ -187,7 +193,7 @@ impl Library {
     pub fn style(&self) -> Value {
         let mut style = json!({
             "font":null,"size":50,"hold":4,"outline":8,"shadow":55,"blur":5,"distance":3,
-            "textColor":"#ffffff","outlineColor":"#000000"
+            "textColor":"#ffffff","outlineColor":"#000000","letterSpacing":1.1
         });
         let skin = &self.items[self.active()];
         if let Some(base) = skin["style"].as_object() {
@@ -320,6 +326,7 @@ fn valid_style(key: &str, value: &Value) -> bool {
         "shadow" => within(value, 0., 100.),
         "blur" => within(value, 0., 16.),
         "distance" => within(value, 0., 32.),
+        "letterSpacing" => within(value, 0.8, 1.5),
         _ => false,
     }
 }
