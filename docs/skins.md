@@ -50,3 +50,5 @@
 `skins/strawberry-milk` 保存了「草莓奶油」的清单、对话框、封面、WOFF2 和字体许可。将清单、清单引用的两张 WebP 图片、字体和许可放入 ZIP 根目录，即可生成 `草莓奶油-v0.1.3.skin.nowsub`。源目录里的 PNG 保留为原图。皮肤使用 [荆南麦圆体](https://github.com/maoken-fonts/KNMaiyuan)（SIL OFL 1.1）。
 
 「月夜来信」「薄荷汽水」「蜂蜜布丁」「星轨协议」的源文件分别位于 `skins/moon-letter`、`skins/mint-soda` 、`skins/honey-pudding` 和 `skins/starrail-protocol`。将各自目录中的文件压缩到 ZIP 根目录。三款分别使用宋体、微软正黑体和楷体，由系统提供。字号、字距和行高以「字幕排版」页的设置为准。
+
+「群聊气泡」使用左侧群头像和浅蓝消息气泡显示实时字幕。将 `skins/group-chat` 中的清单和两张图片压缩到 ZIP 根目录，命名为 `群聊气泡-v0.1.0.skin.nowsub`，即可拖入 NowSub 使用。
