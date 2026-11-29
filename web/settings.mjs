@@ -114,10 +114,13 @@ export function mountSettings(host) {
 
   function showSkinControls(skin) {
     const base = skin?.style ?? {};
+    const plain = !skin?.background;
+    const outline = base.outline == null ? plain : base.outline > 0;
+    const shadow = base.shadow == null ? plain : base.shadow > 0;
     const allowed = Array.isArray(skin?.styleControls) ? new Set(skin.styleControls) : new Set([
       'font', 'hue', 'hold', 'textColor',
-      ...(!skin?.background || base.outline > 0 ? ['outline', 'outlineColor'] : []),
-      ...(!skin?.background || base.shadow > 0 ? ['shadow', 'blur', 'distance'] : []),
+      ...(outline ? ['outline', 'outlineColor'] : []),
+      ...(shadow ? ['shadow', 'blur', 'distance'] : []),
     ]);
     for (const field of skin?.settings ?? []) allowed.delete(field.styleKey);
     for (const [key, row] of appearanceRows) row.hidden = !allowed.has(key);
