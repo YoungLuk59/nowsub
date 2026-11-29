@@ -975,6 +975,7 @@ fn asset(path: &str) -> Option<&'static [u8]> {
         "/caption-controls.mjs" => include_bytes!("../../../web/caption-controls.mjs"),
         "/balanced-lines.mjs" => include_bytes!("../../../web/balanced-lines.mjs"),
         "/settings.mjs" => include_bytes!("../../../web/settings.mjs"),
+        "/input-devices.mjs" => include_bytes!("../../../web/input-devices.mjs"),
         "/skins.mjs" => include_bytes!("../../../web/skins.mjs"),
         "/style.css" => include_bytes!("../../../web/style.css"),
         "/nowsub-icon.png" => include_bytes!("../../assets/nowsub-16.png"),

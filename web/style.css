@@ -271,6 +271,32 @@ legend { padding: 0; color: var(--muted); font-size: 12px; }
 .settings-popover button { width: 100%; min-width: 0; min-height: 31px; background: transparent; text-align: start; overflow: hidden; text-overflow: ellipsis; }
 .settings-popover button:hover, .settings-popover button:focus-visible { background: var(--raised); }
 
+#input-device {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  height: 43px;
+  text-align: start;
+}
+#input-device::after { content: '▾'; color: var(--muted); }
+.input-device-text { display: grid; min-width: 0; line-height: 1.2; }
+.input-device-text > *, .input-device-status { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.input-device-text small { font-size: 12px; opacity: .65; }
+.input-device-menu:popover-open { display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 5px; cursor: default; }
+.input-device-options { display: grid; align-content: start; gap: 3px; overflow: auto; scrollbar-width: thin; overscroll-behavior: contain; }
+.input-device-options label { position: relative; display: grid; min-width: 0; cursor: pointer; }
+.input-device-options input { position: absolute; inline-size: 1px; block-size: 1px; opacity: 0; }
+.input-device-options .input-device-text { align-content: center; min-height: 40px; padding: 5px 8px; border-radius: 5px; }
+.input-device-options label:hover .input-device-text { background: var(--raised); }
+.input-device-options input:checked + .input-device-text { background: var(--selected); color: var(--focus); }
+.input-device-options input:focus-visible + .input-device-text { outline: 2px solid var(--focus); outline-offset: -2px; }
+.input-device-footer { display: flex; align-items: center; justify-content: space-between; gap: 5px; }
+.input-device-status { color: var(--muted); font-size: 12px; }
+.input-device-menu button.primary { width: auto; background: var(--mint); }
+.input-device-menu button[aria-disabled="true"] { opacity: .65; cursor: default; }
+
 button, select, input:not([type="radio"], [type="range"], [type="checkbox"], [type="color"]) {
   min-height: 36px;
   padding: 4px 11px;

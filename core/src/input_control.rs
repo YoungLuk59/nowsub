@@ -77,7 +77,18 @@ impl Inputs {
             .active_shared
             .as_ref()
             .map(|id| format!("aud-io:{id}"))
-            .or_else(|| input.as_ref().map(|stream| stream.name.clone()));
+            .or_else(|| {
+                input.as_ref().map(|stream| {
+                    if stream.selector == "default"
+                        || stream.selector.starts_with("loopback:")
+                        || self.devices.iter().any(|(id, _)| *id == stream.selector)
+                    {
+                        stream.selector.clone()
+                    } else {
+                        stream.name.clone()
+                    }
+                })
+            });
         let devices = std::iter::once(json!({"id":"default","name":null}))
             .chain(
                 self.devices

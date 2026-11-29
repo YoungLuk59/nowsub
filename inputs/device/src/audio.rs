@@ -1,4 +1,4 @@
-//! 麦克风采集：按设备名子串选输入设备，下混单声道 f32，经通道送出。
+//! 设备采集：打开麦克风或 Windows 输出回环，下混单声道 f32，经通道送出。
 //! 重采样到 16k 在 pipeline 里用 sherpa 的 LinearResampler 做。对应原 audio.py。
 use anyhow::{anyhow, Result};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
@@ -17,30 +17,49 @@ pub struct AudioStream {
 /// 索引和设备名一起校验，枚举变化时拒绝失效选择。
 pub fn devices() -> Result<Vec<(String, String)>> {
     let host = cpal::default_host();
-    Ok(host
+    let inputs = host
         .input_devices()?
         .enumerate()
         .filter_map(|(index, device)| {
             let name = device.name().ok()?;
             Some((format!("{index}:{name}"), name))
-        })
-        .collect())
+        });
+    #[cfg(target_os = "windows")]
+    let inputs = inputs.chain(
+        host.output_devices()?
+            .enumerate()
+            .filter_map(|(index, device)| {
+                let name = device.name().ok()?;
+                Some((format!("loopback:{index}:{name}"), name))
+            }),
+    );
+    Ok(inputs.collect())
 }
 
 pub fn open_exact(id: &str) -> Result<AudioStream> {
     if id == "default" {
         return open("");
     }
-    let (index, name) = id.split_once(':').ok_or_else(|| anyhow!("无效设备"))?;
+    let loopback = id.strip_prefix("loopback:");
+    let (index, name) = loopback
+        .unwrap_or(id)
+        .split_once(':')
+        .ok_or_else(|| anyhow!("无效设备"))?;
+    let index = index.parse()?;
     let host = cpal::default_host();
-    let device = host
-        .input_devices()?
-        .nth(index.parse()?)
-        .ok_or_else(|| anyhow!("设备已移除"))?;
+    let device = if loopback.is_some() {
+        #[cfg(not(target_os = "windows"))]
+        return Err(anyhow!("当前系统不支持输出回环"));
+        #[cfg(target_os = "windows")]
+        host.output_devices()?.nth(index)
+    } else {
+        host.input_devices()?.nth(index)
+    };
+    let device = device.ok_or_else(|| anyhow!("设备已移除"))?;
     if device.name()? != name {
         return Err(anyhow!("设备列表已变化"));
     }
-    open_device(&device)
+    open_device(&device, loopback.is_some())
 }
 
 /// 按名字子串找设备；找不到则回退默认输入设备（保证「任意 Windows 都能跑」）。
@@ -64,13 +83,18 @@ fn pick_device(host: &cpal::Host, substr: &str) -> Result<cpal::Device> {
 pub fn open(device_substr: &str) -> Result<AudioStream> {
     let host = cpal::default_host();
     let device = pick_device(&host, device_substr)?;
-    open_device(&device)
+    open_device(&device, false)
 }
 
-pub fn open_device(device: &cpal::Device) -> Result<AudioStream> {
+fn open_device(device: &cpal::Device, loopback: bool) -> Result<AudioStream> {
     let device_name = device.name().unwrap_or_else(|_| "<unknown>".into());
 
-    let supported = device.default_input_config()?;
+    // WASAPI 在输出端点上创建输入流时使用回环模式，格式取自输出端点。
+    let supported = if loopback {
+        device.default_output_config()?
+    } else {
+        device.default_input_config()?
+    };
     let config = supported.config();
     let sample_format = supported.sample_format();
     let channels = config.channels as usize;

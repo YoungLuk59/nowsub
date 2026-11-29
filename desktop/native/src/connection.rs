@@ -39,9 +39,9 @@ pub fn start(
                     .iter()
                     .filter(|value| !value.is_null())
                     .cloned()
+                    .chain(list_inputs.then(|| json!({"type":"get_inputs"})))
                     .chain(selected_input.iter().cloned())
-                    .chain((!style.is_empty()).then(|| json!({"type":"set_style","data":style})))
-                    .chain(list_inputs.then(|| json!({"type":"get_inputs"})));
+                    .chain((!style.is_empty()).then(|| json!({"type":"set_style","data":style})));
                 if initial
                     .into_iter()
                     .all(|item| socket.send(Message::Text(item.to_string())).is_ok())

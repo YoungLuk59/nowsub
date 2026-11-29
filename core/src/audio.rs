@@ -21,6 +21,7 @@ pub struct AudioStream<'a> {
     module: &'a InputModule,
     raw: Handle,
     pub name: String,
+    pub selector: String,
 }
 
 pub struct InputWatch<'a> {
@@ -124,6 +125,7 @@ impl InputModule {
             module: self,
             raw,
             name: String::from_utf8_lossy(&name).into_owned(),
+            selector: selector.into(),
         })
     }
 }

@@ -1,5 +1,6 @@
 import { defaultStyle, mergeStyle } from './protocol.mjs';
 import { mountSkins } from './skins.mjs';
+import { mountInputDevices } from './input-devices.mjs';
 
 export function mountSettings(host) {
   document.body.append(document.querySelector('#settings').content.cloneNode(true));
@@ -7,8 +8,8 @@ export function mountSettings(host) {
   let messages = {};
   const t = (key, fallback) => messages[key] ?? fallback;
   const named = (key, fallback, name) => t(key, fallback).replace('{name}', () => name);
-  const device = document.querySelector('#input-device');
   const inputRow = document.querySelector('#input-row');
+  const inputDevices = mountInputDevices(inputRow, t, call);
   const languages = document.querySelector('#languages');
   const languageMenu = languages.querySelector('select');
   const languageTabs = [...languages.querySelectorAll('input[name="language"]')];
@@ -239,6 +240,7 @@ export function mountSettings(host) {
       }
       syncMenu(languageMenu, languageTabs);
       syncMenu(backgroundMenu, backgroundTabs);
+      inputDevices.updateNames();
       updateTitle();
       renderStyle();
       for (const module of translationModules.values()) renderModule(module);
@@ -246,9 +248,6 @@ export function mountSettings(host) {
     }
     showLanguage(confirmedLanguage);
   }
-  device.addEventListener('change', () => {
-    if (device.value) void call('setInput', device.value);
-  });
   translation.addEventListener('change', event => {
     const directions = [...translationModules.values()]
       .map(module => module.input).filter(input => input.checked).map(input => input.value);
@@ -268,37 +267,12 @@ export function mountSettings(host) {
   document.querySelector('[data-action="hide"]').addEventListener('click', () => void call('hideWindow'));
   if (typeof host.moveWindow === 'function') {
     document.querySelector('.settings').addEventListener('pointerdown', event => {
-      if (event.button !== 0 || event.target.closest('button, a, input, select, textarea, label, summary, .skin-card:not([data-active]), [contenteditable]:not([contenteditable="false"])')) return;
+      if (event.button !== 0 || event.target.closest('button, a, input, select, textarea, label, summary, .input-device-menu, .skin-card:not([data-active]), [contenteditable]:not([contenteditable="false"])')) return;
       if (event.target === panel && event.offsetX >= panel.clientWidth) return;
       event.preventDefault();
       void call('moveWindow');
     });
   }
-  const selectDevice = item => {
-    const devices = Array.isArray(item.devices) ? item.devices : [];
-    const usable = item.selectable !== false && devices.length > 0;
-    if (!usable) {
-      // 查询失败时保留上一份可选列表，避免网络重连造成控件跳动。
-      if (item.error && !device.disabled) return;
-      const key = item.error ? 'deviceError' : 'upstreamAudio';
-      const option = new Option(t(key, item.error ? '无法读取设备' : '由上游提供音频'), '');
-      option.dataset.i18n = key;
-      device.replaceChildren(option);
-      device.disabled = true;
-      return;
-    }
-    const entries = document.createDocumentFragment();
-    for (const entry of devices) {
-      if (entry?.id == null) continue;
-      const option = new Option(entry.name ?? t('systemDefault', '系统默认'), String(entry.id));
-      if (entry.name == null) option.dataset.i18n = 'systemDefault';
-      if (entry.id === item.active || (entry.name && entry.name === item.active)) option.selected = true;
-      entries.append(option);
-    }
-    device.replaceChildren(entries);
-    device.disabled = false;
-  };
-
   return message => {
     const payload = message?.data;
     const item = payload && typeof payload === 'object' ? payload : message;
@@ -350,7 +324,7 @@ export function mountSettings(host) {
         applyLanguage(typeof payload === 'string' ? { lang: payload } : item);
         break;
       case 'inputs':
-        selectDevice(item);
+        inputDevices.update(item);
         break;
       case 'translationModules':
         if (Array.isArray(payload)) {

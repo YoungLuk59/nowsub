@@ -36,10 +36,19 @@
             <button type="button" data-action="hide" aria-label="关闭设置" data-i18n-label="closeSettings" title="关闭设置" data-i18n-title="closeSettings"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M1.5 1.5l9 9m0-9-9 9"/></svg></button>
           </header>
         <section class="recognition" id="page-general" aria-label="语音识别" data-i18n-label="recognition">
-          <label id="input-row" class="setting-row setting-pair" for="input-device">
-            <span data-i18n="voiceInput">人声输入</span>
-            <select id="input-device" disabled><option value="" data-i18n="readingDevices">读取设备中…</option></select>
-          </label>
+          <div id="input-row" class="setting-row setting-pair">
+            <span id="input-device-label" data-i18n="voiceInput">人声输入</span>
+            <button type="button" id="input-device" aria-labelledby="input-device-label input-device-name input-device-detail" aria-expanded="false" aria-controls="input-device-menu" disabled>
+              <span class="input-device-text"><span id="input-device-name" data-i18n="readingDevices">读取设备中…</span><small id="input-device-detail" hidden></small></span>
+            </button>
+            <form id="input-device-menu" class="settings-popover input-device-menu" popover aria-labelledby="input-device-label">
+              <div class="input-device-options" role="radiogroup" aria-labelledby="input-device-label"></div>
+              <div class="input-device-footer">
+                <output class="input-device-status" role="status"></output>
+                <button type="submit" class="primary" data-i18n="applyInput">应用</button>
+              </div>
+            </form>
+          </div>
           <div class="setting-row setting-pair" id="languages" role="group" aria-labelledby="language-label">
             <span id="language-label" data-i18n="preferredLanguage">优先语言</span>
             <div class="setting-values">
