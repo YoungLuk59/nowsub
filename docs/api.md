@@ -19,7 +19,7 @@ OBS 网页源使用 `https://nowsub.magiconch.com/s/`。默认端口直接使用
 
 字号、描边、模糊和投影距离使用像素。停留使用秒，投影浓度使用百分比。发送 `{"type":"get_style"}` 可以读取当前样式。
 
-以 `--live-language` 启动时，可以发送语言设置。支持 `auto`、`zh`、`ja`、`yue`、`en`、`ko`。返回同一语言表示已经应用。启用翻译模块时，字幕数据额外包含 `translation`，其中有 `text` 和翻译后的 `lang`。
+以 `--live-language` 启动时，可以发送语言设置。支持 `auto`、`zh`、`ja`、`yue`、`en`、`ko`。返回同一语言表示已经应用。需要翻译的字幕会先发送 `final: false` 和 `translation.pending: true`，客户端可在译文位置显示原文。译文到达后，字幕的 `translation` 包含 `text` 和目标语种 `lang`。翻译未返回文本时，字幕会携带 `translation.unavailable: true`，可以继续展示原文。
 
 ```json
 {"type":"set_language","lang":"ja"}
