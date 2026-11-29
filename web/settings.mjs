@@ -97,6 +97,9 @@ export function mountSettings(host) {
     }
   }
 
+  // 样式协议以参考窗体的字号传值，设置页显示相对百分比。
+  const displayValue = (key, value) => key === 'size' ? value / defaultStyle.size * 100 : value;
+
   function formatRange(input) {
     const output = input.parentElement.querySelector('output');
     if (output) output.value = input.value + input.dataset.unit;
@@ -106,7 +109,7 @@ export function mountSettings(host) {
     const input = event.target.closest('input[type="range"]');
     if (!input || input.disabled) return;
     const key = input.dataset.style;
-    const value = key ? defaultStyle[key] : Number(input.defaultValue);
+    const value = key ? displayValue(key, defaultStyle[key]) : Number(input.defaultValue);
     if (!Number.isFinite(value)) return;
     input.valueAsNumber = value;
     input.dispatchEvent(new Event('input', { bubbles: true }));
@@ -114,11 +117,10 @@ export function mountSettings(host) {
   });
 
   function renderStyle() {
-    setSkinAccent(style.hue);
     for (const control of controls) {
       const key = control.dataset.style;
       if (dragging.has(key) || Object.hasOwn(patch, key)) continue;
-      const value = String(style[key] ?? '');
+      const value = String(displayValue(key, style[key]) ?? '');
       if (control.value !== value) control.value = value;
       formatRange(control);
     }
@@ -147,7 +149,8 @@ export function mountSettings(host) {
       }
     }
     control.addEventListener('input', () => {
-      changeStyle(key, isRange ? control.valueAsNumber : control.value);
+      const value = isRange ? control.valueAsNumber : control.value;
+      changeStyle(key, key === 'size' ? value * defaultStyle.size / 100 : value);
       formatRange(control);
     });
   }
@@ -289,9 +292,12 @@ export function mountSettings(host) {
           }
         }
         break;
-      case 'skins':
+      case 'skins': {
+        const active = item.items?.find(skin => skin.id === item.active);
+        setSkinAccent(active?.style?.hue ?? defaultStyle.hue);
         updateSkins.render(item);
         break;
+      }
       case 'desktop':
         if (typeof item.api === 'string') {
           apiAddress.textContent = item.api;

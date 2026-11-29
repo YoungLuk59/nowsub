@@ -33,7 +33,7 @@
         <div class="settings-content">
           <header class="settings-header">
             <h1 id="settings-title">语音识别</h1>
-            <button type="button" data-action="hide" aria-label="关闭设置" data-i18n-label="closeSettings" title="关闭设置" data-i18n-title="closeSettings">×</button>
+            <button type="button" data-action="hide" aria-label="关闭设置" data-i18n-label="closeSettings" title="关闭设置" data-i18n-title="closeSettings"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M1.5 1.5l9 9m0-9-9 9"/></svg></button>
           </header>
         <section class="recognition" id="page-general" aria-label="语音识别" data-i18n-label="recognition">
           <label id="input-row" class="setting-row setting-pair" for="input-device">
@@ -168,7 +168,7 @@
         <section class="component-page" id="page-layout" aria-label="字幕排版" data-i18n-label="layout" hidden>
           <div class="component-controls">
             <div class="sliders">
-              <label class="range-row"><span data-i18n="fontSize">字号</span><input id="size" data-style="size" type="range" min="12" max="150" step="1" data-unit="px"><output for="size"></output></label>
+              <label class="range-row"><span data-i18n="fontSize">字号</span><input id="size" data-style="size" type="range" min="50" max="150" step="1" value="100" data-unit="%"><output for="size"></output></label>
               <label class="range-row"><span data-i18n="letterSpacing">字距</span><input id="letter-spacing" data-style="letterSpacing" type="range" min=".8" max="1.5" step=".01" data-unit="×"><output for="letter-spacing"></output></label>
               <label class="range-row"><span data-i18n="lineHeight">行高</span><input id="line-height" data-style="lineHeight" type="range" min=".8" max="2" step=".01" data-unit="×"><output for="line-height"></output></label>
               <label class="range-row"><span data-i18n="hold">维持时间</span><input id="hold" data-style="hold" type="range" min=".5" max="30" step=".1" data-unit="s"><output for="hold"></output></label>

@@ -171,12 +171,12 @@ function terminalRow(text, previous, now, hold) {
   return { text, glyphs, prefix, step, started: now };
 }
 
-function paintTerminal(context, rows, cursor, blink, width, height, style, family, dpr) {
+function paintTerminal(context, rows, cursor, blink, width, height, style, family, dpr, viewportScale) {
   const left = width * .04;
   const panelWidth = width * .92;
   const padding = Math.min(22, width * .045, height * .09);
   const rowScale = rows.length > 1 ? 1.72 : 1;
-  const size = Math.min(style.size, panelWidth * .2,
+  const size = Math.min(style.size * viewportScale, panelWidth * .2,
     (height * .88 - padding * 2) / (rowScale * Math.max(1, style.lineHeight)));
   const lineHeight = size * Math.max(1, style.lineHeight);
   const bottom = height * .94;
@@ -406,6 +406,7 @@ export function createRenderer(container, raster = container.querySelector('#ras
       try { backend = initializeGl(composite); } catch { backend = null; }
     }
 
+    const viewportScale = Math.sqrt(width / 900 * (height / 300));
     if (style.terminal) {
       const now = performance.now();
       const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
@@ -418,7 +419,7 @@ export function createRenderer(container, raster = container.querySelector('#ras
       const blink = reduced || typing >= 0 || Math.floor(elapsed / terminalBlinkMs) % 2 === 0;
       const family = [fontFace?.family, style.font && JSON.stringify(style.font), 'monospace'].filter(Boolean).join(', ');
       paintTerminal(context, terminalRows.map((row, index) => row && row.glyphs.slice(0, counts[index]).join('')),
-        cursor, blink, width, height, style, family, dpr);
+        cursor, blink, width, height, style, family, dpr, viewportScale);
       present(true);
       if (!reduced) {
         const delay = typing < 0 ? terminalBlinkMs - elapsed % terminalBlinkMs
@@ -430,7 +431,6 @@ export function createRenderer(container, raster = container.querySelector('#ras
 
     const fillWindow = Boolean(background && style.backgroundFill);
     const compact = Boolean(background && !fillWindow);
-    const viewportScale = background ? Math.sqrt(width / 900 * (height / 300)) : 1;
     const padding = style.outline * viewportScale / 2 + style.blur * 2 + 6;
     const size = style.size * viewportScale;
     const gap = size * .18;
@@ -451,11 +451,12 @@ export function createRenderer(container, raster = container.querySelector('#ras
       context.font = font;
       if ('letterSpacing' in context) context.letterSpacing = `${spacing}px`;
       const measure = value => measureSpaced(context, value, spacing);
-      if (compact) return { font, lines: [fitCaptionTail(text, limit, measure)], rows: 1, size, spacing };
-      // 以原文占位高度为准，替换译文时原文和译文首行都不移动。
-      const reserved = index ? wrapCaption(texts[0], limit, measure).length : undefined;
-      const lines = wrapCaption(text, limit, measure, reserved);
-      return { font, lines, rows: reserved ?? lines.length, size, spacing };
+      const wrap = compact ? text => [fitCaptionTail(text, limit, measure)]
+        : (text, rows) => wrapCaption(text, limit, measure, rows);
+      // 用原文的行数和字形范围确定占位，替换译文时保持原位。
+      const reference = wrap(texts[0]);
+      const lines = index ? wrap(text, reference.length) : reference;
+      return { font, lines, reference, rows: reference.length, size, spacing };
     });
     let scale = 1;
     let groups = layout(scale);
@@ -478,8 +479,25 @@ export function createRenderer(container, raster = container.querySelector('#ras
       left += (frame.left - frame.right) / (2 * dpr);
     }
     if (background) {
-      const bottomLine = groups.at(-1).size;
-      baseline = height - panelHeight / 2 + (textHeight() - bottomLine * (style.lineHeight - 1)) / 2;
+      let top = Infinity;
+      let bottom = -Infinity;
+      let offset = 0;
+      context.textBaseline = 'bottom';
+      for (const group of [...groups].reverse()) {
+        context.font = group.font;
+        const lineHeight = group.size * style.lineHeight;
+        for (const [index, line] of group.reference.entries()) {
+          if (!line.trim()) continue;
+          const ink = context.measureText(line);
+          const y = offset - (group.rows - 1 - index) * lineHeight;
+          top = Math.min(top, y - (ink.actualBoundingBoxAscent ?? group.size));
+          bottom = Math.max(bottom, y + (ink.actualBoundingBoxDescent ?? 0));
+        }
+        offset -= group.rows * lineHeight + gap * scale;
+      }
+      if (Number.isFinite(top + bottom)) {
+        baseline = height - panelHeight / 2 - (top + bottom) / 2;
+      }
     }
     const paint = (ctx, fill, outline) => {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);

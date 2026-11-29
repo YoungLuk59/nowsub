@@ -106,7 +106,7 @@ impl Library {
             "default".into(),
             json!({
                 "id":"default","name":"默认字幕","names":{"ja":"既定字幕","en":"Default captions","yue":"預設字幕","ko":"기본 자막"},"author":{"name":"NowSub"},
-                "version":"1.0.0","link":"https://nowsub.magiconch.com/","settings":[]
+                "version":"1.0.0","link":"https://nowsub.magiconch.com/","settings":[],"style":{"hue":116}
             }),
         );
         let Ok(files) = fs::read_dir(self.root.join("skins")) else {
@@ -300,9 +300,9 @@ impl Library {
     pub fn update_style(&mut self, patch: &Value) -> Result<()> {
         let changes = patch.as_object().context("无效的字幕排版")?;
         ensure!(
-            changes
-                .iter()
-                .all(|(key, value)| shared_layout(key) && valid_style(key, value)),
+            changes.iter().all(|(key, value)| shared_layout(key)
+                && valid_style(key, value)
+                && (key != "size" || within(value, 25., 75.))),
             "无效的字幕排版参数"
         );
         let mut next = self.settings.clone();
@@ -345,7 +345,9 @@ impl Library {
         }
         for (key, default) in LAYOUT {
             let value = &self.settings["layout"][key];
-            style[key] = if valid_style(key, value) {
+            style[key] = if key == "size" && value.as_f64().is_some() && !within(value, 25., 75.) {
+                json!(value.as_f64().unwrap_or(default).clamp(25., 75.))
+            } else if valid_style(key, value) {
                 value.clone()
             } else {
                 json!(default)
@@ -516,6 +518,14 @@ fn read_package(file: &Path) -> Result<SkinPackage> {
             "皮肤包含无效的字幕样式"
         );
     }
+    ensure!(
+        skin["style"].is_null() || skin["style"].is_object(),
+        "无效的皮肤样式"
+    );
+    if skin["style"]["hue"].is_null() {
+        let hue = legacy_skin_hue(&skin);
+        skin["style"]["hue"] = json!(hue);
+    }
     skin["cover"] = json!(cover);
     Ok(SkinPackage {
         manifest: skin,
@@ -569,6 +579,16 @@ fn png_dimensions(png: &[u8]) -> Option<(u32, u32)> {
         u32::from_be_bytes(png[16..20].try_into().ok()?),
         u32::from_be_bytes(png[20..24].try_into().ok()?),
     ))
+}
+
+fn legacy_skin_hue(skin: &Value) -> u8 {
+    match skin["id"].as_str().unwrap_or_default() {
+        "nowsub.strawberry-milk" => 246,
+        "nowsub.mint-soda" => 110,
+        "nowsub.honey-pudding" => 25,
+        "nowsub.moon-letter" => 172,
+        _ => 116,
+    }
 }
 
 fn valid_style(key: &str, value: &Value) -> bool {
@@ -712,11 +732,14 @@ mod tests {
         fs::write(
             state.join("skin-settings.json"),
             serde_json::to_vec(&json!({
-                "active":"default","layout":{"size":47},"styles":{"default":{"hold":6,"shadow":5}}
+                "active":"default","layout":{"size":150},"styles":{"default":{"hold":6,"shadow":5}}
             }))?,
         )?;
         let mut library = Library::open(&state);
         assert_eq!(library.style()["hold"], 6);
+        assert_eq!(library.style()["size"], 75.0);
+        assert!(library.update_style(&json!({"size":24.5})).is_err());
+        assert!(library.update_style(&json!({"size":75.5})).is_err());
         assert_eq!(library.style()["shadow"], 55);
         library.import(&source)?;
         library.import(&source)?;
