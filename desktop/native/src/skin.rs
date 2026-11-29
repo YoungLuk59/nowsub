@@ -43,6 +43,7 @@ pub struct Library {
     root: PathBuf,
     settings: Value,
     items: BTreeMap<String, Value>,
+    packages: BTreeMap<String, PathBuf>,
     backgrounds: BTreeMap<String, String>,
     fonts: BTreeMap<String, FontResource>,
     served_font: Vec<u8>,
@@ -58,6 +59,7 @@ impl Library {
                 .filter(Value::is_object)
                 .unwrap_or_else(|| json!({"active":"default","values":{}})),
             items: BTreeMap::new(),
+            packages: BTreeMap::new(),
             backgrounds: BTreeMap::new(),
             fonts: BTreeMap::new(),
             served_font: Vec::new(),
@@ -99,6 +101,7 @@ impl Library {
 
     fn scan(&mut self) {
         self.items.clear();
+        self.packages.clear();
         self.backgrounds.clear();
         self.fonts.clear();
         self.served_font.clear();
@@ -142,11 +145,12 @@ impl Library {
                 self.fonts.insert(
                     id.clone(),
                     FontResource {
-                        package: path,
+                        package: path.clone(),
                         route: format!("/skin-font/{digest}.woff2"),
                     },
                 );
             }
+            self.packages.insert(id.clone(), path);
             self.items.insert(id, skin);
         }
     }
@@ -274,6 +278,9 @@ impl Library {
             .cloned()
             .map(|mut skin| {
                 skin["displayName"] = json!(locale.skin_name(&skin));
+                skin["hasFile"] = json!(skin["id"]
+                    .as_str()
+                    .is_some_and(|id| self.packages.contains_key(id)));
                 skin
             })
             .collect::<Vec<_>>();
@@ -287,6 +294,12 @@ impl Library {
         self.items
             .iter()
             .map(move |(id, skin)| (id.as_str(), locale.skin_name(skin), id == active))
+    }
+    pub fn package_path(&self, id: &str) -> Option<&Path> {
+        self.packages
+            .get(id)
+            .map(PathBuf::as_path)
+            .filter(|path| path.is_file())
     }
     pub fn link(&self, id: &str) -> Option<&str> {
         self.items.get(id)?["link"].as_str()
@@ -768,6 +781,12 @@ mod tests {
         library.import(&source)?;
         library.import(&source)?;
         assert!(source.is_file());
+        let package = library
+            .package_path("nowsub.strawberry-milk")
+            .context("missing imported skin")?;
+        assert!(package.starts_with(state.join("skins")));
+        assert_ne!(package, source);
+        assert!(library.package_path("default").is_none());
         let mut imports = fs::read_dir(state.join("skins"))?.collect::<io::Result<Vec<_>>>()?;
         assert_eq!(imports.len(), 2);
         let id = "nowsub.strawberry-milk";

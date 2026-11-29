@@ -5,6 +5,7 @@ use std::{
     env,
     ffi::{c_char, c_void, CStr, CString},
     fs,
+    os::windows::ffi::OsStrExt,
     path::{Path, PathBuf},
     ptr,
     sync::{
@@ -54,6 +55,34 @@ extern "C" {
     fn ns_fonts() -> *const c_char;
     fn ns_error(title: *const c_char, message: *const c_char);
     fn ns_import_running(path: *const c_char) -> i32;
+}
+
+#[link(name = "shell32")]
+extern "system" {
+    fn SHParseDisplayName(
+        name: *const u16, binding: *mut c_void, item: *mut *mut c_void,
+        flags: u32, attributes: *mut u32,
+    ) -> i32;
+    fn SHOpenFolderAndSelectItems(
+        item: *const c_void, count: u32, children: *const *const c_void, flags: u32,
+    ) -> i32;
+}
+#[link(name = "ole32")]
+extern "system" {
+    fn CoTaskMemFree(item: *mut c_void);
+}
+
+fn reveal_file(path: &Path) -> bool {
+    let name = path.as_os_str().encode_wide().chain(Some(0)).collect::<Vec<_>>();
+    let mut item = ptr::null_mut();
+    unsafe {
+        if SHParseDisplayName(name.as_ptr(), ptr::null_mut(), &mut item, 0, ptr::null_mut()) < 0 {
+            return false;
+        }
+        let result = SHOpenFolderAndSelectItems(item, 0, ptr::null(), 0);
+        CoTaskMemFree(item);
+        result >= 0
+    }
 }
 
 enum Notice {
@@ -478,6 +507,11 @@ impl App {
                 self.publish_skins(false);
                 result?;
                 self.status_text("skinRemoved");
+            }
+            "openSkinLocation" => {
+                let id = argument.as_str().context(self.text("invalidSkin"))?;
+                let file = self.skins.package_path(id).context(self.text("unavailableSkinFile"))?;
+                ensure!(reveal_file(file), "{}", self.text("unavailableSkinFile"));
             }
             "openSkinLink" => {
                 let url = self

@@ -125,7 +125,28 @@ h1, h2, fieldset { margin: 0; }
 .settings-nav button:hover { background: var(--raised); }
 .settings-nav button[aria-current="page"] { background: var(--selected); color: var(--text); font-weight: 650; }
 .settings-nav button[data-page="support"] { margin-block-start: auto; }
-.settings-content { grid-area: content; min-width: 0; min-height: 0; padding-inline: 22px; overflow: hidden auto; scrollbar-width: thin; scrollbar-gutter: stable; }
+.settings-content { grid-area: content; min-width: 0; min-height: 0; padding-inline: 22px; overflow: hidden auto; scrollbar-width: none; }
+.settings-content::-webkit-scrollbar { display: none; }
+.settings-scrollbar {
+  position: fixed;
+  inset: 36px 3px 5px auto;
+  width: 6px;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity .18s ease;
+}
+.settings-scrollbar[data-active] { opacity: 1; }
+.settings-scrollbar span {
+  display: block;
+  width: 100%;
+  height: var(--thumb-height, 0);
+  transform: translateY(var(--thumb-top, 0));
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--text) 45%, transparent);
+}
+@media (prefers-reduced-motion: reduce) {
+  .settings-scrollbar { transition: none; }
+}
 .recognition { max-width: 560px; }
 .recognition .setting-row { min-height: 43px; }
 .recognition #input-row { margin-top: 0; }

@@ -49,6 +49,7 @@
     selectSkin: id => call("selectSkin", id),
     uninstallSkin: id => call("uninstallSkin", id),
     openSkinLink: id => call("openSkinLink", id),
+    openSkinLocation: id => call("openSkinLocation", id),
     skin: Object.freeze({
       get: () => call("getSkinState"),
       subscribe: fn => subscribe(event => { if (event.type === "skins") fn(event.data); }),

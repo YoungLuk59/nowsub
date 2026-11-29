@@ -65,6 +65,8 @@
   "importSkin": ["导入皮肤", "スキン取込", "Import skin", "匯入外觀", "스킨 가져오기"],
   "skinActions": ["皮肤操作", "スキン操作", "Skin actions", "外觀操作", "스킨 작업"],
   "namedSkinActions": ["{name}的操作", "{name}の操作", "Actions for {name}", "{name}嘅操作", "{name} 작업"],
+  "skinLocation": ["打开皮肤文件位置", "ファイルを表示", "Show skin file", "開啟外觀檔案位置", "스킨 파일 위치 열기"],
+  "unavailableSkinFile": ["无法打开皮肤文件位置", "ファイルを表示できません", "Unable to show skin file", "無法開啟外觀檔案位置", "스킨 파일 위치를 열 수 없습니다"],
   "skinSource": ["查看来源页", "配布元を開く", "Open source page", "開啟來源頁", "출처 페이지 열기"],
   "resetSkinStyle": ["恢复默认样式", "既定に戻す", "Reset skin style", "還原預設樣式", "스킨 스타일 초기화"],
   "captionStyle": ["字幕样式", "字幕様式", "Caption style", "字幕樣式", "자막 스타일"],

@@ -3,13 +3,14 @@ export function mountSkins(host, call, t, named) {
   const importButton = document.querySelector('#import-skin');
   const menu = document.querySelector('#skin-menu');
   const source = menu.querySelector('[data-skin-command="openSkinLink"]');
+  const location = menu.querySelector('[data-skin-command="openSkinLocation"]');
   const uninstall = menu.querySelector('[data-skin-command="uninstallSkin"]');
   let targetId;
   let selected;
   let cards = new Map();
   let layout;
 
-  for (const action of [source, uninstall]) {
+  for (const action of [source, location, uninstall]) {
     action.addEventListener('click', () => {
       menu.hidePopover();
       void call(action.dataset.skinCommand, targetId);
@@ -22,6 +23,7 @@ export function mountSkins(host, call, t, named) {
     targetId = skin.id;
     updateMenuName();
     source.disabled = !skin.link || typeof host.openSkinLink !== 'function';
+    location.hidden = !skin.hasFile || typeof host.openSkinLocation !== 'function';
     uninstall.disabled = isActive || skin.id === 'default' || typeof host.uninstallSkin !== 'function';
     if (!menu.matches(':popover-open')) menu.showPopover();
     const anchor = card.getBoundingClientRect();
@@ -29,7 +31,7 @@ export function mountSkins(host, call, t, named) {
     const y = event.clientY || anchor.top + 12;
     menu.style.left = `${Math.max(4, Math.min(x, innerWidth - menu.offsetWidth - 4))}px`;
     menu.style.top = `${Math.max(4, Math.min(y, innerHeight - menu.offsetHeight - 4))}px`;
-    menu.querySelector('button:not(:disabled)')?.focus();
+    menu.querySelector('button:not(:disabled):not([hidden])')?.focus();
   }
 
   const builtin = { id: 'default', name: '默认字幕', author: { name: 'NowSub' }, version: '1.0.0', settings: [] };

@@ -67,7 +67,7 @@ void keep_caption_on_screen(HWND hwnd) {
 
 RECT settings_extent(UINT dpi, int width, int height) {
     const int edge = MulDiv(SettingsEdge, dpi, 96);
-    return {0, 0, MulDiv(width, dpi, 96) + 2 * edge, MulDiv(height, dpi, 96) + 2 * edge};
+    return {0, 0, MulDiv(width, dpi, 96) + edge, MulDiv(height, dpi, 96) + edge};
 }
 
 LRESULT settings_hit_test(HWND hwnd, LPARAM point) {
@@ -75,6 +75,9 @@ LRESULT settings_hit_test(HWND hwnd, LPARAM point) {
     GetWindowRect(hwnd, &bounds);
     const int x = GET_X_LPARAM(point), y = GET_Y_LPARAM(point);
     const UINT dpi = GetDpiForWindow(hwnd);
+    // 与网页关闭按钮的 46 × 32 逻辑像素点击区对应。
+    if (x >= bounds.right - MulDiv(46, dpi, 96) && y < bounds.top + MulDiv(32, dpi, 96))
+        return HTCLIENT;
     const int edge = MulDiv(SettingsEdge, dpi, 96), corner = MulDiv(12, dpi, 96);
     const bool left = x < bounds.left + edge, right = x >= bounds.right - edge;
     const bool top = y < bounds.top + edge, bottom = y >= bounds.bottom - edge;
@@ -159,7 +162,8 @@ struct View {
                 if (region && !SetWindowRgn(hwnd, region, TRUE)) DeleteObject(region);
             }
             const int edge = MulDiv(SettingsEdge, dpi, 96);
-            InflateRect(&rect, -edge, -edge);
+            rect.left += edge;
+            rect.bottom -= edge;
             InvalidateRect(hwnd, nullptr, FALSE);
         }
         if (controller && !IsRectEmpty(&rect)) controller->put_Bounds(rect);

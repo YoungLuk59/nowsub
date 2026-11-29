@@ -33,6 +33,20 @@ export function mountSettings(host) {
   const navigation = document.querySelector('.settings-nav');
   const title = document.querySelector('#settings-title');
   const panel = document.querySelector('.settings-content');
+  const scrollbar = document.querySelector('.settings-scrollbar');
+  let scrollbarTimer;
+  panel.addEventListener('scroll', () => {
+    const travel = panel.scrollHeight - panel.clientHeight;
+    if (travel <= 0) return;
+    const rail = scrollbar.clientHeight;
+    const height = Math.min(rail, Math.max(22, rail * panel.clientHeight / panel.scrollHeight));
+    const top = (rail - height) * Math.max(0, Math.min(1, panel.scrollTop / travel));
+    scrollbar.style.setProperty('--thumb-height', `${height}px`);
+    scrollbar.style.setProperty('--thumb-top', `${top}px`);
+    scrollbar.setAttribute('data-active', '');
+    clearTimeout(scrollbarTimer);
+    scrollbarTimer = setTimeout(() => scrollbar.removeAttribute('data-active'), 650);
+  }, { passive: true });
   const apiAddress = document.querySelector('#settings-api-address');
   const sourceAddress = document.querySelector('#settings-source-address');
   const thirdParty = document.querySelector('#third-party-notices');
