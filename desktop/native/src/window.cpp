@@ -50,6 +50,19 @@ void set_topmost(HWND hwnd, bool enabled) {
 constexpr int SettingsEdge = 4;
 constexpr int SettingsMinWidth = 640, SettingsMinHeight = 500;
 
+void keep_caption_on_screen(HWND hwnd) {
+    RECT bounds{};
+    if (IsIconic(hwnd) || IsZoomed(hwnd) || !GetWindowRect(hwnd, &bounds)) return;
+    MONITORINFO monitor{sizeof(monitor)};
+    if (!GetMonitorInfoW(MonitorFromRect(&bounds, MONITOR_DEFAULTTONEAREST), &monitor)) return;
+    const RECT& area = monitor.rcWork;
+    const LONG width = bounds.right - bounds.left, height = bounds.bottom - bounds.top;
+    const LONG x = std::clamp(bounds.left, area.left, std::max(area.left, area.right - width));
+    const LONG y = std::clamp(bounds.top, area.top, std::max(area.top, area.bottom - height));
+    if (x != bounds.left || y != bounds.top)
+        SetWindowPos(hwnd, nullptr, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+}
+
 RECT settings_extent(UINT dpi, int width, int height) {
     const int edge = MulDiv(SettingsEdge, dpi, 96);
     return {0, 0, MulDiv(width, dpi, 96) + 2 * edge, MulDiv(height, dpi, 96) + 2 * edge};
@@ -318,6 +331,13 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpar
             return 0;
         }
         break;
+    case WM_DISPLAYCHANGE:
+    case WM_EXITSIZEMOVE:
+        if (!view->mode && view->wanted) keep_caption_on_screen(hwnd);
+        break;
+    case WM_SETTINGCHANGE:
+        if (wparam == SPI_SETWORKAREA && !view->mode && view->wanted) keep_caption_on_screen(hwnd);
+        break;
     case WM_DPICHANGED: {
         auto r = reinterpret_cast<const RECT*>(lparam);
         SetWindowPos(hwnd, nullptr, r->left, r->top, r->right-r->left, r->bottom-r->top, SWP_NOACTIVATE | SWP_NOZORDER);
@@ -338,7 +358,7 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpar
                 GetClientRect(hwnd, &client);
                 POINT corner{client.right, client.bottom};
                 ClientToScreen(hwnd, &corner);
-                const int handle = MulDiv(30, GetDpiForWindow(hwnd), 96);
+                const int handle = MulDiv(38, GetDpiForWindow(hwnd), 96);
                 const int x = GET_X_LPARAM(lparam), y = GET_Y_LPARAM(lparam);
                 if (x >= corner.x-handle && x < corner.x && y >= corner.y-handle && y < corner.y)
                     return HTBOTTOMRIGHT;
@@ -347,7 +367,7 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpar
                 RECT r{};
                 GetWindowRect(hwnd, &r);
                 const int x = GET_X_LPARAM(lparam), y = GET_Y_LPARAM(lparam);
-                const int edge = MulDiv(7, GetDpiForWindow(hwnd), 96);
+                const int edge = MulDiv(10, GetDpiForWindow(hwnd), 96);
                 const bool left = x < r.left + edge, right = x >= r.right - edge;
                 const bool top = y < r.top + edge, bottom = y >= r.bottom - edge;
                 if (left) return top ? HTTOPLEFT : bottom ? HTBOTTOMLEFT : HTLEFT;
@@ -389,9 +409,9 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpar
             }
             return 0;
         }
-        if ((view->mode && resize_cursor(static_cast<UINT>(wparam))) ||
-            (!view->mode && !view->locked && wparam == HTBOTTOMRIGHT
-             && !(GetWindowLongPtrW(hwnd, GWL_STYLE) & WS_CAPTION))) {
+        if (resize_cursor(static_cast<UINT>(wparam))
+            && (view->mode || (!view->locked && !view->through
+                && !(GetWindowLongPtrW(hwnd, GWL_STYLE) & WS_CAPTION)))) {
             GetCursorPos(&view->pressed);
             GetWindowRect(hwnd, &view->initial_bounds);
             view->resize_edge = static_cast<UINT>(wparam);
@@ -459,6 +479,7 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpar
         }
         break;
     case WM_CAPTURECHANGED:
+        if (!view->mode && view->resize_edge) keep_caption_on_screen(hwnd);
         view->drag_pending = false;
         view->moving_window = false;
         view->resize_edge = 0;
@@ -562,6 +583,7 @@ void Host::menu() {
 
 void Host::open(View& view, bool active) {
     if (exiting || !view.hwnd) return;
+    if (view.mode && caption.wanted) keep_caption_on_screen(caption.hwnd);
     if (view.mode && !settings_positioned && caption.wanted) {
         RECT anchor{};
         GetWindowRect(caption.hwnd, &anchor);
@@ -596,6 +618,7 @@ void Host::open(View& view, bool active) {
             PostMessageW(dispatch, Editing, 0, 0);
         }
         ShowWindow(view.hwnd, active ? SW_SHOWNORMAL : SW_SHOWNOACTIVATE);
+        if (!view.mode) keep_caption_on_screen(view.hwnd);
         update_settings_z_order();
         if (view.mode && (GetWindowLongPtrW(view.hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST))
             SetWindowPos(view.hwnd, HWND_TOPMOST, 0, 0, 0, 0, ZOrderOnly);
@@ -942,6 +965,7 @@ void Host::apply_caption_options() {
     } else if (style_changed) {
         SetWindowPos(view.hwnd, nullptr, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOZORDER | ZOrderOnly);
     }
+    if (keep_client) keep_caption_on_screen(view.hwnd);
     set_topmost(view.hwnd, topmost);
     update_settings_z_order();
 }
