@@ -215,15 +215,16 @@ function paintTerminal(context, rows, cursor, blink, width, height, style, famil
   }
 }
 
-function drawFillBackground(context, image, width, height) {
+function drawFillBackground(context, image, width, height, bounds, yOffset = 0, frame) {
   const { naturalWidth, naturalHeight } = image;
-  const scale = Math.min(width / naturalWidth, height / naturalHeight);
-  const side = Math.round(naturalWidth * .21);
+  const scale = frame ? frame.height / naturalHeight : Math.min(width / naturalWidth, height / naturalHeight);
+  const left = frame?.sourceLeft ?? Math.round(naturalWidth * .21);
+  const right = frame?.sourceRight ?? left;
   const top = Math.round(naturalHeight * .51);
   const bottom = Math.round(naturalHeight * .42);
-  const sourceX = [0, side, naturalWidth - side, naturalWidth];
+  const sourceX = [0, left, naturalWidth - right, naturalWidth];
   const sourceY = [0, top, naturalHeight - bottom, naturalHeight];
-  const targetX = [0, Math.round(side * scale), width - Math.round(side * scale), width];
+  const targetX = [0, Math.round(left * scale), width - Math.round(right * scale), width];
   const targetY = [0, Math.round(top * scale), height - Math.round(bottom * scale), height];
   for (let y = 0; y < 3; y++) {
     for (let x = 0; x < 3; x++) {
@@ -233,9 +234,31 @@ function drawFillBackground(context, image, width, height) {
       const sourceHeight = sourceY[y + 1] - sourceY[y];
       if (w <= 0 || h <= 0 || sourceWidth <= 0 || sourceHeight <= 0) continue;
       context.drawImage(image, sourceX[x], sourceY[y], sourceWidth, sourceHeight,
-        targetX[x], targetY[y], w, h);
+        targetX[x], yOffset + targetY[y], w, h);
     }
   }
+  const project = y => {
+    const row = y <= sourceY[1] ? 0 : y <= sourceY[2] ? 1 : 2;
+    const sourceHeight = sourceY[row + 1] - sourceY[row];
+    return targetY[row] + (sourceHeight ? (y - sourceY[row]) / sourceHeight *
+      (targetY[row + 1] - targetY[row]) : 0);
+  };
+  return yOffset + (project(bounds[0]) + project(bounds[1])) / 2;
+}
+
+function visibleBackgroundBounds(image) {
+  const stripe = document.createElement('canvas');
+  stripe.width = 1;
+  stripe.height = image.naturalHeight;
+  const context = stripe.getContext('2d', { willReadFrequently: true });
+  if (!context) return [0, stripe.height];
+  context.drawImage(image, Math.floor(image.naturalWidth / 2), 0, 1, stripe.height, 0, 0, 1, stripe.height);
+  const alpha = context.getImageData(0, 0, 1, stripe.height).data;
+  let first = 0;
+  let last = stripe.height - 1;
+  while (first <= last && alpha[first * 4 + 3] < 128) first++;
+  while (last > first && alpha[last * 4 + 3] < 128) last--;
+  return first <= last ? [first, last + 1] : [0, stripe.height];
 }
 
 function compactFrame(image, width, height) {
@@ -277,6 +300,7 @@ export function createRenderer(container, raster = container.querySelector('#ras
   let initialized = false;
   let imageSource;
   let background;
+  let backgroundBounds;
   let backgroundFailed = false;
   let showingCaption = false;
   let hideTimer;
@@ -319,6 +343,7 @@ export function createRenderer(container, raster = container.querySelector('#ras
         image.onload = () => {
           if (source !== imageSource) return;
           background = image;
+          try { backgroundBounds = visibleBackgroundBounds(image); } catch { backgroundBounds = [0, image.naturalHeight]; }
           draw(...previous);
         };
         image.onerror = () => {
@@ -438,10 +463,13 @@ export function createRenderer(container, raster = container.querySelector('#ras
     const compactTextHeight = size * style.lineHeight * (1 + .72 * (texts.length - 1)) + gaps;
     const compactHeight = Math.ceil((compactTextHeight + padding * 2) * dpr / .74);
     const frame = compact ? compactFrame(background, pixelsWide, Math.min(pixelsHigh, compactHeight)) : null;
-    const panelHeight = frame ? frame.height / dpr : height;
-    const textWidth = frame ? width - (frame.left + frame.right) / dpr
-      : fillWindow ? width * .58 : Math.min(860, width * .92);
-    const limit = Math.max(1, textWidth - padding * 2);
+    const basePanelHeight = frame ? frame.height / dpr : height;
+    const panelHeight = frame ? Math.min(height, basePanelHeight * (style.backgroundScale ?? 1)) : height;
+    const insets = background ? style.backgroundInsets : null;
+    const defaultInset = fillWindow ? width * .21 : (width - Math.min(860, width * .92)) / 2;
+    const leftInset = Math.max(frame ? frame.left / dpr : defaultInset, (insets?.[0] ?? 0) * width);
+    const rightInset = Math.max(frame ? frame.right / dpr : defaultInset, (insets?.[1] ?? 0) * width);
+    const limit = Math.max(1, width - leftInset - rightInset - padding * 2);
     const family = [fontFace?.family, style.font && JSON.stringify(style.font), 'system-ui', 'sans-serif']
       .filter(Boolean).join(', ');
     const layout = scale => texts.map((text, index) => {
@@ -464,19 +492,27 @@ export function createRenderer(container, raster = container.querySelector('#ras
       (total, group) => total + group.size * style.lineHeight * group.rows, gaps * scale);
     const totalHeight = textHeight();
     const availableHeight = Math.max(1, background
-      ? panelHeight * .74 - padding * 2
+      ? basePanelHeight * .74 - padding * 2
       : height * .90 - padding * 2 - Math.min(32, height * .08));
     if (totalHeight > availableHeight) {
       scale = availableHeight / totalHeight;
       groups = layout(scale);
     }
-    let left = width * .5;
+    const left = (width + leftInset - rightInset) / 2;
     let baseline = height * .93 - padding;
+    let backgroundCenter;
     if (fillWindow) {
-      drawFillBackground(context, background, pixelsWide, pixelsHigh);
+      backgroundCenter = drawFillBackground(context, background, pixelsWide, pixelsHigh, backgroundBounds) / dpr;
     } else if (frame) {
-      drawCompactBackground(context, background, pixelsWide, pixelsHigh, frame);
-      left += (frame.left - frame.right) / (2 * dpr);
+      if (panelHeight > basePanelHeight) {
+        const pixelsTall = Math.round(panelHeight * dpr);
+        backgroundCenter = drawFillBackground(context, background, pixelsWide, pixelsTall,
+          backgroundBounds, pixelsHigh - pixelsTall, frame) / dpr;
+      } else {
+        drawCompactBackground(context, background, pixelsWide, pixelsHigh, frame);
+        const center = (backgroundBounds[0] + backgroundBounds[1]) / (2 * background.naturalHeight);
+        backgroundCenter = height - panelHeight * (1 - center);
+      }
     }
     if (background) {
       let top = Infinity;
@@ -496,7 +532,7 @@ export function createRenderer(container, raster = container.querySelector('#ras
         offset -= group.rows * lineHeight + gap * scale;
       }
       if (Number.isFinite(top + bottom)) {
-        baseline = height - panelHeight / 2 - (top + bottom) / 2;
+        baseline = backgroundCenter - (top + bottom) / 2;
       }
     }
     const paint = (ctx, fill, outline) => {

@@ -333,6 +333,15 @@ impl Library {
         }
         style["backgroundImage"] = json!(self.backgrounds.get(self.active()));
         style["backgroundFill"] = json!(skin["backgroundFill"].as_bool().unwrap_or(false));
+        let scale = skin["backgroundScale"].as_f64().unwrap_or_else(|| {
+            if self.active() == "nowsub.strawberry-milk" {
+                2.
+            } else {
+                1.
+            }
+        });
+        style["backgroundScale"] = json!(scale);
+        style["backgroundInsets"] = skin["backgroundInsets"].clone();
         style["terminal"] = json!(skin["terminal"].as_bool().unwrap_or(false));
         if let Some(fields) = skin["settings"].as_array() {
             for field in fields {
@@ -436,6 +445,21 @@ fn read_package(file: &Path) -> Result<SkinPackage> {
             terminal.is_boolean()
                 && (terminal.as_bool() == Some(false) || skin["background"].is_null()),
             "命令提示行皮肤使用内置背景"
+        );
+    }
+    if let Some(scale) = skin.get("backgroundScale") {
+        ensure!(
+            skin["background"].is_string() && within(scale, 1., 2.),
+            "字幕背景倍率无效"
+        );
+    }
+    if let Some(insets) = skin.get("backgroundInsets") {
+        ensure!(
+            skin["background"].is_string()
+                && insets.as_array().is_some_and(|items| {
+                    items.len() == 2 && items.iter().all(|value| within(value, 0., 0.45))
+                }),
+            "字幕背景左右留白无效"
         );
     }
     if let Some(fill) = skin.get("backgroundFill") {
@@ -766,6 +790,7 @@ mod tests {
             .update_style(&json!({"size":63,"letterSpacing":1.13,"lineHeight":1.36,"hold":7.5}))?;
         let style = library.style();
         assert_eq!(style["size"], 63);
+        assert_eq!(style["backgroundScale"], 2.0);
         assert!(style["backgroundImage"]
             .as_str()
             .unwrap()

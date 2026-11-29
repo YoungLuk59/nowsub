@@ -15,6 +15,8 @@ pub struct CaptionStyle {
     font_file: Option<String>,
     background_image: Option<String>,
     background_fill: bool,
+    background_scale: f64,
+    background_insets: Option<[f64; 2]>,
     terminal: bool,
     hue: u8,
     size: f64,
@@ -36,6 +38,8 @@ impl Default for CaptionStyle {
             font_file: None,
             background_image: None,
             background_fill: false,
+            background_scale: 1.0,
+            background_insets: None,
             terminal: false,
             hue: 116,
             size: 50.0,
@@ -95,6 +99,17 @@ impl CaptionStyle {
         if let Some(terminal) = patch["terminal"].as_bool() {
             self.terminal = terminal;
         }
+        if let Some(value) = patch.get("backgroundInsets") {
+            if value.is_null() {
+                self.background_insets = None;
+            } else if let Some(insets) = value.as_array().filter(|items| items.len() == 2) {
+                if let (Some(left), Some(right)) = (insets[0].as_f64(), insets[1].as_f64()) {
+                    if (0.0..=0.45).contains(&left) && (0.0..=0.45).contains(&right) {
+                        self.background_insets = Some([left, right]);
+                    }
+                }
+            }
+        }
         if let Some(value) = patch.get("backgroundImage") {
             if value.is_null() {
                 self.background_image = None;
@@ -116,6 +131,7 @@ impl CaptionStyle {
         }
         for (key, field, min, max) in [
             ("size", &mut self.size, 12.0, 150.0),
+            ("backgroundScale", &mut self.background_scale, 1., 2.),
             ("hold", &mut self.hold, 0.5, 30.0),
             ("outline", &mut self.outline, 0.0, 24.0),
             ("shadow", &mut self.shadow, 0.0, 100.0),

@@ -1,11 +1,11 @@
 export const defaultStyle = Object.freeze({
-  font: null, hue: 116, fontFile: null, backgroundImage: null, backgroundFill: false, terminal: false, size: 50, hold: 4, outline: 8, shadow: 55, blur: 5, distance: 3,
+  font: null, hue: 116, fontFile: null, backgroundImage: null, backgroundFill: false, backgroundScale: 1, backgroundInsets: null, terminal: false, size: 50, hold: 4, outline: 8, shadow: 55, blur: 5, distance: 3,
   textColor: '#ffffff', outlineColor: '#000000', letterSpacing: 1.1, lineHeight: 1.18,
 });
 
 const limits = {
   size: [12, 150], hold: [.5, 30], outline: [0, 24], shadow: [0, 100],
-  blur: [0, 16], distance: [0, 32], letterSpacing: [.8, 1.5], lineHeight: [.8, 2],
+  backgroundScale: [1, 2], blur: [0, 16], distance: [0, 32], letterSpacing: [.8, 1.5], lineHeight: [.8, 2],
 };
 
 export function mergeStyle(current, update) {
@@ -27,6 +27,12 @@ export function mergeStyle(current, update) {
     } catch { /* Keep the previous font resource. */ }
   }
   if (typeof update.backgroundFill === 'boolean') result.backgroundFill = update.backgroundFill;
+  const insets = update.backgroundInsets;
+  if (insets === null) result.backgroundInsets = null;
+  if (Array.isArray(insets) && insets.length === 2
+      && insets.every(value => Number.isFinite(value) && value >= 0 && value <= .45)) {
+    result.backgroundInsets = [...insets];
+  }
   if (typeof update.terminal === 'boolean') result.terminal = update.terminal;
   if (update.backgroundImage === null) result.backgroundImage = null;
   if (typeof update.backgroundImage === 'string' && update.backgroundImage.length <= 60 * 1024 + 'data:image/webp;base64,'.length

@@ -3,9 +3,11 @@ export function drawCaptionControls(canvas, visible, locked) {
   if (!visible) return;
 
   const { width, height } = canvas.getBoundingClientRect();
-  const inset = 13;
-  const radius = 6;
-  if (width <= 2 * (inset + radius) || height <= 2 * (inset + radius)) return;
+  const inset = 8;
+  const innerWidth = width - 2 * inset;
+  const innerHeight = height - 2 * inset;
+  if (innerWidth <= 0 || innerHeight <= 0) return;
+  const radius = Math.min(34, innerWidth / 2, innerHeight / 2);
 
   const scale = window.devicePixelRatio || 1;
   const pixelsWide = Math.round(width * scale);
@@ -19,7 +21,7 @@ export function drawCaptionControls(canvas, visible, locked) {
   context.lineCap = 'round';
   context.lineJoin = 'round';
   context.beginPath();
-  context.roundRect(inset, inset, width - 2 * inset, height - 2 * inset, radius);
+  context.roundRect(inset, inset, innerWidth, innerHeight, radius);
   context.setLineDash([11, 9]);
   context.lineDashOffset = 2;
   context.strokeStyle = '#191721';

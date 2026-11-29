@@ -244,8 +244,6 @@ legend { padding: 0; color: var(--muted); font-size: 12px; }
   grid-template-columns: minmax(0, var(--setting-key-width)) minmax(0, 1fr);
   justify-content: stretch;
 }
-.setting-options { grid-template-columns: minmax(0, 1fr) var(--setting-key-width); }
-.setting-options .setting-values { order: -1; }
 .setting-pair select { min-width: 0; width: 100%; }
 .settings-popover { position: fixed; inset: auto; margin: 0; padding: 5px; border: 1px solid var(--edge); border-radius: 8px; box-shadow: 0 8px 24px #0006; background: var(--card); color: var(--text); }
 .skin-menu:popover-open { display: grid; min-width: 150px; }
@@ -279,15 +277,15 @@ input::placeholder { color: #a3a3a3; }
 .sliders { display: grid; gap: 7px; }
 .range-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) var(--range-value-width, 6ch) var(--setting-key-width);
+  grid-template-columns: minmax(0, var(--setting-key-width)) minmax(0, 1fr) var(--range-value-width, 6ch);
   align-items: center;
   gap: 12px;
   min-height: 32px;
 }
-.range-row > span:first-child { grid-area: 1 / 3; }
-.range-row output { grid-area: 1 / 2; text-align: right; color: var(--mint); font-variant-numeric: tabular-nums; }
+.range-row > span:first-child { grid-area: 1 / 1; }
+.range-row output { grid-area: 1 / 3; text-align: right; color: var(--mint); font-variant-numeric: tabular-nums; }
 .range-row input[type="range"] {
-  grid-area: 1 / 1;
+  grid-area: 1 / 2;
   appearance: none;
   width: 100%;
   min-width: 0;
@@ -301,10 +299,6 @@ input::placeholder { color: #a3a3a3; }
 .range-row input::-webkit-slider-thumb { appearance: none; width: 15px; height: 15px; margin-top: -4.5px; border-radius: 50%; background: var(--mint); }
 .range-row input::-moz-range-track { height: 6px; border-radius: 6px; background: var(--edge); }
 .range-row input::-moz-range-thumb { width: 15px; height: 15px; border: 0; border-radius: 50%; background: var(--mint); }
-#page-skins .range-row { grid-template-columns: minmax(0, var(--setting-key-width)) minmax(0, 1fr) var(--range-value-width, 6ch); }
-#page-skins .range-row > span:first-child { grid-area: 1 / 1; }
-#page-skins .range-row input[type="range"] { grid-area: 1 / 2; }
-#page-skins .range-row output { grid-area: 1 / 3; }
 [data-background="green"] { background: #00ff00; }
 [data-background="blue"] { background: #0000ff; }
 [data-background="black"] { background: #000; }
