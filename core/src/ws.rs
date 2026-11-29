@@ -110,11 +110,10 @@ impl WsHandle {
                     if let Ok(mut w) = self.warn.lock() {
                         w.count += 1;
                         if w.last.elapsed() >= WARN_EVERY {
-                            eprintln!(
-                                "[ws] 队列满，{:.1}s 内丢弃 {} 条 final（WS 服务端未连接或消费过慢）",
-                                w.last.elapsed().as_secs_f32(),
-                                w.count
-                            );
+                            nowsub_state::log::warn("api", format_args!(
+                                "caption_queue_full dropped_finals={} elapsed_ms={}",
+                                w.count, w.last.elapsed().as_millis()
+                            ));
                             w.last = Instant::now();
                             w.count = 0;
                         }
@@ -188,9 +187,12 @@ pub fn serve(
     port: u16,
 ) -> anyhow::Result<WsHandle> {
     let address = (std::net::Ipv4Addr::LOCALHOST, port);
-    let listener = TcpListener::bind(address)
-        .map_err(|error| anyhow::anyhow!("无法监听 127.0.0.1:{port}：{error}"))?;
+    let listener = TcpListener::bind(address).map_err(|error| {
+        nowsub_state::log::error("api", format_args!("listen_failed port={port} kind={:?}", error.kind()));
+        anyhow::anyhow!("无法监听 127.0.0.1:{port}：{error}")
+    })?;
     listener.set_nonblocking(true)?;
+    nowsub_state::log::info("api", format_args!("listening port={}", listener.local_addr()?.port()));
     eprintln!("NowSub API: ws://{}/v1/captions", listener.local_addr()?);
     let (tx, rx) = sync_channel(QUEUE_CAP);
     thread::Builder::new()
@@ -367,6 +369,9 @@ fn service_client(
                         if let Some(index) =
                             message["lang"].as_str().and_then(LanguageSelection::index)
                         {
+                            if language.get().index() != index {
+                                nowsub_state::log::info("recognition", format_args!("language_applied code={}", LIVE_LANGUAGES[index]));
+                            }
                             language.select(index);
                             let applied =
                                 json!({"type": "language", "lang": LIVE_LANGUAGES[index]});
@@ -499,10 +504,12 @@ fn run_standalone_server(
         ..Default::default()
     };
 
+    let mut client_count = 0;
+    let mut clients_reported = Instant::now();
     while !stop.load(Ordering::SeqCst) {
         for _ in 0..16 {
             match listener.accept() {
-                Ok((stream, peer)) => {
+                Ok((stream, _)) => {
                     if clients.len() + pending.len() >= 32 || stream.set_nonblocking(true).is_err()
                     {
                         continue;
@@ -514,7 +521,6 @@ fn run_standalone_server(
                     };
                     match tungstenite::accept_hdr_with_config(stream, callback, Some(config)) {
                         Ok(socket) => {
-                            eprintln!("[ws] standalone client connected: {peer}");
                             clients.extend(Client::subscribe(
                                 socket,
                                 writable.get(),
@@ -526,14 +532,12 @@ fn run_standalone_server(
                         Err(HandshakeError::Interrupted(handshake)) => {
                             pending.push_back((handshake, Instant::now(), writable))
                         }
-                        Err(HandshakeError::Failure(e)) => {
-                            eprintln!("[ws] standalone handshake failed ({peer}): {e}")
-                        }
+                        Err(HandshakeError::Failure(_)) => {}
                     }
                 }
                 Err(e) if e.kind() == ErrorKind::WouldBlock => break,
                 Err(e) => {
-                    eprintln!("[ws] standalone accept failed: {e}");
+                    nowsub_state::log::warn("api", format_args!("accept_failed kind={:?}", e.kind()));
                     break;
                 }
             }
@@ -564,6 +568,11 @@ fn run_standalone_server(
         });
         if style_changed {
             broadcast(&mut clients, &styles.snapshot());
+        }
+        if clients.len() != client_count && clients_reported.elapsed() >= Duration::from_secs(1) {
+            client_count = clients.len();
+            clients_reported = Instant::now();
+            nowsub_state::log::info("api", format_args!("subscribers={client_count}"));
         }
         styles.save_pending(false);
 

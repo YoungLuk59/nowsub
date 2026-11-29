@@ -5,6 +5,8 @@ use std::{
     path::Path,
 };
 
+pub mod log;
+
 const FILE: &str = "nowsub.json";
 fn read_json(path: &Path) -> io::Result<Option<Value>> {
     match fs::read(path) {
@@ -15,17 +17,31 @@ fn read_json(path: &Path) -> io::Result<Option<Value>> {
 }
 
 pub fn get(root: &Path, key: &str) -> Option<Value> {
-    read_json(&root.join(FILE)).ok().flatten()?.get(key).cloned()
+    match read_json(&root.join(FILE)) {
+        Ok(value) => value?.get(key).cloned(),
+        Err(error) => {
+            log::warn("config", format_args!("read_failed kind={:?}", error.kind()));
+            None
+        }
+    }
 }
 
 pub fn set(root: &Path, key: &str, value: Value) -> io::Result<()> {
-    edit(root, |data| {
+    let mut changed = false;
+    let result = edit(root, |data| {
         if data.get(key) == Some(&value) {
             return false;
         }
         data.insert(key.into(), value);
+        changed = true;
         true
-    })
+    });
+    if let Err(error) = &result {
+        log::error("config", format_args!("save_failed section={key} kind={:?}", error.kind()));
+    } else if changed && key != "caption-style" && key != "skin-settings" {
+        log::info("config", format_args!("saved section={key}"));
+    }
+    result
 }
 
 pub fn edit(root: &Path, change: impl FnOnce(&mut Map<String, Value>) -> bool) -> io::Result<()> {

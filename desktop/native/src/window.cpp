@@ -33,6 +33,7 @@ extern "C" void ns_restart(void*);
 extern "C" bool ns_import(void*, const char*, bool);
 extern "C" void ns_editing(void*, bool, bool);
 extern "C" void ns_spout_status(void*, const char*, bool);
+extern "C" void ns_log_webview_failure(int, unsigned);
 extern "C" const char* ns_text(const void*, const char*);
 extern "C" void ns_menu_items(void*, void*, void (*)(void*, int, const char*, const char*, bool, bool));
 extern "C" void ns_menu_command(void*, const char*);
@@ -257,8 +258,9 @@ struct Host {
         set_spout(false);
         PostQuitMessage(0);
     }
-    void error(HRESULT code) {
+    void error(HRESULT code, int mode = -1) {
         if (exiting) return;
+        ns_log_webview_failure(mode, static_cast<unsigned>(code));
         wchar_t message[160];
         swprintf_s(message, L"0x%08X", static_cast<unsigned>(code));
         const auto detail = text("webviewError") + L"\n" + message;
@@ -885,9 +887,10 @@ void Host::set_spout(bool enabled) {
 void Host::fail_view(View& view, HRESULT result) {
     if (view.mode != SpoutView) {
         view.hide();
-        error(result);
+        error(result, view.mode);
         return;
     }
+    ns_log_webview_failure(view.mode, static_cast<unsigned>(result));
     KillTimer(dispatch, SpoutStartup);
     spout_buffer.Reset();
     spout_sender.reset();

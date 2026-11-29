@@ -232,17 +232,34 @@
           </div>
         </section>
         <section class="info-page" id="page-about" aria-label="关于" data-i18n-label="about" hidden>
-          <p data-i18n="aboutInfo">本地实时字幕与翻译。支持独立运行，也可接收声核通道音频。</p>
-          <dl class="about-links">
-            <dt data-i18n="currentVersion">当前版本</dt><dd id="settings-version"></dd>
-            <dt data-i18n="bilibiliProfile">B 站主页</dt><dd><a id="about-bilibili">卜卜口Official</a></dd>
-            <dt data-i18n="projectRepo">项目仓库</dt><dd><a id="about-repo">GitHub · itorr/nowsub</a></dd>
-          </dl>
-          <section aria-labelledby="recent-updates-title">
+          <section class="about-card" aria-labelledby="about-version-title">
+            <div class="about-version">
+              <div>
+                <h2 id="about-version-title" data-i18n="currentVersion">当前版本</h2>
+                <span id="settings-version"></span>
+              </div>
+              <button type="button" id="check-updates" data-i18n="checkUpdates">检查更新</button>
+            </div>
+            <p data-i18n="aboutInfo">本地实时字幕与翻译。支持独立运行，也可接收声核通道音频。</p>
+            <a id="about-update-link" hidden></a>
+          </section>
+          <a class="about-card about-link" id="about-bilibili">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="18" height="13" rx="4"/><path d="m8 3 4 4 4-4M8 13v2m8-2v2"/></svg>
+            <span><strong data-i18n="bilibiliProfile">B 站主页</strong><span>卜卜口Official</span><small class="about-url"></small></span>
+          </a>
+          <a class="about-card about-link" id="about-repo">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="5" r="2"/><circle cx="18" cy="6" r="2"/><circle cx="6" cy="19" r="2"/><path d="M6 7v10m12-9a8 8 0 0 1-8 8H6"/></svg>
+            <span><strong>GitHub · itorr/nowsub</strong><small class="about-url"></small></span>
+          </a>
+          <a class="about-card about-link" id="about-lab">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6m-5 0v7l-5 7.5A2.2 2.2 0 0 0 7 21h10a2.2 2.2 0 0 0 2-3.5L14 10V3M8 14h8"/></svg>
+            <span><strong data-i18n="magiconchLab">神奇海螺试验场</strong><small class="about-url"></small></span>
+          </a>
+          <section class="about-card" aria-labelledby="recent-updates-title">
             <h2 id="recent-updates-title" data-i18n="recentUpdates">最近更新</h2>
             <ul id="recent-updates"></ul>
           </section>
-          <section aria-labelledby="third-party-title">
+          <section class="about-card" aria-labelledby="third-party-title">
             <h2 id="third-party-title" data-i18n="thirdParty">第三方许可</h2>
             <div id="third-party-notices"></div>
           </section>

@@ -12,6 +12,7 @@ use std::{
 };
 use tungstenite::{stream::MaybeTlsStream, Message};
 use url::Url;
+use nowsub_state::log;
 
 pub fn start(
     endpoint: Url,
@@ -25,9 +26,12 @@ pub fn start(
         let mut selected_input = None;
         let mut style = Map::new();
         let mut list_inputs = false;
+        let mut connection_failed = false;
         const RETRY: Duration = Duration::from_millis(350);
         while !shutdown.load(Ordering::Relaxed) {
             if let Ok((mut socket, _)) = tungstenite::connect(endpoint.as_str()) {
+                connection_failed = false;
+                log::info("connection", "caption_api_connected");
                 let stream: &TcpStream = match socket.get_ref() {
                     MaybeTlsStream::Plain(raw) => raw,
                     MaybeTlsStream::Rustls(tls) => &tls.sock,
@@ -77,6 +81,12 @@ pub fn start(
                     }
                 }
                 let _ = socket.close(None);
+                if !shutdown.load(Ordering::Relaxed) {
+                    log::warn("connection", "caption_api_disconnected");
+                }
+            } else if !connection_failed {
+                log::warn("connection", "caption_api_waiting");
+                connection_failed = true;
             }
             if let Ok(command) = commands.recv_timeout(RETRY) {
                 remember(

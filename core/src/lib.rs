@@ -18,17 +18,30 @@ use clap::Parser;
 use cli::Args;
 
 pub fn run(args: impl IntoIterator<Item = std::ffi::OsString>) -> anyhow::Result<()> {
-    let args = Args::parse_from(args);
+    let args = Args::try_parse_from(args).unwrap_or_else(|error| {
+        use clap::error::ErrorKind;
+        if !matches!(error.kind(), ErrorKind::DisplayHelp | ErrorKind::DisplayVersion) {
+            nowsub_state::log::warn("lifecycle", format_args!("invalid_arguments kind={:?}", error.kind()));
+        }
+        error.exit()
+    });
 
     if args.list_devices {
-        for (id, name) in audio::InputModule::load(&args)?.list()? {
+        let devices = audio::InputModule::load(&args)?.list()?;
+        nowsub_state::log::info("input", format_args!("devices_listed count={}", devices.len()));
+        for (id, name) in devices {
             println!("{id}\t{name}");
         }
         return Ok(());
     }
 
     if let Some(wav) = args.test_wav.clone() {
-        return test_wav(&args, &wav);
+        nowsub_state::log::info("recognition", "offline_test_started");
+        let result = test_wav(&args, &wav);
+        if result.is_ok() {
+            nowsub_state::log::info("recognition", "offline_test_complete");
+        }
+        return result;
     }
 
     let stop = Arc::new(AtomicBool::new(false));
@@ -36,6 +49,7 @@ pub fn run(args: impl IntoIterator<Item = std::ffi::OsString>) -> anyhow::Result
         let stop = stop.clone();
         ctrlc::set_handler(move || {
             stop.store(true, Ordering::SeqCst);
+            nowsub_state::log::info("lifecycle", "shutdown_signal");
             eprintln!("\n收到退出信号，程序退出。");
         })?;
     }

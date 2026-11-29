@@ -18,6 +18,7 @@ use std::{
 use url::Url;
 
 use crate::models::Asset;
+use nowsub_state::log;
 
 const BLOCK: u64 = 4 * 1024 * 1024;
 pub type Report<'a> = &'a (dyn Fn(String) + Sync);
@@ -183,11 +184,14 @@ fn install(
     cached: Option<&Path>,
 ) -> Result<()> {
     let advance = |bytes| progress(model.path, bytes);
+    let asset = model.path;
+    let tag = &model.hash[..12];
     let target = if let Some(state) = cached {
         if let Some(path) = cached_path(state, model) {
             if let Some(md5) = verified_md5(&path, model, cancel)? {
                 save_cached(state, &path, model, &md5)?;
                 advance(model.size);
+                log::info("download", format_args!("cache_verified asset={asset} sha256_prefix={tag}"));
                 return Ok(());
             }
         }
@@ -197,9 +201,11 @@ fn install(
     };
     if cached.is_none() && verified_md5(&target, model, cancel)?.is_some() {
         advance(model.size);
+        log::info("download", format_args!("cache_verified asset={asset} sha256_prefix={tag}"));
         report(format!("模型已通过校验：{}", model.path));
         return Ok(());
     }
+    log::info("download", format_args!("started asset={asset} sha256_prefix={tag} bytes={} sources={}", model.size, model.sources.len()));
     ensure!(
         !model.sources.is_empty(),
         "缺少匹配的模型下载源：{}",
@@ -210,28 +216,32 @@ fn install(
         ".{}.partial",
         target.file_name().unwrap().to_string_lossy()
     ));
-    let finish = |md5: &str| {
+    let started = std::time::Instant::now();
+    let finish = |md5: &str, mode: &str| {
         if let Some(state) = cached {
             save_cached(state, &stage, model, md5)?;
         } else {
             fs::rename(&stage, &target)?;
         }
         advance(model.size);
+        log::info("download", format_args!("verified asset={asset} sha256_prefix={tag} mode={mode} elapsed_ms={}", started.elapsed().as_millis()));
         Ok::<_, anyhow::Error>(())
     };
     let result = (|| {
         if ranges(model, &stage, report, cancel, &advance)? {
             if let Some(md5) = verified_md5(&stage, model, cancel)? {
-                return finish(&md5);
+                return finish(&md5, "range");
             }
+            log::warn("download", format_args!("range_checksum_failed asset={asset} sha256_prefix={tag}"));
         }
+        log::info("download", format_args!("full_file_fallback asset={asset} sha256_prefix={tag}"));
         // 校验失败时用同一来源重取整份，避免继续混用有误的分块。
         for url in &model.sources {
             ensure!(!cancel.load(Ordering::Relaxed), "模型下载已取消");
             advance(0);
             if whole(model, url, &stage, cancel, &advance).is_ok() {
                 if let Some(md5) = verified_md5(&stage, model, cancel)? {
-                    return finish(&md5);
+                    return finish(&md5, "whole");
                 }
             }
         }
@@ -239,6 +249,11 @@ fn install(
     })();
     if result.is_err() {
         let _ = fs::remove_file(stage);
+        if cancel.load(Ordering::Relaxed) {
+            log::info("download", format_args!("cancelled asset={asset} sha256_prefix={tag}"));
+        } else {
+            log::error("download", format_args!("failed asset={asset} sha256_prefix={tag}"));
+        }
     }
     result
 }

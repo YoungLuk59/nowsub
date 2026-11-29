@@ -14,6 +14,7 @@ use std::{
 };
 
 use crate::{download, models};
+use nowsub_state::log;
 
 const CREATE_NO_WINDOW: u32 = 0x08000000;
 pub type Reporter = Arc<dyn Fn(&'static str) + Send + Sync>;
@@ -170,7 +171,10 @@ impl Services {
                     thread::spawn(move || complete(read_core_ready(output)));
                 }
                 Ok(None) => {}
-                Err(error) => complete(Err(error)),
+                Err(error) => {
+                    log::error("service", format_args!("launch_failed io_kind={:?}", error.downcast_ref::<io::Error>().map(io::Error::kind)));
+                    complete(Err(error));
+                }
             }
         });
     }
@@ -221,6 +225,7 @@ impl Services {
             command.args(["--pcm-shared", pcm]);
         }
         let mut child = command.spawn().context("无法启动 NowSub 识别服务")?;
+        log::info("service", format_args!("spawned child_pid={} port={}", child.id(), self.port));
         let output = child.stdout.take().expect("识别服务已配置输出管道");
         *core = Some(child);
         Ok(Some(output))
@@ -291,6 +296,7 @@ impl Services {
             !self.external_translation(index),
             "外部翻译模块由其原目录管理"
         );
+        log::info("translation", format_args!("module_change_started direction={} install={install}", provider.direction));
         let mut child = self.engines[index].lock().unwrap();
         let mut assets =
             models::translation(provider.direction, &self.paths.runtime, &self.paths.state);
@@ -369,6 +375,7 @@ impl Services {
             .and_then(|value| value.parse::<u16>().ok())
             .filter(|port| *port > 0)
             .unwrap_or(provider.port);
+        log::info("translation", format_args!("prepare_started direction={}", provider.direction));
         let agent = ureq::AgentBuilder::new()
             .try_proxy_from_env(false)
             .redirects(0)
@@ -382,6 +389,7 @@ impl Services {
             })
         };
         if health() {
+            log::info("translation", format_args!("service_reused direction={}", provider.direction));
             return Ok(());
         }
         ensure!(
@@ -443,14 +451,18 @@ impl Services {
         let mut child = command
             .spawn()
             .with_context(|| format!("启动 {} 翻译服务", provider.direction))?;
+        log::info("translation", format_args!("service_spawned direction={} child_pid={}", provider.direction, child.id()));
         for _ in 0..60 {
-            if child.try_wait()?.is_some()
-                || self.closing.load(Ordering::Relaxed)
-                || cancel.load(Ordering::Relaxed)
-            {
+            if let Some(status) = child.try_wait()? {
+                log::warn("translation", format_args!("service_exited direction={} code={:?}", provider.direction, status.code()));
+                break;
+            }
+            if self.closing.load(Ordering::Relaxed) || cancel.load(Ordering::Relaxed) {
+                log::info("translation", format_args!("prepare_cancelled direction={}", provider.direction));
                 break;
             }
             if health() {
+                log::info("translation", format_args!("service_ready direction={}", provider.direction));
                 *current = Some(child);
                 return Ok(());
             }
@@ -458,6 +470,7 @@ impl Services {
         }
         let _ = child.kill();
         let _ = child.wait();
+        log::warn("translation", format_args!("service_not_ready direction={}", provider.direction));
         anyhow::bail!("{} 翻译服务未能启动", provider.direction)
     }
     fn model_workspace(&self, provider: Provider, assets: &[models::Asset]) -> Result<PathBuf> {
@@ -538,6 +551,7 @@ impl Services {
         result
     }
     pub fn shutdown(&self) {
+        log::info("service", "shutdown_started");
         self.closing.store(true, Ordering::Relaxed);
         stop(&mut self.core.lock().unwrap());
         for (slot, provider) in self.engines.iter().zip(PROVIDERS) {
@@ -546,6 +560,7 @@ impl Services {
                 let _ = remove_directory(&provider.work(&self.paths));
             }
         }
+        log::info("service", "shutdown_complete");
     }
 }
 
@@ -593,7 +608,8 @@ fn hidden(program: &Path) -> Command {
 fn stop(child: &mut Option<Child>) {
     if let Some(mut child) = child.take() {
         let _ = child.kill();
-        let _ = child.wait();
+        let status = child.wait().ok().and_then(|status| status.code());
+        log::info("service", format_args!("child_stopped child_pid={} code={status:?}", child.id()));
     }
 }
 

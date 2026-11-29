@@ -4,7 +4,7 @@
 
 ```powershell
 $download = Start-Process -FilePath .\NowSub.exe -ArgumentList '--download-models' -Wait -PassThru
-Get-Content "$env:LOCALAPPDATA\NowSub\model-download.log" -Tail 12
+Get-Content "$env:LOCALAPPDATA\NowSub\nowsub.log" -Tail 12
 $download.ExitCode
 ```
 

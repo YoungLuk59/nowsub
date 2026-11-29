@@ -1,4 +1,5 @@
 use crate::input_control;
+use nowsub_state::log;
 use serde_json::{json, Value};
 use std::sync::mpsc::SyncSender;
 
@@ -58,7 +59,10 @@ impl TranslationRequest {
             }
         }
         if let Err(error) = result {
+            log::warn("translation", "selection_failed");
             response["error"] = json!(error.to_string());
+        } else if let Some(requested) = self.enabled {
+            log::info("translation", format_args!("selection_applied enabled={requested}"));
         }
         let _ = self.reply.try_send(response);
     }

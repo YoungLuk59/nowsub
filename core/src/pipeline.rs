@@ -54,6 +54,13 @@ pub fn run(
     language: Option<&LanguageSelection>,
     commands: Option<std::sync::mpsc::Receiver<Command>>,
 ) -> anyhow::Result<()> {
+    use nowsub_state::log;
+    let engine = match args.recognizer.as_str() {
+        "sensevoice" => "sensevoice",
+        "volcengine" => "volcengine",
+        _ => "custom",
+    };
+    log::info("recognition", format_args!("loading engine={engine}"));
     // 模型先加载（慢），再开麦克风
     let vad = vad::create(args);
     let recognizer = RecognizerModule::load(args)?;
@@ -70,7 +77,10 @@ pub fn run(
             Some(direction),
         )
     };
-    let send = |mut caption: Broadcast,
+    let mut finals = 0_u64;
+    let mut unavailable = 0_u64;
+    let mut reported = None::<Instant>;
+    let mut send = |mut caption: Broadcast,
                 language,
                 translator: Option<&Translator>,
                 direction: &str| {
@@ -101,6 +111,18 @@ pub fn run(
                 .translate(&caption.text, caption.lang.as_deref())
                 .or_else(|| Some(serde_json::json!({"unavailable": true})));
         }
+        if caption.final_ {
+            finals += 1;
+            if caption.translation.as_ref().is_some_and(|item| item["unavailable"].as_bool() == Some(true)) {
+                unavailable += 1;
+            }
+            if reported.is_none_or(|last| last.elapsed() >= Duration::from_secs(60)) {
+                log::info("recognition", format_args!("activity finals={finals} translation_unavailable={unavailable}"));
+                finals = 0;
+                unavailable = 0;
+                reported = Some(Instant::now());
+            }
+        }
         ws.send(caption, language);
     };
     let profiles = if language.is_some() {
@@ -115,6 +137,7 @@ pub fn run(
     } else {
         vec![recognizer.create(args)?]
     };
+    log::info("recognition", format_args!("models_ready profiles={}", profiles.len()));
     if std::env::var_os("NOWSUB_NOTIFY_READY").is_some() {
         let mut output = std::io::stdout().lock();
         let _ = output
@@ -142,6 +165,7 @@ pub fn run(
         match InputModule::load_named(args, "aud-io") {
             Ok(module) => Some(module),
             Err(error) => {
+                log::warn("input", "aud_io_module_unavailable");
                 eprintln!("[audio] {error:#}");
                 None
             }
@@ -162,8 +186,12 @@ pub fn run(
             }
         });
     let mut input = match source.open(&initial) {
-        Ok(input) => Some(input),
+        Ok(input) => {
+            log::info("input", format_args!("opened shared_pcm={}", args.pcm_shared.is_some()));
+            Some(input)
+        }
         Err(error) if source.selectable() => {
+            log::warn("input", "initial_open_failed awaiting_selection=true");
             eprintln!("[audio] {error:#}");
             None
         }
@@ -174,7 +202,7 @@ pub fn run(
     let mut input_sample_rate = 0;
     let mut resampler: Option<LinearResampler> = None;
 
-    eprintln!("[run] 就绪，开始说话…（Ctrl+C 退出）");
+    log::info("recognition", "pipeline_ready");
 
     let mut buffer: Vec<f32> = Vec::new();
     let mut offset: usize = 0;
@@ -186,6 +214,7 @@ pub fn run(
     let interim_every = Duration::from_millis(args.interim_every_ms);
     let interim_enabled = args.interim_every_ms != 0 && args.recognizer != "volcengine";
     let input_wait = Duration::from_millis(if commands.is_some() { 20 } else { 200 });
+    let mut last_resync = None::<Instant>;
 
     loop {
         if stop.load(Ordering::SeqCst) {
@@ -221,11 +250,9 @@ pub fn run(
         match stream.recv_timeout(input_wait) {
             Ok(chunk) => {
                 if chunk.discontinuity || chunk.sample_rate != input_sample_rate {
-                    if input_sample_rate != 0 {
-                        eprintln!(
-                            "[audio] 输入重同步：{}Hz → {}Hz",
-                            input_sample_rate, chunk.sample_rate
-                        );
+                    if input_sample_rate == 0 || last_resync.is_none_or(|last| last.elapsed() >= Duration::from_secs(15)) {
+                        log::info("input", format_args!("stream_format previous_hz={input_sample_rate} sample_rate_hz={}", chunk.sample_rate));
+                        last_resync = Some(Instant::now());
                     }
                     input_sample_rate = chunk.sample_rate;
                     resampler = if input_sample_rate != 16000 {
@@ -250,11 +277,11 @@ pub fn run(
             }
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => {
+                log::warn("input", format_args!("stream_disconnected selectable={}", source.selectable()));
                 if source.selectable() {
                     input = None;
                     continue;
                 }
-                eprintln!("[run] 音频流已关闭，退出");
                 break;
             }
         }
@@ -300,14 +327,6 @@ pub fn run(
                 let time_cut = args.max_speech_ms > 0 && elapsed_ms >= args.max_speech_ms as i64;
                 let should_cut = sentence_cut || time_cut;
                 if should_cut {
-                    let reason = if sentence_cut {
-                        "sentence boundary"
-                    } else {
-                        "hard time limit"
-                    };
-                    eprintln!(
-                        "[asr] force-final: {reason}, chars={text_chars}, elapsed={elapsed_ms}ms"
-                    );
                     let mut final_p = p.clone();
                     let retained_audio = if let Some(cut_at) = boundary {
                         final_p.text.truncate(cut_at);
@@ -320,7 +339,6 @@ pub fn run(
                     } else {
                         Vec::new()
                     };
-                    log_final(&final_p);
                     send(
                         Broadcast {
                             translation: None,
@@ -377,7 +395,6 @@ pub fn run(
                 let dur = (seg_samples.len() as f64 / 16000.0 * 1000.0) as i64;
                 if dur >= args.min_speech_ms as i64 && rms_ok(&seg_samples, args.min_rms) {
                     if let (decoded_language, Some(p)) = transcribe(&seg_samples) {
-                        log_final(&p);
                         send(
                             Broadcast {
                                 translation: None,
@@ -406,24 +423,8 @@ pub fn run(
         }
     }
 
+    log::info("recognition", format_args!("pipeline_stopped finals_since_report={finals} translation_unavailable={unavailable}"));
     Ok(())
-}
-
-fn log_final(p: &crate::recognition::Caption) {
-    let lang = p.lang.as_deref().unwrap_or("?");
-    let mut extras = Vec::new();
-    if let Some(e) = &p.emotion {
-        extras.push(format!("emo:{e}"));
-    }
-    if let Some(e) = &p.event {
-        extras.push(format!("event:{e}"));
-    }
-    let suffix = if extras.is_empty() {
-        String::new()
-    } else {
-        format!("  <{}>", extras.join(" "))
-    };
-    eprintln!("[asr] [{lang}] {}{suffix}", p.text);
 }
 
 #[cfg(test)]

@@ -15,11 +15,12 @@ use std::{
     thread,
 };
 use url::Url;
+use nowsub_state::log;
 
 use crate::{
     connection, download, locale::UiLocale, models,
     services::{self, Paths, Services},
-    skin,
+    skin, updates,
 };
 
 const TRANSLATION_MODES: [&str; 5] = ["zh-ja", "ja-zh", "yue-zh", "zh-en", "en-zh"];
@@ -28,6 +29,7 @@ const VERSION: &str = env!("CARGO_PKG_VERSION");
 const SOURCE: &str = "https://nowsub.magiconch.com/";
 const BILIBILI: &str = "https://space.bilibili.com/31467";
 const REPOSITORY: &str = "https://github.com/itorr/nowsub";
+const LAB: &str = "https://lab.magiconch.com/";
 const APACHE_LICENSE: &str = "https://www.apache.org/licenses/LICENSE-2.0";
 const THIRD_PARTY: &str = include_str!("../../../THIRD-PARTY.md");
 const CHANGELOG: &str = include_str!("../../../CHANGELOG.md");
@@ -105,6 +107,7 @@ enum Notice {
     TranslationProgress(usize, u8),
     TranslationManaged(usize, bool, Result<()>),
     Download(usize, Arc<AtomicBool>, Result<()>),
+    UpdateChecked(Result<updates::Status>),
 }
 
 struct App {
@@ -164,6 +167,7 @@ impl App {
         }));
     }
     fn start_core(&mut self, restart: bool) {
+        log::info("service", format_args!("start_requested restart={restart}"));
         self.core_start += 1;
         self.publish(json!({"type":"modelLoading","data":true}));
         let start = self.core_start;
@@ -326,12 +330,40 @@ impl App {
     }
     fn receive(&mut self, event: Notice) {
         match event {
+            Notice::UpdateChecked(result) => {
+                let latest = match &result {
+                    Ok(updates::Status::Available(version)) => Some(format!("v{version}")),
+                    _ => None,
+                };
+                self.publish(json!({"type":"updateCheck","data":{"checking":false,"latest":latest}}));
+                match result {
+                    Ok(updates::Status::Available(version)) => {
+                        log::info("update", format_args!("available version={version}"));
+                        self.status(&self.text("updateAvailable").replace("{version}", &format!("v{version}")));
+                    }
+                    Ok(updates::Status::Current) => {
+                        log::info("update", "current");
+                        self.status_text("updateCurrent");
+                    }
+                    Ok(updates::Status::Unpublished) => {
+                        log::info("update", "no_public_release");
+                        self.status_text("updateUnpublished");
+                    }
+                    Err(_) => {
+                        log::warn("update", "check_failed");
+                        self.status_text("updateCheckFailed");
+                    }
+                }
+            }
             Notice::Service(key) => self.status_text(key),
             Notice::CoreStarted(start, result) => {
                 if start == self.core_start {
                     self.publish(json!({"type":"modelLoading","data":false}));
                     if let Err(error) = result {
+                        log::error("service", "startup_failed");
                         self.status(&error.to_string());
+                    } else {
+                        log::info("service", "startup_complete");
                     }
                 }
             }
@@ -348,7 +380,10 @@ impl App {
                 self.translation_busy[index] = None;
                 self.publish_translation_modules();
                 if let Err(error) = result {
+                    log::error("translation", format_args!("module_change_failed direction={}", TRANSLATION_MODES[index]));
                     self.status(&error.to_string());
+                } else {
+                    log::info("translation", format_args!("module_change_complete direction={} installed={installed}", TRANSLATION_MODES[index]));
                 }
             }
             Notice::Download(index, ticket, result) => {
@@ -361,6 +396,7 @@ impl App {
                 match result {
                     Ok(()) => self.status_text("translationReady"),
                     Err(error) => {
+                        log::warn("translation", format_args!("prepare_failed direction={}", TRANSLATION_MODES[index]));
                         let mut remaining = self.translation_directions.clone();
                         remaining.retain(|mode| *mode != TRANSLATION_MODES[index]);
                         let _ = self.set_translation(remaining);
@@ -412,6 +448,7 @@ impl App {
                 return Ok(Value::Array(
                     [
                         "desktop",
+                        "updateCheck",
                         "window",
                         "editing",
                         "style",
@@ -448,6 +485,7 @@ impl App {
                     save_language(&self.paths.state, language)
                         .context(self.text("saveLanguageFailed"))?;
                     self.language = language.to_owned();
+                    log::info("config", format_args!("preferred_language={language}"));
                 }
                 self.locale = UiLocale::resolve(language);
                 self.publish_language();
@@ -526,6 +564,7 @@ impl App {
                 self.skins
                     .select(argument.as_str().context(self.text("invalidSkin"))?)?;
                 self.publish_skins(true);
+                log::info("skin", "selection_applied");
                 action(0, 6, "");
             }
             "uninstallSkin" => {
@@ -533,6 +572,7 @@ impl App {
                 let result = self.skins.uninstall(id);
                 self.publish_skins(false);
                 result?;
+                log::info("skin", "uninstall_complete");
                 self.status_text("skinRemoved");
             }
             "openSkinLocation" => {
@@ -549,13 +589,24 @@ impl App {
             }
             "openAboutLink" => {
                 if let Some(url) = argument.as_str().filter(|url| {
-                    [BILIBILI, REPOSITORY, APACHE_LICENSE].contains(url)
+                    [BILIBILI, REPOSITORY, LAB, SOURCE, APACHE_LICENSE].contains(url)
                         || (url.starts_with("https://")
                             && THIRD_PARTY.split("](").skip(1).any(|tail| {
                                 tail.split_once(')').is_some_and(|(link, _)| link == *url)
                             }))
                 }) {
                     action(mode, 3, url);
+                }
+            }
+            "checkUpdates" => {
+                if self.snapshot.get("updateCheck").is_none_or(|item| item["data"]["checking"] != true) {
+                    self.publish(json!({"type":"updateCheck","data":{"checking":true}}));
+                    log::info("update", "check_started");
+                    let sender = self.notices.clone();
+                    thread::spawn(move || {
+                        let manifest = format!("{SOURCE}version.json");
+                        send_notice(&sender, Notice::UpdateChecked(updates::check(VERSION, &manifest)));
+                    });
                 }
             }
             "setCaptionGeometry" if mode == 0 => {
@@ -599,6 +650,7 @@ impl App {
                 if enabled != self.spout_enabled {
                     save_setting(&self.paths.state, "spout", argument)?;
                     self.spout_enabled = enabled;
+                    log::info("spout", format_args!("enabled={enabled}"));
                     self.publish_spout("", false);
                     unsafe { ns_set_spout(enabled) };
                 }
@@ -609,6 +661,7 @@ impl App {
                     parse_spout_size(argument).context(self.text("spoutInvalidSize"))?;
                 let size = json!({"width":width,"height":height});
                 save_setting(&self.paths.state, "spout-size", &size)?;
+                log::info("spout", format_args!("size={width}x{height}"));
                 unsafe { ns_set_spout_size(width, height) };
                 self.publish(json!({"type":"spoutSize","data":size}));
             }
@@ -719,7 +772,7 @@ fn loopback(endpoint: &Url) -> bool {
     )
 }
 
-fn paths() -> Result<Paths> {
+pub(crate) fn paths() -> Result<Paths> {
     let exe = env::current_exe()?;
     let runtime = exe.parent().context("无法定位程序目录")?.to_owned();
     let installed = exe
@@ -784,15 +837,17 @@ fn app_main(args: &[String], paths: Paths, language: &str) -> Result<i32> {
     if args.iter().any(|arg| arg == "--download-models") {
         use std::io::Write;
         let destination = option(args, "--models-dir")?.map(PathBuf::from);
-        let log_root = destination.as_ref().unwrap_or(&paths.state);
-        fs::create_dir_all(log_root)?;
-        let log = option(args, "--download-log")?
-            .map(PathBuf::from)
-            .unwrap_or_else(|| log_root.join("model-download.log"));
-        let file =
-            std::sync::Mutex::new(fs::OpenOptions::new().append(true).create(true).open(log)?);
+        log::info("download", "recognition_setup_requested");
+        let file = option(args, "--download-log")?
+            .map(|path| fs::OpenOptions::new().append(true).create(true).open(path))
+            .transpose()?
+            .map(std::sync::Mutex::new);
         let report = |message: String| {
-            let _ = writeln!(file.lock().unwrap(), "{message}");
+            if let Some(file) = &file {
+                if let Ok(mut file) = file.lock() {
+                    let _ = writeln!(file, "{message}");
+                }
+            }
         };
         let assets = models::recognition();
         let cancel = AtomicBool::new(false);
@@ -802,9 +857,11 @@ fn app_main(args: &[String], paths: Paths, language: &str) -> Result<i32> {
             download::run_cached(&paths.state, &assets, &report, &cancel, &|_, _| {})
         };
         if let Err(e) = result {
+            log::error("download", "recognition_setup_failed");
             report(e.to_string());
             return Ok(1);
         }
+        log::info("download", "recognition_setup_complete");
         report("本地模型已就绪。".into());
         return Ok(0);
     }
@@ -875,6 +932,7 @@ fn app_main(args: &[String], paths: Paths, language: &str) -> Result<i32> {
     let local = !demo && ws.is_none();
     let pcm = option(args, "--pcm-shared")?.map(str::to_owned);
     let standalone = !demo && !host_input;
+    log::info("desktop", format_args!("mode local={local} host_input={host_input} demo={demo}"));
     let (commands, recv) = mpsc::channel();
     let (sender, pending) = mpsc::channel();
     let stop = Arc::new(AtomicBool::new(false));
@@ -935,7 +993,8 @@ fn app_main(args: &[String], paths: Paths, language: &str) -> Result<i32> {
     app.publish(
         json!({"type":"desktop","hostInput":host_input,"demo":demo,"version":VERSION,
         "api":public_endpoint(&app.endpoint).as_str(),"source":address(&app.endpoint,false),
-        "bilibili":BILIBILI, "repository":REPOSITORY,"recentChanges":recent_changes,"thirdParty":THIRD_PARTY}),
+        "bilibili":BILIBILI, "repository":REPOSITORY, "lab":LAB, "website":SOURCE,
+        "recentChanges":recent_changes,"thirdParty":THIRD_PARTY}),
     );
     app.publish(json!({"type":"window","data":app.window}));
     app.publish_spout("", false);
@@ -983,19 +1042,28 @@ fn app_main(args: &[String], paths: Paths, language: &str) -> Result<i32> {
         cancel.store(true, Ordering::Relaxed);
     }
     app.service.shutdown();
+    log::info("desktop", format_args!("shutdown_complete code={code}"));
     Ok(code)
 }
 
 pub fn run() -> i32 {
     let args = env::args().skip(1).collect::<Vec<_>>();
     let paths = paths();
+    if let Ok(paths) = &paths {
+        log::init(&paths.state, "desktop");
+        log::info("desktop", format_args!("startup version={VERSION}"));
+    }
     let language = paths
         .as_ref()
         .map(|paths| read_language(&paths.state))
         .unwrap_or_else(|_| "auto".into());
     match paths.and_then(|paths| app_main(&args, paths, &language)) {
-        Ok(code) => code,
+        Ok(code) => {
+            log::info("desktop", format_args!("exit code={code}"));
+            code
+        }
         Err(error) => {
+            log::error("desktop", "startup_or_command_failed");
             if let Ok(message) = CString::new(error.to_string()) {
                 let title = UiLocale::resolve(&language).text("captionTitle");
                 unsafe { ns_error(title.as_ptr(), message.as_ptr()) };
@@ -1066,6 +1134,9 @@ unsafe extern "C" fn ns_message(app: *mut c_void, mode: i32, text: *const c_char
         Ok(data) => json!({"kind":"reply","id":id,"data":data}),
         Err(error) => {
             let message = error.to_string();
+            if method != "setCaptionGeometry" {
+                log::warn("webview", format_args!("request_failed view={mode}"));
+            }
             app.status(&message);
             json!({"kind":"reply","id":id,"error":message})
         }
@@ -1077,7 +1148,17 @@ unsafe extern "C" fn ns_message(app: *mut c_void, mode: i32, text: *const c_char
 unsafe extern "C" fn ns_spout_status(app: *mut c_void, name: *const c_char, failed: bool) {
     let app = &mut *app.cast::<App>();
     let name = CStr::from_ptr(name).to_string_lossy();
+    if failed {
+        log::warn("spout", "output_failed");
+    } else {
+        log::info("spout", format_args!("sender_active={}", !name.is_empty()));
+    }
     app.publish_spout(&name, failed);
+}
+
+#[no_mangle]
+extern "C" fn ns_log_webview_failure(mode: i32, code: u32) {
+    log::error("webview", format_args!("initialization_failed view={mode} hresult=0x{code:08X}"));
 }
 
 #[no_mangle]
@@ -1095,6 +1176,10 @@ unsafe extern "C" fn ns_drain(app: *mut c_void) {
 #[no_mangle]
 unsafe extern "C" fn ns_editing(app: *mut c_void, settings: bool, hover: bool) {
     let app = &mut *app.cast::<App>();
+    let previous = app.snapshot.get("editing").and_then(|value| value["data"]["settings"].as_bool());
+    if previous.unwrap_or(false) != settings {
+        log::info("desktop", format_args!("settings_visible={settings}"));
+    }
     app.publish(json!({"type":"editing","data":{"settings":settings,"hover":hover}}));
 }
 
@@ -1214,6 +1299,7 @@ unsafe extern "C" fn ns_import(app: *mut c_void, path: *const c_char, apply: boo
     let style_before = app.skins.style();
     match app.skins.import(Path::new(path.as_ref())) {
         Ok(id) => {
+            log::info("skin", "import_complete");
             let selection = if apply {
                 app.request(0, "selectSkin", &json!(id)).map(|_| ())
             } else {

@@ -1,4 +1,5 @@
 use crate::audio::{AudioStream, InputModule};
+use nowsub_state::log;
 use serde_json::{json, Value};
 use std::sync::mpsc::SyncSender;
 
@@ -55,6 +56,17 @@ impl Inputs {
             }
             Some(_) => Err(anyhow::anyhow!("设备列表已变化")),
         };
+        if let Some(selection) = request.selection.as_deref() {
+            let kind = if selection.starts_with("aud-io:") { "aud-io" }
+                else if selection.starts_with("loopback:") { "loopback" } else { "device" };
+            if result.is_ok() {
+                log::info("input", format_args!("selection_opened kind={kind}"));
+            } else {
+                log::warn("input", format_args!("selection_failed kind={kind}"));
+            }
+        } else if result.is_err() {
+            log::warn("input", "enumeration_failed");
+        }
         let _ = request
             .reply
             .try_send(self.snapshot(input, result.err().map(|error| error.to_string())));

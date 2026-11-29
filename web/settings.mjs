@@ -93,6 +93,14 @@ export function mountSettings(host) {
   const thirdParty = document.querySelector('#third-party-notices');
   const version = document.querySelector('#settings-version');
   const recent = document.querySelector('#recent-updates');
+  const checkUpdates = document.querySelector('#check-updates');
+  const updateLink = document.querySelector('#about-update-link');
+  let latestUpdate;
+  function showUpdateLink() {
+    updateLink.hidden = !latestUpdate || !updateLink.hasAttribute('href');
+    if (!updateLink.hidden) updateLink.textContent = t('updateAvailable', '发现新版本 {version}').replace('{version}', latestUpdate);
+  }
+  checkUpdates.addEventListener('click', () => void call('checkUpdates'));
   document.querySelector('#page-about').addEventListener('click', event => {
     const link = event.target.closest('a[href]');
     if (!link) return;
@@ -287,6 +295,7 @@ export function mountSettings(host) {
       renderStyle();
       for (const module of translationModules.values()) renderModule(module);
       updateSkins.updateNames();
+      showUpdateLink();
     }
     showLanguage(confirmedLanguage);
   }
@@ -355,8 +364,16 @@ export function mountSettings(host) {
         }
         if (typeof item.version === 'string') version.textContent = `v${item.version}`;
         if (typeof item.source === 'string') sourceAddress.textContent = item.source;
-        if (typeof item.bilibili === 'string') document.querySelector('#about-bilibili').href = item.bilibili;
-        if (typeof item.repository === 'string') document.querySelector('#about-repo').href = item.repository;
+        for (const [id, url] of [['bilibili', item.bilibili], ['repo', item.repository], ['lab', item.lab]]) {
+          if (typeof url !== 'string') continue;
+          const link = document.getElementById(`about-${id}`);
+          link.href = url;
+          link.querySelector('.about-url').textContent = url;
+        }
+        if (typeof item.website === 'string') {
+          updateLink.href = item.website;
+          showUpdateLink();
+        }
         if (Array.isArray(item.recentChanges)) {
           recent.replaceChildren(...item.recentChanges.map(change => {
             const row = document.createElement('li');
@@ -370,6 +387,12 @@ export function mountSettings(host) {
           readInputs = true;
           void call('getInputs');
         }
+        break;
+      case 'updateCheck':
+        checkUpdates.disabled = Boolean(item.checking);
+        checkUpdates.setAttribute('aria-busy', String(Boolean(item.checking)));
+        latestUpdate = item.latest;
+        showUpdateLink();
         break;
       case 'spout':
         spoutOn = Boolean(item.enabled);

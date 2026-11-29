@@ -53,6 +53,7 @@
     uninstallSkin: id => call("uninstallSkin", id),
     openSkinLink: id => call("openSkinLink", id),
     openAboutLink: url => call("openAboutLink", url),
+    checkUpdates: () => call("checkUpdates"),
     openSkinLocation: id => call("openSkinLocation", id),
     skin: Object.freeze({
       get: () => call("getSkinState"),
