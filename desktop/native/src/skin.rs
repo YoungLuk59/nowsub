@@ -1,10 +1,11 @@
 use anyhow::{ensure, Context, Result};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Map, Value};
+use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
     fs::{self, File},
-    io::{self, Read},
+    io::{self, Cursor, Read},
     path::{Path, PathBuf},
 };
 use zip::ZipArchive;
@@ -12,11 +13,27 @@ use zip::ZipArchive;
 const EXTENSION: &str = ".skin.nowsub";
 const MAX_PACKAGE: u64 = 24 * 1024 * 1024;
 const MAX_COVER: u64 = 768 * 1024;
+const MAX_BACKGROUND: u64 = 45 * 1024;
+const MAX_FONT: u64 = 8 * 1024 * 1024;
+
+struct SkinPackage {
+    manifest: Value,
+    background: Option<String>,
+    font_digest: Option<String>,
+}
+
+struct FontResource {
+    package: PathBuf,
+    route: String,
+}
 
 pub struct Library {
     root: PathBuf,
     settings: Value,
     items: BTreeMap<String, Value>,
+    backgrounds: BTreeMap<String, String>,
+    fonts: BTreeMap<String, FontResource>,
+    served_font: Vec<u8>,
 }
 
 impl Library {
@@ -29,6 +46,9 @@ impl Library {
                 .filter(Value::is_object)
                 .unwrap_or_else(|| json!({"active":"default","values":{}})),
             items: BTreeMap::new(),
+            backgrounds: BTreeMap::new(),
+            fonts: BTreeMap::new(),
+            served_font: Vec::new(),
         };
         library.scan();
         library
@@ -36,6 +56,9 @@ impl Library {
 
     fn scan(&mut self) {
         self.items.clear();
+        self.backgrounds.clear();
+        self.fonts.clear();
+        self.served_font.clear();
         self.items.insert(
             "default".into(),
             json!({
@@ -50,7 +73,13 @@ impl Library {
             if !file.file_type().is_ok_and(|t| t.is_file()) {
                 continue;
             }
-            let Ok(skin) = read(&file.path()) else {
+            let path = file.path();
+            let Ok(SkinPackage {
+                manifest: skin,
+                background,
+                font_digest,
+            }) = read_package(&path)
+            else {
                 continue;
             };
             let id = skin["id"].as_str().unwrap().to_owned();
@@ -60,6 +89,20 @@ impl Library {
                 .is_some_and(|old| version(&old["version"]) >= version(&skin["version"]))
             {
                 continue;
+            }
+            self.backgrounds.remove(&id);
+            if let Some(background) = background {
+                self.backgrounds.insert(id.clone(), background);
+            }
+            self.fonts.remove(&id);
+            if let Some(digest) = font_digest {
+                self.fonts.insert(
+                    id.clone(),
+                    FontResource {
+                        package: path,
+                        route: format!("/skin-font/{digest}.woff2"),
+                    },
+                );
             }
             self.items.insert(id, skin);
         }
@@ -114,6 +157,36 @@ impl Library {
             return Ok(());
         }
         anyhow::bail!("无法为皮肤分配文件名")
+    }
+
+    pub fn desktop_font(&self, style: &Value) -> Option<String> {
+        let id = self.active();
+        let resource = self.fonts.get(id)?;
+        let skin = &self.items[id];
+        if style["font"] != skin["style"]["font"] || style["fontFile"] != skin["fontFile"] {
+            return None;
+        }
+        Some(format!("https://app.nowsub.invalid{}", resource.route))
+    }
+
+    pub fn font_bytes(&mut self, route: &str) -> Option<&[u8]> {
+        let id = self.active();
+        let resource = self.fonts.get(id).filter(|font| font.route == route)?;
+        let entry = self.items[id]["fontResource"].as_str()?;
+        let mut zip = ZipArchive::new(File::open(&resource.package).ok()?).ok()?;
+        let bytes = contents(&mut zip, entry, MAX_FONT).ok()?;
+        let digest = format!("{:x}", Sha256::digest(&bytes));
+        if route != format!("/skin-font/{digest}.woff2") {
+            return None;
+        }
+        self.served_font = bytes;
+        Some(&self.served_font)
+    }
+
+    pub fn restore_style(&self) -> bool {
+        self.settings["active"]
+            .as_str()
+            .is_some_and(|id| id != "default")
     }
 
     fn active(&self) -> &str {
@@ -199,6 +272,7 @@ impl Library {
         if let Some(base) = skin["style"].as_object() {
             style.as_object_mut().unwrap().extend(base.clone());
         }
+        style["backgroundImage"] = json!(self.backgrounds.get(self.active()));
         let values = self.values();
         if let Some(fields) = skin["settings"].as_array() {
             for field in fields {
@@ -212,11 +286,20 @@ impl Library {
                 }
             }
         }
+        style["fontFile"] = if style["font"] == skin["style"]["font"] {
+            skin["fontFile"].clone()
+        } else {
+            Value::Null
+        };
         style
     }
 }
 
 pub fn read(file: &Path) -> Result<Value> {
+    read_package(file).map(|package| package.manifest)
+}
+
+fn read_package(file: &Path) -> Result<SkinPackage> {
     ensure!(
         file.file_name()
             .and_then(|name| name.to_str())
@@ -263,16 +346,60 @@ pub fn read(file: &Path) -> Result<Value> {
     let cover = skin["preview"].as_str().context("皮肤缺少矩形封面文件")?;
     ensure!(cover.ends_with(".png"), "皮肤封面需为 PNG");
     let png = contents(&mut zip, cover, MAX_COVER)?;
-    ensure!(
-        png.len() > 33 && &png[..8] == b"\x89PNG\r\n\x1a\n" && &png[12..16] == b"IHDR",
-        "皮肤封面 PNG 无效"
-    );
-    let width = u32::from_be_bytes(png[16..20].try_into().unwrap());
-    let height = u32::from_be_bytes(png[20..24].try_into().unwrap());
+    let (width, height) = png_dimensions(&png).context("皮肤封面 PNG 无效")?;
     ensure!(
         height > 0 && width > height && width <= 2048 && height <= 1536,
         "皮肤封面需为横向矩形"
     );
+    let background = if !skin["background"].is_null() {
+        let path = skin["background"].as_str().context("字幕背景文件名无效")?;
+        ensure!(path.ends_with(".png"), "字幕背景需为 PNG");
+        let image = contents(&mut zip, path, MAX_BACKGROUND)?;
+        let (width, height) = png_dimensions(&image).context("字幕背景 PNG 无效")?;
+        ensure!(
+            height > 0 && width > height && width <= 2048 && height <= 512,
+            "字幕背景需为横向矩形，且不超过 2048 × 512"
+        );
+        let decoder = png::Decoder::new(Cursor::new(&image));
+        let mut reader = decoder.read_info().context("字幕背景 PNG 无效")?;
+        let mut pixels = vec![0; reader.output_buffer_size().context("字幕背景 PNG 过大")?];
+        reader
+            .next_frame(&mut pixels)
+            .context("字幕背景 PNG 无效")?;
+        reader.finish().context("字幕背景 PNG 无效")?;
+        Some(format!("data:image/png;base64,{}", STANDARD.encode(image)))
+    } else {
+        None
+    };
+    let font_digest = if !skin["fontResource"].is_null() {
+        let path = skin["fontResource"]
+            .as_str()
+            .context("皮肤字体文件名无效")?;
+        ensure!(
+            path.ends_with(".woff2") && nonempty(&skin["style"]["font"], 100),
+            "包内字体需为 WOFF2，并指定字体名称"
+        );
+        let font = contents(&mut zip, path, MAX_FONT)?;
+        ensure!(
+            font.len() >= 48
+                && &font[..4] == b"wOF2"
+                && u32::from_be_bytes(font[8..12].try_into().unwrap()) as usize == font.len()
+                && u16::from_be_bytes(font[12..14].try_into().unwrap()) > 0,
+            "皮肤字体 WOFF2 无效"
+        );
+        Some(format!("{:x}", Sha256::digest(font)))
+    } else {
+        None
+    };
+    if !skin["fontFile"].is_null() {
+        ensure!(
+            nonempty(&skin["fontFile"], 1024)
+                && skin["fontFile"].as_str().unwrap().len() <= 1024
+                && safe_link(&skin["fontFile"])
+                && nonempty(&skin["style"]["font"], 100),
+            "皮肤字体需指定字体名称和 HTTPS 文件链接"
+        );
+    }
     if skin["settings"].is_null() {
         skin["settings"] = json!([]);
     }
@@ -313,7 +440,21 @@ pub fn read(file: &Path) -> Result<Value> {
         );
     }
     skin["cover"] = json!(format!("data:image/png;base64,{}", STANDARD.encode(png)));
-    Ok(skin)
+    Ok(SkinPackage {
+        manifest: skin,
+        background,
+        font_digest,
+    })
+}
+
+fn png_dimensions(png: &[u8]) -> Option<(u32, u32)> {
+    if png.len() <= 33 || &png[..8] != b"\x89PNG\r\n\x1a\n" || &png[12..16] != b"IHDR" {
+        return None;
+    }
+    Some((
+        u32::from_be_bytes(png[16..20].try_into().ok()?),
+        u32::from_be_bytes(png[20..24].try_into().ok()?),
+    ))
 }
 
 fn valid_style(key: &str, value: &Value) -> bool {
@@ -403,4 +544,77 @@ fn version(value: &Value) -> Option<[u32; 3]> {
         parts.next()?.parse().ok()?,
     ];
     parts.next().is_none().then_some(numbers)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+    use zip::{write::SimpleFileOptions, ZipWriter};
+
+    #[test]
+    fn imported_skin_serves_its_bundled_font_and_clears_on_switch() -> Result<()> {
+        let root = std::env::temp_dir().join(format!("nowsub-skin-{}", std::process::id()));
+        fs::create_dir(&root)?;
+        let source = root.join("sample.skin.nowsub");
+        let assets = [
+            (
+                "manifest.json",
+                include_bytes!("../../../skins/strawberry-milk/manifest.json").as_slice(),
+            ),
+            (
+                "cover.png",
+                include_bytes!("../../../skins/strawberry-milk/cover.png").as_slice(),
+            ),
+            (
+                "dialogue.png",
+                include_bytes!("../../../skins/strawberry-milk/dialogue.png").as_slice(),
+            ),
+            (
+                "KNMaiyuan-Regular.woff2",
+                include_bytes!("../../../skins/strawberry-milk/KNMaiyuan-Regular.woff2").as_slice(),
+            ),
+        ];
+        let mut archive = ZipWriter::new(File::create(&source)?);
+        for (name, bytes) in assets {
+            archive.start_file(name, SimpleFileOptions::default())?;
+            archive.write_all(bytes)?;
+        }
+        archive.finish()?;
+        let state = root.join("state");
+        let mut library = Library::open(&state);
+        library.import(&source)?;
+        library.import(&source)?;
+        assert!(source.is_file());
+        let mut imports = fs::read_dir(state.join("skins"))?.collect::<io::Result<Vec<_>>>()?;
+        assert_eq!(imports.len(), 2);
+        let id = "nowsub.strawberry-milk";
+        library.select(id)?;
+        let style = library.style();
+        assert!(style["backgroundImage"]
+            .as_str()
+            .unwrap()
+            .starts_with("data:image/png;base64,"));
+        assert!(style["fontFile"]
+            .as_str()
+            .unwrap()
+            .starts_with("https://cdn.jsdelivr.net/"));
+        let font_url = library.desktop_font(&style).unwrap();
+        let route = font_url.strip_prefix("https://app.nowsub.invalid").unwrap();
+        assert_eq!(library.font_bytes(route), Some(assets[3].1));
+        library.select("default")?;
+        assert_eq!(library.style()["backgroundImage"], Value::Null);
+        assert_eq!(library.style()["fontFile"], Value::Null);
+        assert!(library.desktop_font(&style).is_none());
+        assert!(library.font_bytes(route).is_none());
+        for file in imports.drain(..) {
+            fs::remove_file(file.path())?;
+        }
+        fs::remove_dir(state.join("skins"))?;
+        fs::remove_file(state.join("skin-settings.json"))?;
+        fs::remove_dir(state)?;
+        fs::remove_file(source)?;
+        fs::remove_dir(root)?;
+        Ok(())
+    }
 }

@@ -17,11 +17,6 @@
 
   <template id="settings">
     <main class="settings">
-      <header class="settings-header">
-        <h1 id="settings-title">识别与翻译</h1>
-        <button type="button" data-action="hide" aria-label="关闭设置" title="关闭设置">×</button>
-      </header>
-
       <div class="settings-grid">
         <nav class="settings-nav" aria-label="设置页面">
           <div class="settings-brand"><img src="/nowsub-icon.png" alt="" width="22" height="22">NowSub</div>
@@ -34,6 +29,10 @@
           <button type="button" data-page="about" data-title="NowSub" aria-controls="page-about">关于</button>
         </nav>
         <div class="settings-content">
+          <header class="settings-header">
+            <h1 id="settings-title">识别与翻译</h1>
+            <button type="button" data-action="hide" aria-label="关闭设置" title="关闭设置">×</button>
+          </header>
         <section class="recognition" id="page-general" aria-label="识别与翻译">
           <label id="input-row" class="setting-row" for="input-device">
             <span>输入设备</span>

@@ -5,10 +5,15 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+pub const MAX_STYLE_MESSAGE: usize = 64 * 1024;
+const MAX_BACKGROUND_URL: usize = 60 * 1024 + "data:image/png;base64,".len();
+
 #[derive(Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CaptionStyle {
     font: Option<String>,
+    font_file: Option<String>,
+    background_image: Option<String>,
     size: f64,
     hold: f64,
     outline: f64,
@@ -24,6 +29,8 @@ impl Default for CaptionStyle {
     fn default() -> Self {
         Self {
             font: None,
+            font_file: None,
+            background_image: None,
             size: 50.0,
             hold: 4.0,
             outline: 8.0,
@@ -40,15 +47,54 @@ impl Default for CaptionStyle {
 impl CaptionStyle {
     fn apply(&mut self, patch: &Value) -> bool {
         let before = self.clone();
+        let manual_font = patch.get("fontFile").is_none();
         match &patch["font"] {
-            Value::Null if patch.get("font").is_some() => self.font = None,
+            Value::Null if patch.get("font").is_some() => {
+                self.font = None;
+                if manual_font {
+                    self.font_file = None;
+                }
+            }
+
             Value::String(name) => {
                 let name = name.trim();
                 if name.len() <= 120 && !name.chars().any(char::is_control) {
                     self.font = (!name.is_empty()).then(|| name.into());
+                    if manual_font {
+                        self.font_file = None;
+                    }
                 }
             }
             _ => {}
+        }
+        if let Some(value) = patch.get("fontFile") {
+            if value.is_null() {
+                self.font_file = None;
+            } else if let Some(url) = value.as_str().filter(|url| {
+                url.len() <= 1024
+                    && url.starts_with("https://")
+                    && !url.chars().any(|ch| ch.is_whitespace() || ch.is_control())
+            }) {
+                self.font_file = Some(url.into());
+            }
+        }
+        if let Some(value) = patch.get("backgroundImage") {
+            if value.is_null() {
+                self.background_image = None;
+            } else if let Some(url) = value.as_str().filter(|url| {
+                url.len() <= MAX_BACKGROUND_URL
+                    && url
+                        .strip_prefix("data:image/png;base64,")
+                        .is_some_and(|data| {
+                            !data.is_empty()
+                                && data.bytes().all(|byte| {
+                                    byte.is_ascii_alphanumeric()
+                                        || matches!(byte, b'+' | b'/' | b'=')
+                                })
+                        })
+            }) {
+                self.background_image = Some(url.into());
+            }
         }
         for (key, field, min, max) in [
             ("size", &mut self.size, 12.0, 150.0),
@@ -110,7 +156,7 @@ impl StyleState {
         if let Some(bytes) = path
             .as_deref()
             .and_then(|path| fs::read(path).ok())
-            .filter(|bytes| bytes.len() <= 4096)
+            .filter(|bytes| bytes.len() <= MAX_STYLE_MESSAGE)
         {
             if let Ok(patch) = serde_json::from_slice(&bytes) {
                 value.apply(&patch);

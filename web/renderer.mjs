@@ -146,6 +146,41 @@ export function createRenderer(container, raster = container.querySelector('#ras
   let backend;
   let previous;
   let initialized = false;
+  let imageSource;
+  let background;
+  let fontSource;
+  let fontFace;
+  let fontSerial = 0;
+
+  function updateAssets(style) {
+    if (imageSource !== style.backgroundImage) {
+      imageSource = style.backgroundImage;
+      background = null;
+      if (imageSource) {
+        const image = new Image();
+        const source = imageSource;
+        image.onload = () => {
+          if (source !== imageSource) return;
+          background = image;
+          draw(...previous);
+        };
+        image.src = source;
+      }
+    }
+    if (fontSource === style.fontFile) return;
+    fontSource = style.fontFile;
+    const serial = ++fontSerial;
+    if (fontFace) document.fonts.delete(fontFace);
+    fontFace = null;
+    if (!fontSource || typeof FontFace !== 'function' || !document.fonts) return;
+    const face = new FontFace(`NowSubSkin${serial}`, `url(${JSON.stringify(fontSource)})`, { weight: '700' });
+    void face.load().then(loaded => {
+      if (serial !== fontSerial) return;
+      document.fonts.add(loaded);
+      fontFace = loaded;
+      draw(...previous);
+    }).catch(() => { /* The local font will continue to render live captions. */ });
+  }
 
   function present(filled) {
     if (!backend || backend.gl.isContextLost() || raster.width > backend.limit || raster.height > backend.limit) {
@@ -177,6 +212,7 @@ export function createRenderer(container, raster = container.querySelector('#ras
 
   function draw(captions, style) {
     previous = [captions, style];
+    updateAssets(style);
     const texts = captions.filter(Boolean);
     const { width, height } = container.getBoundingClientRect();
     const dpr = window.devicePixelRatio || 1;
@@ -196,8 +232,10 @@ export function createRenderer(container, raster = container.querySelector('#ras
     }
 
     const padding = style.outline / 2 + style.blur * 2 + 6;
-    const limit = Math.max(1, Math.min(860, width * .92) - padding * 2);
-    const family = style.font ? `${JSON.stringify(style.font)}, system-ui, sans-serif` : 'system-ui, sans-serif';
+    const panelWidth = Math.min(1080, width * .94);
+    const limit = Math.max(1, (background ? panelWidth * .65 : Math.min(860, width * .92)) - padding * 2);
+    const family = [fontFace?.family, style.font && JSON.stringify(style.font), 'system-ui', 'sans-serif']
+      .filter(Boolean).join(', ');
     const layout = scale => texts.map((text, index) => {
       const size = style.size * scale * (index === 0 ? 1 : .72);
       const font = `700 ${size}px ${family}`;
@@ -209,13 +247,31 @@ export function createRenderer(container, raster = container.querySelector('#ras
     let scale = 1;
     let groups = layout(scale);
     const gap = style.size * .18 * (texts.length - 1);
-    const totalHeight = groups.reduce((total, group) => total + group.size * 1.18 * group.lines.length, gap);
-    const availableHeight = Math.max(1, height * .90 - padding * 2 - 32);
+    const textHeight = () => groups.reduce(
+      (total, group) => total + group.size * 1.18 * group.lines.length, gap * scale);
+    const totalHeight = textHeight();
+    const availableHeight = Math.max(1, background
+      ? height * .62 - padding * 2
+      : height * .90 - padding * 2 - 32);
     if (totalHeight > availableHeight) {
       scale = availableHeight / totalHeight;
       groups = layout(scale);
     }
-    const left = width * .5;
+    let left = width * .5;
+    let baseline = height * .93 - padding;
+    if (background) {
+      const panelHeight = Math.min(height * .92, Math.max(
+        panelWidth * background.naturalHeight / background.naturalWidth,
+        (textHeight() + padding * 2) / .70,
+      ));
+      const panelLeft = (width - panelWidth) / 2;
+      const panelTop = height * .96 - panelHeight;
+      context.setTransform(dpr, 0, 0, dpr, 0, 0);
+      context.drawImage(background, panelLeft, panelTop, panelWidth, panelHeight);
+      left = panelLeft + panelWidth * .525;
+      baseline = panelTop + panelHeight * .53 + (textHeight() - gap * scale) / 2
+        - groups[0].size * .12;
+    }
     const paint = (ctx, fill, outline) => {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.textAlign = 'center';
@@ -223,7 +279,7 @@ export function createRenderer(container, raster = container.querySelector('#ras
       ctx.lineJoin = 'round';
       ctx.strokeStyle = outline;
       ctx.fillStyle = fill;
-      let y = height * .93 - padding;
+      let y = baseline;
       for (let groupIndex = groups.length - 1; groupIndex >= 0; groupIndex--) {
         const { font, lines, size, spacing } = groups[groupIndex];
         ctx.font = font;

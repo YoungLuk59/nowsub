@@ -88,7 +88,12 @@ fn send_notice(out: &mpsc::Sender<Notice>, event: Notice) {
 }
 
 impl App {
-    fn publish(&mut self, message: Value) {
+    fn publish(&mut self, mut message: Value) {
+        if message["type"] == "style" {
+            if let Some(url) = self.skins.desktop_font(&message["data"]) {
+                message["data"]["fontFile"] = json!(url);
+            }
+        }
         if let Some(key) = message["type"].as_str() {
             self.snapshot.insert(key.to_owned(), message.clone());
         }
@@ -116,6 +121,9 @@ impl App {
         self.publish(json!({"type":"skins","data":self.skins.snapshot()}));
         if apply {
             let style = self.skins.style();
+            if self.demo {
+                self.demo_style = style.as_object().cloned().unwrap_or_default();
+            }
             self.command(json!({"type":"set_style","data":style}));
             self.publish(json!({"type":"style","data":style}));
         }
@@ -257,6 +265,9 @@ impl App {
                 );
                 if self.demo {
                     self.demo_style.extend(object.clone());
+                    if object.contains_key("font") {
+                        self.demo_style.insert("fontFile".into(), Value::Null);
+                    }
                     self.publish(json!({"type":"style","data":self.demo_style}));
                 } else {
                     self.command(json!({"type":"set_style","data":argument}));
@@ -566,7 +577,7 @@ fn app_main(args: &[String], paths: Paths) -> Result<i32> {
         "thirdParty":include_str!("../../../THIRD-PARTY.md")}),
     );
     app.publish(json!({"type":"window","data":app.window}));
-    let apply_skin = app.skins.snapshot()["active"] != "default";
+    let apply_skin = app.skins.restore_style();
     app.publish_skins(apply_skin);
     app.publish(json!({"type":"language","lang":"auto"}));
     if demo {
@@ -636,9 +647,14 @@ fn asset(path: &str) -> Option<&'static [u8]> {
 }
 
 #[no_mangle]
-unsafe extern "C" fn ns_asset(path: *const c_char, size: *mut usize) -> *const u8 {
+unsafe extern "C" fn ns_asset(app: *mut c_void, path: *const c_char, size: *mut usize) -> *const u8 {
     if let Ok(path) = CStr::from_ptr(path).to_str() {
-        if let Some(bytes) = asset(path) {
+        let bytes = if path.starts_with("/skin-font/") {
+            (&mut *app.cast::<App>()).skins.font_bytes(path)
+        } else {
+            asset(path)
+        };
+        if let Some(bytes) = bytes {
             *size = bytes.len();
             return bytes.as_ptr();
         }
@@ -778,9 +794,10 @@ unsafe extern "C" fn ns_restart(app: *mut c_void) {
 unsafe extern "C" fn ns_import(app: *mut c_void, path: *const c_char) {
     let app = &mut *app.cast::<App>();
     let path = CStr::from_ptr(path).to_string_lossy();
+    let style_before = app.skins.style();
     match app.skins.import(Path::new(path.as_ref())) {
         Ok(()) => {
-            app.publish_skins(false);
+            app.publish_skins(style_before != app.skins.style());
             app.publish(json!({"type":"feedback","data":"已导入字幕皮肤"}));
         }
         Err(error) => app.publish(json!({"type":"feedback","data":error.to_string()})),

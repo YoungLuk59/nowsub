@@ -1,5 +1,5 @@
 export const defaultStyle = Object.freeze({
-  font: null, size: 50, hold: 4, outline: 8, shadow: 55, blur: 5, distance: 3,
+  font: null, fontFile: null, backgroundImage: null, size: 50, hold: 4, outline: 8, shadow: 55, blur: 5, distance: 3,
   textColor: '#ffffff', outlineColor: '#000000', letterSpacing: 1.1,
 });
 
@@ -16,6 +16,19 @@ export function mergeStyle(current, update) {
   }
   if (update.font === null || (typeof update.font === 'string' && update.font.length <= 100)) {
     result.font = update.font?.trim() || null;
+    if (!('fontFile' in update)) result.fontFile = null;
+  }
+  if (update.fontFile === null) result.fontFile = null;
+  if (typeof update.fontFile === 'string' && update.fontFile.length <= 1024) {
+    try {
+      const url = new URL(update.fontFile);
+      if (url.protocol === 'https:' && !url.username && !url.password) result.fontFile = url.href;
+    } catch { /* Keep the previous font resource. */ }
+  }
+  if (update.backgroundImage === null) result.backgroundImage = null;
+  if (typeof update.backgroundImage === 'string' && update.backgroundImage.length <= 60 * 1024 + 22
+      && /^data:image\/png;base64,[a-z\d+/]+={0,2}$/i.test(update.backgroundImage)) {
+    result.backgroundImage = update.backgroundImage;
   }
   for (const key of ['textColor', 'outlineColor']) {
     if (typeof update[key] === 'string' && /^#[a-f\d]{6}$/i.test(update[key])) {

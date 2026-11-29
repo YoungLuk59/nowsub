@@ -5,6 +5,7 @@
 #include <windows.h>
 #include <windowsx.h>
 #include <dcomp.h>
+#include <dwmapi.h>
 #include <commdlg.h>
 #include <shellapi.h>
 #include <shlwapi.h>
@@ -28,7 +29,7 @@ extern "C" void ns_import(void*, const char*);
 extern "C" void ns_editing(void*, bool, bool);
 extern "C" void ns_menu_items(void*, void*, void (*)(void*, int, const char*, const char*, bool, bool));
 extern "C" void ns_menu_command(void*, const char*);
-extern "C" const unsigned char* ns_asset(const char*, size_t*);
+extern "C" const unsigned char* ns_asset(void*, const char*, size_t*);
 
 namespace {
 constexpr UINT Wake = WM_APP + 1, Tray = WM_APP + 2, ImportSkin = WM_APP + 3, Editing = WM_APP + 4;
@@ -44,11 +45,32 @@ void set_topmost(HWND hwnd, bool enabled) {
     SetWindowPos(hwnd, enabled ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0, ZOrderOnly);
 }
 
-RECT settings_extent(HWND hwnd, UINT dpi, int width, int height) {
-    RECT rect{0, 0, MulDiv(width, dpi, 96), MulDiv(height, dpi, 96)};
-    AdjustWindowRectExForDpi(&rect, static_cast<DWORD>(GetWindowLongPtrW(hwnd, GWL_STYLE)), FALSE,
-        static_cast<DWORD>(GetWindowLongPtrW(hwnd, GWL_EXSTYLE)), dpi);
-    return rect;
+constexpr int SettingsEdge = 4;
+
+RECT settings_extent(UINT dpi, int width, int height) {
+    const int edge = MulDiv(SettingsEdge, dpi, 96);
+    return {0, 0, MulDiv(width, dpi, 96) + 2 * edge, MulDiv(height, dpi, 96) + 2 * edge};
+}
+
+LRESULT settings_hit_test(HWND hwnd, LPARAM point) {
+    RECT bounds{};
+    GetWindowRect(hwnd, &bounds);
+    const int x = GET_X_LPARAM(point), y = GET_Y_LPARAM(point);
+    const UINT dpi = GetDpiForWindow(hwnd);
+    const int edge = MulDiv(SettingsEdge, dpi, 96), corner = MulDiv(12, dpi, 96);
+    const bool left = x < bounds.left + edge, right = x >= bounds.right - edge;
+    const bool top = y < bounds.top + edge, bottom = y >= bounds.bottom - edge;
+    if (left || right) {
+        if (y < bounds.top + corner) return left ? HTTOPLEFT : HTTOPRIGHT;
+        if (y >= bounds.bottom - corner) return left ? HTBOTTOMLEFT : HTBOTTOMRIGHT;
+        return left ? HTLEFT : HTRIGHT;
+    }
+    if (top || bottom) {
+        if (x < bounds.left + corner) return top ? HTTOPLEFT : HTBOTTOMLEFT;
+        if (x >= bounds.right - corner) return top ? HTTOPRIGHT : HTBOTTOMRIGHT;
+        return top ? HTTOP : HTBOTTOM;
+    }
+    return HTCLIENT;
 }
 
 std::wstring wide(const char* value) {
@@ -78,10 +100,12 @@ struct View {
     HWND hwnd{};
     unsigned generation{};
     bool wanted{}, ready{}, pending{};
-    bool locked{}, through{};
+    bool locked{}, through{}, settings_clip{};
     bool drag_pending{}, resizing{};
     POINT pressed{};
     RECT initial_bounds{};
+    SIZE settings_region_size{};
+    UINT settings_region_dpi{};
     ComPtr<ICoreWebView2Controller> controller;
     ComPtr<ICoreWebView2CompositionController> composition;
     ComPtr<ICoreWebView2> web;
@@ -93,7 +117,23 @@ struct View {
     }
     void resize() {
         RECT rect{};
-        if (controller && GetClientRect(hwnd, &rect)) controller->put_Bounds(rect);
+        if (!GetClientRect(hwnd, &rect)) return;
+        if (mode) {
+            const UINT dpi = GetDpiForWindow(hwnd);
+            if (settings_clip && rect.right > 0 && rect.bottom > 0
+                && (dpi != settings_region_dpi || rect.right != settings_region_size.cx
+                    || rect.bottom != settings_region_size.cy)) {
+                settings_region_size = {rect.right, rect.bottom};
+                settings_region_dpi = dpi;
+                const int diameter = MulDiv(14, dpi, 96);
+                auto region = CreateRoundRectRgn(0, 0, rect.right + 1, rect.bottom + 1, diameter, diameter);
+                if (region && !SetWindowRgn(hwnd, region, TRUE)) DeleteObject(region);
+            }
+            const int edge = MulDiv(SettingsEdge, dpi, 96);
+            InflateRect(&rect, -edge, -edge);
+            InvalidateRect(hwnd, nullptr, FALSE);
+        }
+        if (controller && !IsRectEmpty(&rect)) controller->put_Bounds(rect);
     }
     void release() {
         ++generation;
@@ -169,14 +209,37 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpar
     if (!view) return DefWindowProcW(hwnd, message, wparam, lparam);
     auto& host = *view->host;
     switch (message) {
+    case WM_NCCALCSIZE:
+        if (view->mode) return 0;
+        break;
     case WM_ERASEBKGND: return 1;
+    case WM_PAINT:
+        if (view->mode) {
+            PAINTSTRUCT paint{};
+            HDC dc = BeginPaint(hwnd, &paint);
+            RECT bounds{};
+            GetClientRect(hwnd, &bounds);
+            const int edge = MulDiv(SettingsEdge, GetDpiForWindow(hwnd), 96);
+            SetDCBrushColor(dc, RGB(21, 22, 22));
+            auto brush = static_cast<HBRUSH>(GetStockObject(DC_BRUSH));
+            FillRect(dc, &paint.rcPaint, brush);
+            for (int i = 0; i < edge; ++i) {
+                const int shade = 25 + 28 * i / edge;
+                SetDCBrushColor(dc, RGB(shade, shade + 2, shade + 2));
+                FrameRect(dc, &bounds, brush);
+                InflateRect(&bounds, -1, -1);
+            }
+            EndPaint(hwnd, &paint);
+            return 0;
+        }
+        break;
     case WM_SIZE: view->resize(); return 0;
     case WM_MOVE:
         if (view->controller) view->controller->NotifyParentWindowPositionChanged();
         return 0;
     case WM_GETMINMAXINFO:
         if (view->mode) {
-            const auto rect = settings_extent(hwnd, GetDpiForWindow(hwnd), 360, 400);
+            const auto rect = settings_extent(GetDpiForWindow(hwnd), 360, 400);
             auto info = reinterpret_cast<MINMAXINFO*>(lparam);
             info->ptMinTrackSize = {rect.right-rect.left, rect.bottom-rect.top};
             return 0;
@@ -194,6 +257,7 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpar
         if (!view->mode && (wparam == VK_TAB || wparam == VK_SPACE)) { host.open(host.settings, true); return 0; }
         break;
     case WM_NCHITTEST:
+        if (view->mode) return settings_hit_test(hwnd, lparam);
         if (!view->mode) {
             if (view->through) return HTTRANSPARENT;
             if (!view->locked && (host.settings.wanted || host.hovering_caption)) {
@@ -379,7 +443,7 @@ void Host::open(View& view, bool active) {
         RECT anchor{};
         GetWindowRect(caption.hwnd, &anchor);
         const UINT dpi = GetDpiForWindow(caption.hwnd);
-        const auto extent = settings_extent(view.hwnd, dpi, 860, 720);
+        const auto extent = settings_extent(dpi, 860, 720);
         const int width = extent.right-extent.left, height = extent.bottom-extent.top;
         MONITORINFO monitor{sizeof(monitor)};
         GetMonitorInfoW(MonitorFromWindow(caption.hwnd, MONITOR_DEFAULTTONEAREST), &monitor);
@@ -510,15 +574,15 @@ HRESULT Host::init(View& view, unsigned serial, ICoreWebView2Controller* control
             auto path = uri.substr(prefix.size());
             if (auto query = path.find('?'); query != std::string::npos) path.resize(query);
             size_t size{};
-            const auto bytes = ns_asset(path.c_str(), &size);
+            const auto bytes = ns_asset(app, path.c_str(), &size);
             ComPtr<IStream> stream;
             if (bytes) stream.Attach(SHCreateMemStream(bytes, static_cast<UINT>(size)));
             auto ext = path.substr(path.find_last_of('.') == std::string::npos ? path.size() : path.find_last_of('.'));
             const wchar_t* mime = ext == ".mjs" ? L"text/javascript; charset=utf-8"
                 : ext == ".css" ? L"text/css; charset=utf-8" : ext == ".svg" ? L"image/svg+xml"
-                : ext == ".png" ? L"image/png" : L"text/html; charset=utf-8";
+                : ext == ".png" ? L"image/png" : ext == ".woff2" ? L"font/woff2" : L"text/html; charset=utf-8";
             std::wstring headers = L"Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\n"
-                L"Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; base-uri 'none'; form-action 'none'\r\nContent-Type: ";
+                L"Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src https:; base-uri 'none'; form-action 'none'\r\nContent-Type: ";
             headers += mime;
             ComPtr<ICoreWebView2WebResourceResponse> response;
             if (SUCCEEDED(environment->CreateWebResourceResponse(stream.Get(), bytes ? 200 : 404, bytes ? L"OK" : L"Not Found", headers.c_str(), &response)))
@@ -536,7 +600,7 @@ HRESULT Host::init(View& view, unsigned serial, ICoreWebView2Controller* control
             return S_OK;
         }).Get(), &token);
     size_t bridge_size{};
-    auto bridge = ns_asset("/desktop-bridge", &bridge_size);
+    auto bridge = ns_asset(app, "/desktop-bridge", &bridge_size);
     auto script = wide(std::string(reinterpret_cast<const char*>(bridge), bridge_size).c_str());
     view.resize();
     control->put_IsVisible(TRUE);
@@ -552,7 +616,7 @@ void center(HWND hwnd, int logical_width, int logical_height, bool settings = fa
     RECT area{};
     SystemParametersInfoW(SPI_GETWORKAREA, 0, &area, 0);
     const UINT dpi = GetDpiForWindow(hwnd);
-    const auto extent = settings ? settings_extent(hwnd, dpi, logical_width, logical_height)
+    const auto extent = settings ? settings_extent(dpi, logical_width, logical_height)
         : RECT{0, 0, MulDiv(logical_width, dpi, 96), MulDiv(logical_height, dpi, 96)};
     const int width = extent.right-extent.left, height = extent.bottom-extent.top;
     SetWindowPos(hwnd, nullptr, (area.left+area.right-width)/2, (area.top+area.bottom-height)/2,
@@ -595,6 +659,13 @@ extern "C" int ns_run(void* app, const char* runtime, const char* state, bool st
             CoUninitialize();
             return 1;
         }
+        const DWM_WINDOW_CORNER_PREFERENCE corners = DWMWCP_ROUNDSMALL;
+        host.settings.settings_clip = FAILED(DwmSetWindowAttribute(
+            host.settings.hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &corners, sizeof(corners)));
+        const COLORREF no_system_border = DWMWA_COLOR_NONE;
+        DwmSetWindowAttribute(host.settings.hwnd, DWMWA_BORDER_COLOR, &no_system_border, sizeof(no_system_border));
+        const MARGINS shadow{1, 1, 1, 1};
+        DwmExtendFrameIntoClientArea(host.settings.hwnd, &shadow);
         center(host.caption.hwnd, 900, 300);
         center(host.settings.hwnd, 860, 720, true);
         running = &host;

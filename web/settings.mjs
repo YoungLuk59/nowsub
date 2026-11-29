@@ -16,6 +16,7 @@ export function mountSettings(host) {
   const controls = [...document.querySelectorAll('[data-style]')];
   const navigation = document.querySelector('.settings-nav');
   const title = document.querySelector('#settings-title');
+  const panel = document.querySelector('.settings-content');
   const apiAddress = document.querySelector('#settings-api-address');
   const sourceAddress = document.querySelector('#settings-source-address');
   const thirdParty = document.querySelector('#third-party-notices');
@@ -32,6 +33,7 @@ export function mountSettings(host) {
     const selected = event.target.closest('[data-page]');
     if (!selected || selected.hasAttribute('aria-current')) return;
     title.textContent = selected.dataset.title;
+    panel.scrollTop = 0;
     for (const option of navigation.querySelectorAll('[data-page]')) {
       const current = option === selected;
       if (current) option.setAttribute('aria-current', 'page');
@@ -132,6 +134,7 @@ export function mountSettings(host) {
   if (typeof host.moveWindow === 'function') {
     document.querySelector('.settings').addEventListener('pointerdown', event => {
       if (event.button !== 0 || event.target.closest('button, a, input, select, textarea, label, code, pre, summary, [contenteditable]')) return;
+      if (event.target === panel && event.offsetX >= panel.clientWidth) return;
       event.preventDefault();
       void call('moveWindow');
     });

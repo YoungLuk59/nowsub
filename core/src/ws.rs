@@ -15,7 +15,7 @@ use tungstenite::handshake::{HandshakeError, MidHandshake};
 use tungstenite::protocol::WebSocketConfig;
 use tungstenite::{Error, Message, WebSocket};
 
-use crate::caption_style::StyleState;
+use crate::caption_style::{StyleState, MAX_STYLE_MESSAGE};
 use crate::cli::LIVE_LANGUAGES;
 use crate::control::{self, Command, TranslationRequest};
 use crate::input_control::Request as InputRequest;
@@ -265,6 +265,12 @@ impl Client {
         latest: Option<&LatestCaption>,
         language: Option<LanguageState>,
     ) -> Option<Self> {
+        if writable {
+            socket.set_config(|config| {
+                config.max_message_size = Some(MAX_STYLE_MESSAGE);
+                config.max_frame_size = Some(MAX_STYLE_MESSAGE);
+            });
+        }
         if !keep_socket(socket.send(Message::Text(styles.snapshot()))) {
             return None;
         }
@@ -774,13 +780,22 @@ mod tests {
         }
         assert_eq!(receive(&mut web)["data"]["size"], 50.0);
 
+        let background = format!("data:image/png;base64,{}", "AbCd".repeat(8000));
+        let font = "https://example.com/caption.woff2";
         native
             .send(Message::Text(
-                r#"{"type":"set_style","data":{"size":80}}"#.into(),
+                json!({"type":"set_style","data":{
+                    "size":80,"font":"Caption","fontFile":font,"backgroundImage":background
+                }})
+                .to_string(),
             ))
             .unwrap();
-        assert_eq!(receive(&mut native)["data"]["size"], 80.0);
-        assert_eq!(receive(&mut web)["data"]["size"], 80.0);
+        for client in [&mut native, &mut web] {
+            let style = receive(client);
+            assert_eq!(style["data"]["size"], 80.0);
+            assert_eq!(style["data"]["fontFile"], font);
+            assert_eq!(style["data"]["backgroundImage"], background);
+        }
 
         let handle = make_handle(tx);
         handle.send(caption("字幕"), None);
