@@ -75,9 +75,17 @@ pub fn run(
                 mode.split_once('-')
                     .is_none_or(|(source, _)| language_code == Some(source))
             });
-            if source_matches && (caption.final_ || args.translator.is_some()) {
-                caption.translation = translator
-                    .and_then(|stage| stage.translate(&caption.text, caption.lang.as_deref()));
+            if let Some(stage) = translator.filter(|_| source_matches) {
+                let mut preview = caption.clone();
+                preview.final_ = false;
+                preview.translation = Some(serde_json::json!({"pending": true}));
+                ws.send(preview, language);
+                if !caption.final_ && args.translator.is_none() {
+                    return;
+                }
+                caption.translation = stage
+                    .translate(&caption.text, caption.lang.as_deref())
+                    .or_else(|| Some(serde_json::json!({"unavailable": true})));
             }
             ws.send(caption, language);
         };

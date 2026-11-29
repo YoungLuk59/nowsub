@@ -39,10 +39,10 @@ function paintLine(context, text, x, y, limit, stroke, spacing) {
   }
 }
 
-export function wrapCaption(text, limit, measure) {
+export function wrapCaption(text, limit, measure, rowLimit = maxLines) {
   const lines = [];
   for (const paragraph of text.split(/\r?\n/u)) {
-    const balanced = balancedLines(paragraph, limit, maxLines - lines.length, measure);
+    const balanced = balancedLines(paragraph, limit, rowLimit - lines.length, measure);
     if (balanced) {
       lines.push(...balanced);
       continue;
@@ -71,11 +71,11 @@ export function wrapCaption(text, limit, measure) {
     }
     lines.push(line.trimEnd());
   }
-  if (lines.length > maxLines) {
-    const last = segments(lines[maxLines - 1], graphemes);
+  if (lines.length > rowLimit) {
+    const last = segments(lines[rowLimit - 1], graphemes);
     while (last.length && measure(last.join('') + '…') > limit) last.pop();
-    lines.length = maxLines;
-    lines[maxLines - 1] = last.join('').trimEnd() + '…';
+    lines.length = rowLimit;
+    lines[rowLimit - 1] = last.join('').trimEnd() + '…';
   }
   return lines;
 }
@@ -347,7 +347,11 @@ export function createRenderer(container, raster = container.querySelector('#ras
     const compact = Boolean(background && !fillWindow);
     const viewportScale = background ? Math.sqrt(width / 900 * (height / 300)) : 1;
     const padding = style.outline * viewportScale / 2 + style.blur * 2 + 6;
-    const frame = compact ? compactFrame(background, pixelsWide, pixelsHigh) : null;
+    const size = style.size * viewportScale;
+    const gap = size * .18 * (texts.length - 1);
+    const compactTextHeight = size * style.lineHeight * (texts.length > 1 ? 1.72 : 1) + gap;
+    const compactHeight = Math.ceil((compactTextHeight + padding * 2) * dpr / .74);
+    const frame = compact ? compactFrame(background, pixelsWide, Math.min(pixelsHigh, compactHeight)) : null;
     const panelHeight = frame ? frame.height / dpr : height;
     const textWidth = frame ? width - (frame.left + frame.right) / dpr
       : fillWindow ? width * .58 : Math.min(860, width * .92);
@@ -361,14 +365,16 @@ export function createRenderer(container, raster = container.querySelector('#ras
       context.font = font;
       if ('letterSpacing' in context) context.letterSpacing = `${spacing}px`;
       const measure = value => measureSpaced(context, value, spacing);
-      const lines = compact ? [fitCaptionTail(text, limit, measure)] : wrapCaption(text, limit, measure);
-      return { font, lines, size, spacing };
+      if (compact) return { font, lines: [fitCaptionTail(text, limit, measure)], rows: 1, size, spacing };
+      // 以原文占位高度为准，替换译文时原文和译文首行都不移动。
+      const reserved = index ? wrapCaption(texts[0], limit, measure).length : undefined;
+      const lines = wrapCaption(text, limit, measure, reserved);
+      return { font, lines, rows: reserved ?? lines.length, size, spacing };
     });
     let scale = 1;
     let groups = layout(scale);
-    const gap = style.size * viewportScale * .18 * (texts.length - 1);
     const textHeight = () => groups.reduce(
-      (total, group) => total + group.size * style.lineHeight * group.lines.length, gap * scale);
+      (total, group) => total + group.size * style.lineHeight * group.rows, gap * scale);
     const totalHeight = textHeight();
     const availableHeight = Math.max(1, background
       ? panelHeight * .74 - padding * 2
@@ -386,7 +392,8 @@ export function createRenderer(container, raster = container.querySelector('#ras
       left += (frame.left - frame.right) / (2 * dpr);
     }
     if (background) {
-      baseline = height - panelHeight * .47 + (textHeight() - gap * scale) / 2 - groups[0].size * .12;
+      const bottomLine = groups.at(-1).size;
+      baseline = height - panelHeight / 2 + (textHeight() - bottomLine * (style.lineHeight - 1)) / 2;
     }
     const paint = (ctx, fill, outline) => {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -397,15 +404,16 @@ export function createRenderer(container, raster = container.querySelector('#ras
       ctx.fillStyle = fill;
       let y = baseline;
       for (let groupIndex = groups.length - 1; groupIndex >= 0; groupIndex--) {
-        const { font, lines, size, spacing } = groups[groupIndex];
+        const { font, lines, rows, size, spacing } = groups[groupIndex];
+        const lineHeight = size * style.lineHeight;
         ctx.font = font;
         if ('letterSpacing' in ctx) ctx.letterSpacing = `${spacing}px`;
         ctx.lineWidth = style.outline * size / style.size;
         for (let i = lines.length - 1; i >= 0; i--) {
-          paintLine(ctx, lines[i], left, y, limit, style.outline > 0, spacing);
-          y -= size * style.lineHeight;
+          const lineY = y - (rows - 1 - i) * lineHeight;
+          paintLine(ctx, lines[i], left, lineY, limit, style.outline > 0, spacing);
         }
-        y -= gap * scale;
+        y -= rows * lineHeight + gap * scale;
       }
     };
 

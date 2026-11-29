@@ -1,5 +1,6 @@
 import { captionEndpoint, captionLines, captionPreview, defaultStyle, mergeStyle } from './protocol.mjs';
 
+const translationGraceMs = 2500;
 const host = location.origin === 'https://app.nowsub.invalid' ? window.nowsub : null;
 const settings = Boolean(host && new URLSearchParams(location.search).get('view') === 'settings');
 document.body.dataset.view = settings ? 'settings' : 'caption';
@@ -22,17 +23,19 @@ if (settings) {
   let arrived = 0;
   let expiry = 0;
   let persistent = false;
+  let awaitingFinalTranslation = false;
   let editing = false;
   let hovering = false;
   let loading = false;
   let locked = false;
   let previewLanguage = 'auto';
   let previewTranslation;
-  const redrawControls = () => drawCaptionControls?.(controls, editing || hovering, locked && !editing);
+  const redrawControls = () => drawCaptionControls?.(controls, hovering, locked && !editing);
 
   function redraw() {
     clearTimeout(expiry);
-    const remaining = style.hold * 1000 - (Date.now() - arrived);
+    const hold = style.hold * 1000;
+    const remaining = (awaitingFinalTranslation ? Math.max(hold, translationGraceMs) : hold) - (Date.now() - arrived);
     if (!persistent && remaining <= 0) lines = [];
     const hasLines = lines.some(Boolean);
     const preview = editing && (!hasLines || persistent);
@@ -66,6 +69,7 @@ if (settings) {
       redraw();
     } else if (message?.type === 'caption') {
       lines = captionLines(data);
+      awaitingFinalTranslation = data?.translation?.pending === true && Number.isFinite(data?.dur);
       persistent = Boolean(host && data?.demo === true);
       const timestamp = data?.at ?? message.at;
       const now = Date.now();

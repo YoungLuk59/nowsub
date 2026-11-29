@@ -27,6 +27,10 @@ export function mountSettings(host) {
     button.addEventListener('click', () => void call(button.dataset.method, direction));
   }
   const controls = [...document.querySelectorAll('[data-style]')];
+  const appearance = document.querySelector('#page-skins .appearance');
+  const appearanceRows = [...appearance.querySelectorAll('[data-style], #font')].map(input => [
+    input.dataset.style ?? 'font', input.closest('label, .setting-pair'),
+  ]);
   const font = document.querySelector('#font');
   const fontValue = document.querySelector('#font-value');
   const setSkinAccent = hue => document.body.style.setProperty('--skin-hue', String(hue * 360 / 256));
@@ -107,6 +111,20 @@ export function mountSettings(host) {
     input.dispatchEvent(new Event('input', { bubbles: true }));
     input.dispatchEvent(new Event('change', { bubbles: true }));
   });
+
+  function showSkinControls(skin) {
+    const base = skin?.style ?? {};
+    const allowed = Array.isArray(skin?.styleControls) ? new Set(skin.styleControls) : new Set([
+      'font', 'hue', 'hold', 'textColor',
+      ...(!skin?.background || base.outline > 0 ? ['outline', 'outlineColor'] : []),
+      ...(!skin?.background || base.shadow > 0 ? ['shadow', 'blur', 'distance'] : []),
+    ]);
+    for (const field of skin?.settings ?? []) allowed.delete(field.styleKey);
+    for (const [key, row] of appearanceRows) row.hidden = !allowed.has(key);
+    for (const group of appearance.querySelectorAll('.sliders, .colors')) {
+      group.hidden = [...group.children].every(row => row.hidden);
+    }
+  }
 
   function renderStyle() {
     setSkinAccent(style.hue);
@@ -332,6 +350,7 @@ export function mountSettings(host) {
         for (const field of active?.settings ?? []) {
           if (field.styleKey && typeof field.default === 'number') skinDefaults[field.styleKey] = field.default;
         }
+        showSkinControls(active);
         updateSkins(item);
         break;
       }
