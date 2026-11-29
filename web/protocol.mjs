@@ -1,5 +1,5 @@
 export const defaultStyle = Object.freeze({
-  font: null, fontFile: null, backgroundImage: null, size: 50, hold: 4, outline: 8, shadow: 55, blur: 5, distance: 3,
+  font: null, fontFile: null, backgroundImage: null, backgroundFill: false, size: 50, hold: 4, outline: 8, shadow: 55, blur: 5, distance: 3,
   textColor: '#ffffff', outlineColor: '#000000', letterSpacing: 1.1,
 });
 
@@ -25,6 +25,7 @@ export function mergeStyle(current, update) {
       if (url.protocol === 'https:' && !url.username && !url.password) result.fontFile = url.href;
     } catch { /* Keep the previous font resource. */ }
   }
+  if (typeof update.backgroundFill === 'boolean') result.backgroundFill = update.backgroundFill;
   if (update.backgroundImage === null) result.backgroundImage = null;
   if (typeof update.backgroundImage === 'string' && update.backgroundImage.length <= 60 * 1024 + 22
       && /^data:image\/png;base64,[a-z\d+/]+={0,2}$/i.test(update.backgroundImage)) {
@@ -57,6 +58,24 @@ export function captionEndpoint(search) {
     }
   } catch { /* 端口参数可独立使用。 */ }
   return `ws://127.0.0.1:${port}/v1/captions`;
+}
+
+const previewText = {
+  zh: '实时字幕预览',
+  ja: '字幕プレビュー',
+  yue: '即時字幕預覽',
+  en: 'Live captions preview',
+  ko: '실시간 자막 미리보기',
+};
+
+export function captionPreview(language, translation) {
+  const direction = translation?.enabled ? translation.direction : null;
+  const [from, to] = typeof direction === 'string' ? direction.split('-') : [];
+  const source = Object.hasOwn(previewText, language) ? language : Object.hasOwn(previewText, from) ? from : 'zh';
+  const target = !translation?.enabled ? null : from && to
+    ? (from === source ? to : null)
+    : { zh: 'ja', ja: 'zh', yue: 'zh' }[source];
+  return [previewText[source], target ? previewText[target] || '' : ''];
 }
 
 function captionText(text) {

@@ -31,7 +31,9 @@
 
 设置类型支持 `range`、`toggle`、`select`、`color` 和 `text`。滑块需要 `min`、`max` 和 `step`。选项需要 `options` 列表，每项有 `label` 和 `value`。可选的 `styleKey` 将该项绑定到现有字幕参数，同步应用到桌面和浏览器源。
 
-清单可选填 `background`，指向包内的横向静态 PNG。背景上限为 2048 × 512、45 KiB，建议使用带透明外边缘的图像，并给字幕留出中央阅读区。图片会随字幕出现和清除。
+清单可选填 `background`，指向包内的横向静态 PNG。背景上限为 2048 × 512、45 KiB，建议使用带透明外边缘的图像，并给字幕留出中央阅读区。图片会随字幕缓动出现和消失。带对话框的字幕字号以 900 × 300 窗体为基准，随窗体宽高缩放。
+
+默认按可用高度等比缩放两侧装饰，并横向拉伸中部铺满；窄窗会留出字幕阅读区。每种语言限制为一行，过长时保留该行后半段。设置顶层 `"backgroundFill": true` 可让较高的对话框占满窗体。渲染时对四角等比缩放，拉伸中间和直边，原文和译文可在阅读区内换行。适合装饰集中于四角、边缘中段平直的素材。
 
 如需随皮肤加载字体，在 `style.font` 填写字体名称。清单顶层 `fontResource` 可指向包内的 WOFF2 文件（最大 8 MiB），桌面端应用皮肤时直接读取该字体。把字体许可随包提供。
 
@@ -42,3 +44,5 @@
 宿主向本机设置页注入 `window.nowsub.skin.get()`、`window.nowsub.skin.set({ edge: 6 })` 和 `window.nowsub.skin.subscribe(callback)`。快照包含当前皮肤、设置项定义和当前值。更新只提交变化的键，宿主按清单校验类型和粒度。当前格式使用清单的样式和控件声明。
 
 `skins/strawberry-milk` 保存了「草莓奶油」的清单、对话框、封面、WOFF2 和字体许可。将目录中的文件直接压缩到 ZIP 根目录，即可生成 `草莓奶油-v0.1.0.skin.nowsub`。皮肤使用 [荆南麦圆体](https://github.com/maoken-fonts/KNMaiyuan)（SIL OFL 1.1）。
+
+「月夜来信」「薄荷汽水」「蜂蜜布丁」的源文件分别位于 `skins/moon-letter`、`skins/mint-soda` 和 `skins/honey-pudding`。打包时与「草莓奶油」共用麦圆体 WOFF2 和 OFL 许可，将字体与许可放进各个包的根目录。

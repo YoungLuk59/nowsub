@@ -1,4 +1,4 @@
-import { captionEndpoint, captionLines, defaultStyle, mergeStyle } from './protocol.mjs';
+import { captionEndpoint, captionLines, captionPreview, defaultStyle, mergeStyle } from './protocol.mjs';
 
 const host = location.origin === 'https://app.nowsub.invalid' ? window.nowsub : null;
 const settings = Boolean(host && new URLSearchParams(location.search).get('view') === 'settings');
@@ -22,7 +22,8 @@ if (settings) {
   let editing = false;
   let hovering = false;
   let locked = false;
-  const placeholder = ['实时字幕预览', '字幕プレビュー'];
+  let previewLanguage = 'auto';
+  let previewTranslation;
   const redrawControls = () => drawCaptionControls?.(controls, editing || hovering, locked);
 
   function redraw() {
@@ -30,7 +31,8 @@ if (settings) {
     const remaining = style.hold * 1000 - (Date.now() - arrived);
     if (!persistent && remaining <= 0) lines = [];
     const hasLines = lines.some(Boolean);
-    draw(hasLines ? lines : editing ? placeholder : [], style);
+    const preview = editing && (!hasLines || persistent);
+    draw(preview ? captionPreview(previewLanguage, previewTranslation) : lines, style);
     if (hasLines && !persistent) expiry = setTimeout(redraw, Math.max(1, remaining));
   }
 
@@ -43,6 +45,12 @@ if (settings) {
       caption.dataset.background = data?.background || 'transparent';
       locked = Boolean(data?.locked || data?.clickThrough);
       redrawControls();
+    } else if (host && message?.type === 'language') {
+      previewLanguage = message.lang;
+      redraw();
+    } else if (host && message?.type === 'translation') {
+      previewTranslation = message;
+      redraw();
     } else if (host && message?.type === 'editing') {
       editing = data?.settings === true;
       hovering = data?.hover === true;

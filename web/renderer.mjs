@@ -80,6 +80,21 @@ export function wrapCaption(text, limit, measure) {
   return lines;
 }
 
+function fitCaptionTail(text, limit, measure) {
+  const line = text.replace(/\s+/gu, ' ').trim();
+  if (measure(line) <= limit) return line;
+  const letters = segments(line, graphemes);
+  let start = 0;
+  let end = letters.length;
+  while (start < end) {
+    const middle = Math.floor((start + end) / 2);
+    const candidate = '…' + letters.slice(middle).join('').trimStart();
+    if (measure(candidate) <= limit) end = middle;
+    else start = middle + 1;
+  }
+  return '…' + letters.slice(start).join('').trimStart();
+}
+
 function initializeGl(canvas) {
   const gl = canvas.getContext('webgl2', {
     alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false,
@@ -139,6 +154,61 @@ function resize(canvas, width, height) {
   if (canvas.height !== height) canvas.height = height;
 }
 
+const dialogueFadeMs = 200;
+
+function drawFillBackground(context, image, width, height) {
+  const { naturalWidth, naturalHeight } = image;
+  const scale = Math.min(width / naturalWidth, height / naturalHeight);
+  const side = Math.round(naturalWidth * .21);
+  const top = Math.round(naturalHeight * .51);
+  const bottom = Math.round(naturalHeight * .42);
+  const sourceX = [0, side, naturalWidth - side, naturalWidth];
+  const sourceY = [0, top, naturalHeight - bottom, naturalHeight];
+  const targetX = [0, Math.round(side * scale), width - Math.round(side * scale), width];
+  const targetY = [0, Math.round(top * scale), height - Math.round(bottom * scale), height];
+  for (let y = 0; y < 3; y++) {
+    for (let x = 0; x < 3; x++) {
+      const w = targetX[x + 1] - targetX[x];
+      const h = targetY[y + 1] - targetY[y];
+      const sourceWidth = sourceX[x + 1] - sourceX[x];
+      const sourceHeight = sourceY[y + 1] - sourceY[y];
+      if (w <= 0 || h <= 0 || sourceWidth <= 0 || sourceHeight <= 0) continue;
+      context.drawImage(image, sourceX[x], sourceY[y], sourceWidth, sourceHeight,
+        targetX[x], targetY[y], w, h);
+    }
+  }
+}
+
+function compactFrame(image, width, height) {
+  const { naturalWidth, naturalHeight } = image;
+  const sourceLeft = Math.round(naturalWidth * .19);
+  const sourceRight = Math.round(naturalWidth * .14);
+  const scale = Math.min(height / naturalHeight, width * .64 / (sourceLeft + sourceRight));
+  return {
+    sourceLeft, sourceRight,
+    left: sourceLeft * scale,
+    right: sourceRight * scale,
+    height: naturalHeight * scale,
+  };
+}
+
+function drawCompactBackground(context, image, width, height, frame) {
+  const { sourceLeft, sourceRight, left, right } = frame;
+  const { naturalWidth, naturalHeight } = image;
+  const source = [0, sourceLeft, naturalWidth - sourceRight, naturalWidth];
+  const target = [0, Math.round(left), width - Math.round(right), width];
+  const panelHeight = Math.min(height, Math.round(frame.height));
+  if (panelHeight <= 0) return;
+  for (let i = 0; i < 3; i++) {
+    const sw = source[i + 1] - source[i];
+    const w = target[i + 1] - target[i];
+    if (sw > 0 && w > 0) {
+      context.drawImage(image, source[i], 0, sw, naturalHeight,
+        target[i], height - panelHeight, w, panelHeight);
+    }
+  }
+}
+
 export function createRenderer(container, raster = container.querySelector('#raster'), composite = container.querySelector('#composite')) {
   const context = raster.getContext('2d', { alpha: true });
   const shadowMask = document.createElement('canvas');
@@ -148,20 +218,51 @@ export function createRenderer(container, raster = container.querySelector('#ras
   let initialized = false;
   let imageSource;
   let background;
+  let backgroundFailed = false;
+  let showingDialogue = false;
+  let hideTimer;
+  let fades = [];
   let fontSource;
   let fontFace;
   let fontSerial = 0;
+
+  function cancelFade() {
+    clearTimeout(hideTimer);
+    hideTimer = undefined;
+    for (const animation of fades) animation.cancel();
+    fades = [];
+  }
+
+  function fadeDialogue(visible) {
+    const from = fades.length ? getComputedStyle(raster).opacity : Number(!visible);
+    cancelFade();
+    if (typeof raster.animate !== 'function' || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    fades = [raster, composite].map(canvas => canvas.animate(
+      [{ opacity: from }, { opacity: Number(visible) }],
+      { duration: dialogueFadeMs, easing: visible ? 'ease-out' : 'ease-in', fill: 'both' },
+    ));
+    if (!visible) hideTimer = setTimeout(() => {
+      cancelFade();
+      draw(...previous);
+    }, dialogueFadeMs);
+  }
 
   function updateAssets(style) {
     if (imageSource !== style.backgroundImage) {
       imageSource = style.backgroundImage;
       background = null;
+      backgroundFailed = false;
       if (imageSource) {
         const image = new Image();
         const source = imageSource;
         image.onload = () => {
           if (source !== imageSource) return;
           background = image;
+          draw(...previous);
+        };
+        image.onerror = () => {
+          if (source !== imageSource) return;
+          backgroundFailed = true;
           draw(...previous);
         };
         image.src = source;
@@ -215,13 +316,24 @@ export function createRenderer(container, raster = container.querySelector('#ras
     updateAssets(style);
     const texts = captions.filter(Boolean);
     const { width, height } = container.getBoundingClientRect();
+    const activeDialogue = Boolean(background && texts.length && width && height);
+    if (activeDialogue !== showingDialogue) {
+      if (activeDialogue || (background && !texts.length && width && height)) {
+        fadeDialogue(activeDialogue);
+      } else {
+        cancelFade();
+      }
+      showingDialogue = activeDialogue;
+    }
+    if (!background && fades.length) cancelFade();
+    if (!texts.length && hideTimer !== undefined) return;
     const dpr = window.devicePixelRatio || 1;
     const pixelsWide = Math.max(1, Math.round(width * dpr));
     const pixelsHigh = Math.max(1, Math.round(height * dpr));
     resize(raster, pixelsWide, pixelsHigh);
     context.setTransform(1, 0, 0, 1, 0, 0);
     context.clearRect(0, 0, pixelsWide, pixelsHigh);
-    if (!texts.length || !width || !height) {
+    if (!texts.length || !width || !height || (imageSource && !background && !backgroundFailed)) {
       present(false);
       return;
     }
@@ -231,27 +343,35 @@ export function createRenderer(container, raster = container.querySelector('#ras
       try { backend = initializeGl(composite); } catch { backend = null; }
     }
 
-    const padding = style.outline / 2 + style.blur * 2 + 6;
-    const panelWidth = Math.min(1080, width * .94);
-    const limit = Math.max(1, (background ? panelWidth * .65 : Math.min(860, width * .92)) - padding * 2);
+    const fillWindow = Boolean(background && style.backgroundFill);
+    const compact = Boolean(background && !fillWindow);
+    const viewportScale = background ? Math.sqrt(width / 900 * (height / 300)) : 1;
+    const padding = style.outline * viewportScale / 2 + style.blur * 2 + 6;
+    const frame = compact ? compactFrame(background, pixelsWide, pixelsHigh) : null;
+    const panelHeight = frame ? frame.height / dpr : height;
+    const textWidth = frame ? width - (frame.left + frame.right) / dpr
+      : fillWindow ? width * .58 : Math.min(860, width * .92);
+    const limit = Math.max(1, textWidth - padding * 2);
     const family = [fontFace?.family, style.font && JSON.stringify(style.font), 'system-ui', 'sans-serif']
       .filter(Boolean).join(', ');
     const layout = scale => texts.map((text, index) => {
-      const size = style.size * scale * (index === 0 ? 1 : .72);
+      const size = style.size * viewportScale * scale * (index === 0 ? 1 : .72);
       const font = `700 ${size}px ${family}`;
       const spacing = Math.round((style.letterSpacing - 1) * size * 1000) / 1000;
       context.font = font;
       if ('letterSpacing' in context) context.letterSpacing = `${spacing}px`;
-      return { font, lines: wrapCaption(text, limit, value => measureSpaced(context, value, spacing)), size, spacing };
+      const measure = value => measureSpaced(context, value, spacing);
+      const lines = compact ? [fitCaptionTail(text, limit, measure)] : wrapCaption(text, limit, measure);
+      return { font, lines, size, spacing };
     });
     let scale = 1;
     let groups = layout(scale);
-    const gap = style.size * .18 * (texts.length - 1);
+    const gap = style.size * viewportScale * .18 * (texts.length - 1);
     const textHeight = () => groups.reduce(
       (total, group) => total + group.size * 1.18 * group.lines.length, gap * scale);
     const totalHeight = textHeight();
     const availableHeight = Math.max(1, background
-      ? height * .62 - padding * 2
+      ? panelHeight * .74 - padding * 2
       : height * .90 - padding * 2 - 32);
     if (totalHeight > availableHeight) {
       scale = availableHeight / totalHeight;
@@ -259,18 +379,14 @@ export function createRenderer(container, raster = container.querySelector('#ras
     }
     let left = width * .5;
     let baseline = height * .93 - padding;
+    if (fillWindow) {
+      drawFillBackground(context, background, pixelsWide, pixelsHigh);
+    } else if (frame) {
+      drawCompactBackground(context, background, pixelsWide, pixelsHigh, frame);
+      left += (frame.left - frame.right) / (2 * dpr);
+    }
     if (background) {
-      const panelHeight = Math.min(height * .92, Math.max(
-        panelWidth * background.naturalHeight / background.naturalWidth,
-        (textHeight() + padding * 2) / .70,
-      ));
-      const panelLeft = (width - panelWidth) / 2;
-      const panelTop = height * .96 - panelHeight;
-      context.setTransform(dpr, 0, 0, dpr, 0, 0);
-      context.drawImage(background, panelLeft, panelTop, panelWidth, panelHeight);
-      left = panelLeft + panelWidth * .525;
-      baseline = panelTop + panelHeight * .53 + (textHeight() - gap * scale) / 2
-        - groups[0].size * .12;
+      baseline = height - panelHeight * .47 + (textHeight() - gap * scale) / 2 - groups[0].size * .12;
     }
     const paint = (ctx, fill, outline) => {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
