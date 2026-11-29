@@ -80,7 +80,7 @@ h1, h2, fieldset { margin: 0; }
 .settings :is(button, a, summary, label:has(input[type="radio"], input[type="checkbox"]), input[type="range"], input[type="color"], select):not(:disabled) { cursor: pointer; }
 .settings :is(input:not([type]), input[type="text"], textarea, [contenteditable]) { cursor: text; }
 .settings-grid { display: contents; }
-.settings-nav { grid-area: rail; display: flex; flex-direction: column; align-items: stretch; gap: 4px; padding: 18px 12px; min-width: 0; background: var(--rail); }
+.settings-nav { grid-area: rail; display: flex; flex-direction: column; align-items: stretch; gap: 4px; padding: 18px 12px; min-width: 0; min-height: 0; overflow-y: auto; scrollbar-width: thin; background: var(--rail); }
 .settings-brand { display: flex; align-items: center; gap: 9px; margin: 0 10px 14px; min-height: 43px; font-size: 19px; font-weight: 700; }
 .settings-brand img { image-rendering: pixelated; }
 .settings-nav button {
