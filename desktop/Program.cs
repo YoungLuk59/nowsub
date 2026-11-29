@@ -25,6 +25,7 @@ namespace NowSub.Desktop
         [STAThread]
         public static int Main(string[] args)
         {
+            if (args.Contains("--download-models")) return DownloadModels(args);
             if (args.Length == 2 && args[0] == "--self-test")
             {
                 try
@@ -82,6 +83,38 @@ namespace NowSub.Desktop
                 ShowError("无法启动 NowSub 识别服务。\n" + error.Message);
                 return 1;
             }
+        }
+
+        private static int DownloadModels(string[] args)
+        {
+            string ReadOption(string name, string fallback)
+            {
+                int index = Array.IndexOf(args, name);
+                if (index < 0) return fallback;
+                if (index + 1 == args.Length || args[index + 1].StartsWith("--", StringComparison.Ordinal))
+                    throw new ArgumentException($"{name} 需要文件路径。");
+                return Path.GetFullPath(args[index + 1]);
+            }
+
+            TextWriter log = null;
+            try
+            {
+                string models = ReadOption("--models-dir", Path.Combine(AppContext.BaseDirectory, "models"));
+                string path = ReadOption("--download-log", Path.Combine(models, "model-download.log"));
+                Directory.CreateDirectory(Path.GetDirectoryName(path));
+                log = TextWriter.Synchronized(new StreamWriter(path, append: true) { AutoFlush = true });
+                log.WriteLine($"{DateTimeOffset.Now:O} 开始准备本地模型");
+                ModelDownload.Run(models, log.WriteLine, CancellationToken.None).GetAwaiter().GetResult();
+                log.WriteLine("本地模型已就绪。");
+                return 0;
+            }
+            catch (Exception error)
+            {
+                if (log != null) log.WriteLine(error.Message);
+                else ShowError(error.Message);
+                return 1;
+            }
+            finally { log?.Dispose(); }
         }
 
         private static void ShowError(string message) =>
