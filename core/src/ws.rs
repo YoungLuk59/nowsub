@@ -265,7 +265,7 @@ type CommandReplies = VecDeque<Receiver<serde_json::Value>>;
 struct Client {
     socket: ServerSocket,
     writable: bool,
-    inputs_subscribed: bool,
+    input_revision: Option<u64>,
     pending: CommandReplies,
 }
 
@@ -302,7 +302,7 @@ impl Client {
         Some(Self {
             socket,
             writable,
-            inputs_subscribed: false,
+            input_revision: None,
             pending: CommandReplies::default(),
         })
     }
@@ -323,12 +323,17 @@ fn service_client(
         socket,
         pending,
         writable,
-        inputs_subscribed,
+        input_revision,
     } = client;
     while let Some(reply) = pending.front() {
         match reply.try_recv() {
             Ok(snapshot) => {
                 pending.pop_front();
+                if snapshot["type"] == "inputs"
+                    && !accept_inputs(input_revision, &snapshot, true)
+                {
+                    continue;
+                }
                 if !keep_socket(socket.write(Message::Text(snapshot.to_string()))) {
                     return false;
                 }
@@ -384,7 +389,6 @@ fn service_client(
                         let (reply, response) = sync_channel(1);
                         let (command, response_type) = match message["type"].as_str() {
                             Some("get_inputs") => {
-                                *inputs_subscribed = true;
                                 (
                                     Command::Input(InputRequest {
                                         selection: None,
@@ -591,8 +595,8 @@ fn run_standalone_server(
             Ok(Outbound::Inputs(snapshot)) => {
                 let message = snapshot.to_string();
                 clients.retain_mut(|client| {
-                    !client.inputs_subscribed
-                        || !client.writable
+                    !client.writable
+                        || !accept_inputs(&mut client.input_revision, &snapshot, false)
                         || keep_socket(client.socket.send(Message::Text(message.clone())))
                 });
             }
@@ -608,6 +612,20 @@ fn run_standalone_server(
     }
 }
 
+fn accept_inputs(current: &mut Option<u64>, snapshot: &serde_json::Value, reply: bool) -> bool {
+    if !reply && current.is_none() {
+        return false;
+    }
+    let Some(revision) = snapshot["revision"].as_u64() else {
+        return reply;
+    };
+    if current.is_some_and(|seen| revision <= seen) {
+        return false;
+    }
+    *current = Some(revision);
+    true
+}
+
 fn broadcast(clients: &mut Vec<Client>, payload: &str) {
     clients.retain_mut(|client| keep_socket(client.socket.send(Message::Text(payload.into()))));
 }
@@ -616,6 +634,20 @@ fn broadcast(clients: &mut Vec<Client>, payload: &str) {
 mod tests {
     use super::*;
     use tungstenite::client::IntoClientRequest;
+
+    #[test]
+    fn input_notifications_cannot_replace_a_newer_selection() {
+        let mut current = None;
+        let before = json!({"revision": 1});
+        let selected = json!({"revision": 2});
+        let after = json!({"revision": 3});
+        assert!(!accept_inputs(&mut current, &before, false));
+        assert!(accept_inputs(&mut current, &selected, true));
+        assert!(!accept_inputs(&mut current, &before, false));
+        assert!(!accept_inputs(&mut current, &selected, false));
+        assert!(accept_inputs(&mut current, &after, false));
+        assert!(accept_inputs(&mut current, &json!({"error":"busy"}), true));
+    }
 
     fn caption(text: &str) -> Broadcast {
         Broadcast {

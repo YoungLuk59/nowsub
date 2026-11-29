@@ -223,6 +223,8 @@ impl Services {
             .stdout(Stdio::piped());
         if let Some(pcm) = &self.pcm {
             command.args(["--pcm-shared", pcm]);
+        } else {
+            command.env("NOWSUB_DESKTOP_INPUT_STATE", &self.paths.state);
         }
         let mut child = command.spawn().context("无法启动 NowSub 识别服务")?;
         log::info("service", format_args!("spawned child_pid={} port={}", child.id(), self.port));

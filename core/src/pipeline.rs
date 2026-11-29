@@ -180,12 +180,19 @@ pub fn run(
         .or_else(|| args.pcm_shared.clone())
         .unwrap_or_else(|| {
             if args.input.as_deref().is_none_or(|name| name == "device") {
-                format!("match:{}", args.device)
+                if args.device.is_empty() { "default".into() } else { format!("match:{}", args.device) }
             } else {
                 String::new()
             }
         });
-    let mut input = match source.open(&initial) {
+    let choice_state = std::env::var_os("NOWSUB_DESKTOP_INPUT_STATE")
+        .map(std::path::PathBuf::from)
+        .filter(|state| state.is_absolute() && source.selectable());
+    let mut inputs = Inputs::default();
+    let restored = choice_state
+        .as_deref()
+        .and_then(|state| inputs.restore(state, &source, aud_io.as_ref()));
+    let mut input = match restored.map_or_else(|| source.open(&initial), Ok) {
         Ok(input) => {
             log::info("input", format_args!("opened shared_pcm={}", args.pcm_shared.is_some()));
             Some(input)
@@ -197,7 +204,6 @@ pub fn run(
         }
         Err(error) => return Err(error),
     };
-    let mut inputs = Inputs::default();
     let mut inputs_changed = false;
     let mut input_sample_rate = 0;
     let mut resampler: Option<LinearResampler> = None;
@@ -230,7 +236,8 @@ pub fn run(
         if let Some(request) = commands.as_ref().and_then(|queue| queue.try_recv().ok()) {
             match request {
                 Command::Input(request) => {
-                    if inputs.apply(request, &source, aud_io.as_ref(), &mut input) {
+                    if inputs.apply(request, &source, aud_io.as_ref(), &mut input, choice_state.as_deref()) {
+                        inputs_changed = true;
                         input_sample_rate = 0;
                         buffer.clear();
                         offset = 0;
