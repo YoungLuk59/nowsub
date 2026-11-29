@@ -2,13 +2,13 @@
   "schema": 1,
   "id": "nowsub.moon-letter",
   "name": "月夜来信",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "author": {
     "name": "NowSub"
   },
   "link": "https://github.com/itorr/nowsub",
-  "preview": "cover.png",
-  "background": "dialogue.png",
+  "preview": "cover.webp",
+  "background": "dialogue.webp",
   "style": {
     "font": "SimSun",
     "size": 64,

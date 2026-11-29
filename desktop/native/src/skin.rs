@@ -490,13 +490,7 @@ fn read_package(file: &Path) -> Result<SkinPackage> {
         "皮肤版本必须是三段数字"
     );
     let cover = skin["preview"].as_str().context("皮肤缺少矩形封面文件")?;
-    ensure!(cover.ends_with(".png"), "皮肤封面需为 PNG");
-    let png = contents(&mut zip, cover, MAX_COVER)?;
-    let (width, height) = png_dimensions(&png).context("皮肤封面 PNG 无效")?;
-    ensure!(
-        height > 0 && width > height && width <= 2048 && height <= 1536,
-        "皮肤封面需为横向矩形"
-    );
+    let cover = skin_image(&mut zip, cover, MAX_COVER, 1536).context("皮肤封面无效")?;
     if let Some(fill) = skin.get("backgroundFill") {
         ensure!(
             fill.is_boolean() && skin["background"].is_string(),
@@ -505,21 +499,7 @@ fn read_package(file: &Path) -> Result<SkinPackage> {
     }
     let background = if !skin["background"].is_null() {
         let path = skin["background"].as_str().context("字幕背景文件名无效")?;
-        ensure!(path.ends_with(".png"), "字幕背景需为 PNG");
-        let image = contents(&mut zip, path, MAX_BACKGROUND)?;
-        let (width, height) = png_dimensions(&image).context("字幕背景 PNG 无效")?;
-        ensure!(
-            height > 0 && width > height && width <= 2048 && height <= 512,
-            "字幕背景需为横向矩形，且不超过 2048 × 512"
-        );
-        let decoder = png::Decoder::new(Cursor::new(&image));
-        let mut reader = decoder.read_info().context("字幕背景 PNG 无效")?;
-        let mut pixels = vec![0; reader.output_buffer_size().context("字幕背景 PNG 过大")?];
-        reader
-            .next_frame(&mut pixels)
-            .context("字幕背景 PNG 无效")?;
-        reader.finish().context("字幕背景 PNG 无效")?;
-        Some(format!("data:image/png;base64,{}", STANDARD.encode(image)))
+        Some(skin_image(&mut zip, path, MAX_BACKGROUND, 512).context("字幕背景无效")?)
     } else {
         None
     };
@@ -591,12 +571,49 @@ fn read_package(file: &Path) -> Result<SkinPackage> {
             "皮肤包含无效的字幕样式"
         );
     }
-    skin["cover"] = json!(format!("data:image/png;base64,{}", STANDARD.encode(png)));
+    skin["cover"] = json!(cover);
     Ok(SkinPackage {
         manifest: skin,
         background,
         font_digest,
     })
+}
+
+fn skin_image(
+    zip: &mut ZipArchive<File>,
+    name: &str,
+    limit: u64,
+    max_height: u32,
+) -> Result<String> {
+    let image = contents(zip, name, limit)?;
+    let check_dimensions = |width, height| {
+        ensure!(
+            height > 0 && width > height && width <= 2048 && height <= max_height,
+            "皮肤资源需为横向矩形，且不超过 2048 × {max_height}"
+        );
+        Ok(())
+    };
+    let mime = if name.ends_with(".png") {
+        let (width, height) = png_dimensions(&image).context("PNG 文件无效")?;
+        check_dimensions(width, height)?;
+        let mut reader = png::Decoder::new(Cursor::new(&image)).read_info()?;
+        let mut pixels = vec![0; reader.output_buffer_size().context("PNG 图像过大")?];
+        reader.next_frame(&mut pixels)?;
+        reader.finish()?;
+        "image/png"
+    } else if name.ends_with(".webp") {
+        let mut decoder = image_webp::WebPDecoder::new(Cursor::new(&image))?;
+        decoder.set_memory_limit(32 * 1024 * 1024);
+        ensure!(!decoder.is_animated(), "皮肤图片需为静态 WebP");
+        let (width, height) = decoder.dimensions();
+        check_dimensions(width, height)?;
+        let mut pixels = vec![0; decoder.output_buffer_size().context("WebP 图像过大")?];
+        decoder.read_image(&mut pixels)?;
+        "image/webp"
+    } else {
+        anyhow::bail!("皮肤图片格式需为 PNG 或 WebP")
+    };
+    Ok(format!("data:{mime};base64,{}", STANDARD.encode(image)))
 }
 
 fn png_dimensions(png: &[u8]) -> Option<(u32, u32)> {
@@ -717,12 +734,12 @@ mod tests {
                 include_bytes!("../../../skins/strawberry-milk/manifest.json").as_slice(),
             ),
             (
-                "cover.png",
-                include_bytes!("../../../skins/strawberry-milk/cover.png").as_slice(),
+                "cover.webp",
+                include_bytes!("../../../skins/strawberry-milk/cover.webp").as_slice(),
             ),
             (
-                "dialogue.png",
-                include_bytes!("../../../skins/strawberry-milk/dialogue.png").as_slice(),
+                "dialogue.webp",
+                include_bytes!("../../../skins/strawberry-milk/dialogue.webp").as_slice(),
             ),
             (
                 "KNMaiyuan-Regular.woff2",
@@ -734,7 +751,17 @@ mod tests {
             archive.start_file(name, SimpleFileOptions::default())?;
             archive.write_all(bytes)?;
         }
+        archive.start_file("legacy.png", SimpleFileOptions::default())?;
+        archive.write_all(include_bytes!(
+            "../../../skins/strawberry-milk/dialogue.png"
+        ))?;
         archive.finish()?;
+        let mut validation = ZipArchive::new(File::open(&source)?)?;
+        assert!(
+            skin_image(&mut validation, "legacy.png", MAX_BACKGROUND, 512)?
+                .starts_with("data:image/png;base64,")
+        );
+        drop(validation);
         let state = root.join("state");
         let mut library = Library::open(&state);
         library.import(&source)?;
@@ -751,7 +778,7 @@ mod tests {
         assert!(style["backgroundImage"]
             .as_str()
             .unwrap()
-            .starts_with("data:image/png;base64,"));
+            .starts_with("data:image/webp;base64,"));
         assert!(style["fontFile"]
             .as_str()
             .unwrap()

@@ -2,13 +2,13 @@
   "schema": 1,
   "id": "nowsub.starrail-protocol",
   "name": "星轨协议",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "author": {
     "name": "NowSub"
   },
   "link": "https://github.com/itorr/nowsub",
-  "preview": "cover.png",
-  "background": "dialogue.png",
+  "preview": "cover.webp",
+  "background": "dialogue.webp",
   "fontResource": "KNMaiyuan-Regular.woff2",
   "fontFile": "https://cdn.jsdelivr.net/gh/maoken-fonts/KNMaiyuan@580b2bb873828122f7816f1c5c4caf2667cba62f/fonts/TTF/KNMaiyuan-Regular.ttf",
   "style": {

@@ -28,8 +28,8 @@ export function mergeStyle(current, update) {
   }
   if (typeof update.backgroundFill === 'boolean') result.backgroundFill = update.backgroundFill;
   if (update.backgroundImage === null) result.backgroundImage = null;
-  if (typeof update.backgroundImage === 'string' && update.backgroundImage.length <= 60 * 1024 + 22
-      && /^data:image\/png;base64,[a-z\d+/]+={0,2}$/i.test(update.backgroundImage)) {
+  if (typeof update.backgroundImage === 'string' && update.backgroundImage.length <= 60 * 1024 + 'data:image/webp;base64,'.length
+      && /^data:image\/(png|webp);base64,[a-z\d+/]+={0,2}$/i.test(update.backgroundImage)) {
     result.backgroundImage = update.backgroundImage;
   }
   for (const key of ['textColor', 'outlineColor']) {

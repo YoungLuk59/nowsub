@@ -2,13 +2,13 @@
   "schema": 1,
   "id": "nowsub.mint-soda",
   "name": "薄荷汽水",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "author": {
     "name": "NowSub"
   },
   "link": "https://github.com/itorr/nowsub",
-  "preview": "cover.png",
-  "background": "dialogue.png",
+  "preview": "cover.webp",
+  "background": "dialogue.webp",
   "style": {
     "font": "Microsoft JhengHei",
     "size": 64,

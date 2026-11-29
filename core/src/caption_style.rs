@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 pub const MAX_STYLE_MESSAGE: usize = 64 * 1024;
-const MAX_BACKGROUND_URL: usize = 60 * 1024 + "data:image/png;base64,".len();
+const MAX_BACKGROUND_URL: usize = 60 * 1024 + "data:image/webp;base64,".len();
 
 #[derive(Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -97,6 +97,7 @@ impl CaptionStyle {
                 url.len() <= MAX_BACKGROUND_URL
                     && url
                         .strip_prefix("data:image/png;base64,")
+                        .or_else(|| url.strip_prefix("data:image/webp;base64,"))
                         .is_some_and(|data| {
                             !data.is_empty()
                                 && data.bytes().all(|byte| {
