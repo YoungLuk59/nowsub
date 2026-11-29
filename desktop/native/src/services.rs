@@ -1,10 +1,10 @@
 use anyhow::{ensure, Context, Result};
 use std::{
     fs::{self, File},
-    io,
+    io::{self, BufRead, BufReader},
     os::windows::process::CommandExt,
     path::{Path, PathBuf},
-    process::{Child, Command},
+    process::{Child, ChildStdout, Command, Stdio},
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc, Mutex,
@@ -37,9 +37,16 @@ pub struct Services {
     report: Reporter,
     closing: AtomicBool,
     core: Mutex<Option<Child>>,
-    core_starting: AtomicBool,
-    restart_pending: AtomicBool,
+    core_startup: Mutex<CoreStartup>,
     engines: [Mutex<Option<Child>>; 3],
+}
+
+type CoreResult = Box<dyn FnOnce(Result<()>) + Send>;
+
+#[derive(Default)]
+struct CoreStartup {
+    pending: Option<(bool, CoreResult)>,
+    running: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -94,37 +101,45 @@ impl Services {
             report,
             closing: AtomicBool::new(false),
             core: Mutex::new(None),
-            core_starting: AtomicBool::new(false),
-            restart_pending: AtomicBool::new(false),
+            core_startup: Mutex::default(),
             engines: std::array::from_fn(|_| Mutex::new(None)),
         })
     }
-    pub fn start_core(self: &Arc<Self>, restart: bool) {
-        if restart {
-            self.restart_pending.store(true, Ordering::Release);
-        }
-        if self.core_starting.swap(true, Ordering::AcqRel) {
+    pub fn start_core(
+        self: &Arc<Self>,
+        restart: bool,
+        complete: impl FnOnce(Result<()>) + Send + 'static,
+    ) {
+        let mut startup = self.core_startup.lock().unwrap();
+        startup.pending = Some((restart, Box::new(complete)));
+        if startup.running {
             return;
         }
+        startup.running = true;
         let service = Arc::clone(self);
         thread::spawn(move || loop {
-            let restart = service.restart_pending.swap(false, Ordering::AcqRel);
-            let result = service.launch_core(restart);
-            service.core_starting.store(false, Ordering::Release);
-            if let Err(error) = result {
-                if !service.closing.load(Ordering::Relaxed) {
-                    (service.report)(error.to_string());
+            let (restart, complete) = {
+                let mut startup = service.core_startup.lock().unwrap();
+                let Some(request) = startup.pending.take() else {
+                    startup.running = false;
+                    return;
+                };
+                if service.closing.load(Ordering::Relaxed) {
+                    startup.running = false;
+                    return;
                 }
-            }
-            if service.closing.load(Ordering::Relaxed)
-                || !service.restart_pending.load(Ordering::Acquire)
-                || service.core_starting.swap(true, Ordering::AcqRel)
-            {
-                break;
+                request
+            };
+            match service.launch_core(restart) {
+                Ok(Some(output)) => {
+                    thread::spawn(move || complete(read_core_ready(output)));
+                }
+                Ok(None) => {}
+                Err(error) => complete(Err(error)),
             }
         });
     }
-    fn launch_core(&self, restart: bool) -> Result<()> {
+    fn launch_core(&self, restart: bool) -> Result<Option<ChildStdout>> {
         if restart {
             (self.report)("正在重启服务…".into());
             stop(&mut self.core.lock().unwrap());
@@ -147,7 +162,7 @@ impl Services {
         }
         let mut core = self.core.lock().unwrap();
         if self.closing.load(Ordering::Relaxed) {
-            return Ok(());
+            return Ok(None);
         }
         let mut command = hidden(&program);
         command
@@ -164,12 +179,16 @@ impl Services {
             .arg(root.join("sense-voice/tokens.txt"))
             .arg("--vad-model")
             .arg(root.join("silero_vad.onnx"))
-            .env("NOWSUB_STATE_DIR", &self.paths.state);
+            .env("NOWSUB_STATE_DIR", &self.paths.state)
+            .env("NOWSUB_NOTIFY_READY", "1")
+            .stdout(Stdio::piped());
         if let Some(pcm) = &self.pcm {
             command.args(["--pcm-shared", pcm]);
         }
-        *core = Some(command.spawn().context("无法启动 NowSub 识别服务")?);
-        Ok(())
+        let mut child = command.spawn().context("无法启动 NowSub 识别服务")?;
+        let output = child.stdout.take().expect("识别服务已配置输出管道");
+        *core = Some(child);
+        Ok(Some(output))
     }
     pub fn warm_japanese(&self, cancel: &AtomicBool) -> Result<()> {
         for (index, provider) in PROVIDERS[..2].iter().enumerate() {
@@ -384,6 +403,22 @@ pub fn ensure_module(paths: &Paths) -> Result<()> {
         result?;
     }
     Ok(())
+}
+
+fn read_core_ready(output: impl io::Read) -> Result<()> {
+    let mut output = BufReader::new(output);
+    let mut line = Vec::new();
+    while output
+        .read_until(b'\n', &mut line)
+        .context("无法读取识别服务的启动状态")?
+        != 0
+    {
+        if line == b"NOWSUB_READY\n" {
+            return Ok(());
+        }
+        line.clear();
+    }
+    anyhow::bail!("识别服务在模型加载完成前退出")
 }
 
 fn hidden(program: &Path) -> Command {

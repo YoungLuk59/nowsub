@@ -20,6 +20,37 @@ body[data-view="caption"] { height: 100%; min-height: 0; overflow: hidden; }
 .caption { position: fixed; inset: 0; overflow: hidden; background: transparent; }
 .caption canvas { display: block; width: 100%; height: 100%; pointer-events: none; }
 #caption-controls { position: absolute; inset: 0; z-index: 1; }
+.model-loading {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: min(112px, 100%);
+  height: 46px;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+.model-loading-fallback {
+  display: flex;
+  height: 100%;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+}
+.model-loading-fallback span {
+  width: 10px;
+  height: 10px;
+  border: 1px solid #182837;
+  border-radius: 50%;
+  background: var(--mint);
+  animation: model-loading-wave .95s ease-in-out infinite alternate;
+}
+@keyframes model-loading-wave {
+  from { transform: translateY(5px) scale(.72); }
+  to { transform: translateY(-5px) scale(1.1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .model-loading-fallback span { animation: none; }
+}
 
 body[data-view="settings"], body[data-view="docs"] { background: var(--page); }
 .settings { width: 100%; height: 100dvh; min-height: 400px; display: grid; grid-template: "rail content" minmax(0, 1fr) / 174px minmax(0, 1fr); background: var(--page); }

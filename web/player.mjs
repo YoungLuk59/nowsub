@@ -9,8 +9,11 @@ if (settings) {
   subscribeHost(mountSettings(host));
 } else {
   const { createRenderer } = await import('./renderer.mjs');
-  const drawCaptionControls = host && (await import('./caption-controls.mjs')).drawCaptionControls;
   const caption = document.querySelector('#caption');
+  const [drawCaptionControls, showLoading] = host ? await Promise.all([
+    import('./caption-controls.mjs').then(module => module.drawCaptionControls),
+    import('./loading-shader.mjs').then(module => module.createLoadingIndicator(caption)),
+  ]) : [];
   const controls = document.querySelector('#caption-controls');
   caption.hidden = false;
   const draw = createRenderer(caption);
@@ -21,6 +24,7 @@ if (settings) {
   let persistent = false;
   let editing = false;
   let hovering = false;
+  let loading = false;
   let locked = false;
   let previewLanguage = 'auto';
   let previewTranslation;
@@ -32,7 +36,7 @@ if (settings) {
     if (!persistent && remaining <= 0) lines = [];
     const hasLines = lines.some(Boolean);
     const preview = editing && (!hasLines || persistent);
-    draw(preview ? captionPreview(previewLanguage, previewTranslation) : lines, style);
+    draw(loading ? [] : preview ? captionPreview(previewLanguage, previewTranslation) : lines, style);
     if (hasLines && !persistent) expiry = setTimeout(redraw, Math.max(1, remaining));
   }
 
@@ -50,6 +54,10 @@ if (settings) {
       redraw();
     } else if (host && message?.type === 'translation') {
       previewTranslation = message;
+      redraw();
+    } else if (host && message?.type === 'modelLoading') {
+      loading = data === true;
+      showLoading(loading);
       redraw();
     } else if (host && message?.type === 'editing') {
       editing = data?.settings === true;

@@ -61,6 +61,7 @@ extern "C" {
 enum Notice {
     Frame(Value),
     Service(String),
+    CoreStarted(u64, Result<()>),
     Download(usize, Arc<AtomicBool>, Result<()>),
 }
 
@@ -70,6 +71,7 @@ struct App {
     demo: bool,
     host_input: bool,
     local: bool,
+    core_start: u64,
     connection: mpsc::Sender<Value>,
     stop: Arc<AtomicBool>,
     notices: mpsc::Sender<Notice>,
@@ -101,6 +103,15 @@ impl App {
             self.snapshot.insert(key.to_owned(), message.clone());
         }
         post(-1, json!({"kind":"event","data":message}), true);
+    }
+    fn start_core(&mut self, restart: bool) {
+        self.core_start += 1;
+        self.publish(json!({"type":"modelLoading","data":true}));
+        let start = self.core_start;
+        let sender = self.notices.clone();
+        self.service.start_core(restart, move |result| {
+            send_notice(&sender, Notice::CoreStarted(start, result));
+        });
     }
     fn status(&mut self, text: &str) {
         self.publish(json!({"type":"feedback","data":text}));
@@ -214,6 +225,14 @@ impl App {
     fn receive(&mut self, event: Notice) {
         match event {
             Notice::Service(text) => self.status(&text),
+            Notice::CoreStarted(start, result) => {
+                if start == self.core_start {
+                    self.publish(json!({"type":"modelLoading","data":false}));
+                    if let Err(error) = result {
+                        self.status(&error.to_string());
+                    }
+                }
+            }
             Notice::Download(index, ticket, result) => {
                 if !self.translation_tasks[index]
                     .as_ref()
@@ -273,6 +292,7 @@ impl App {
                         "inputs",
                         "translation",
                         "caption",
+                        "modelLoading",
                         "skins",
                     ]
                     .iter()
@@ -636,6 +656,7 @@ fn app_main(args: &[String], paths: Paths) -> Result<i32> {
         demo,
         host_input,
         local,
+        core_start: 0,
         connection: commands,
         notices: sender,
         pending,
@@ -673,7 +694,7 @@ fn app_main(args: &[String], paths: Paths) -> Result<i32> {
             move |message| send_notice(&sender, Notice::Frame(message)),
         );
         if local {
-            app.service.start_core(false);
+            app.start_core(false);
         }
     }
     let runtime = CString::new(app.paths.runtime.to_string_lossy().as_bytes())?;
@@ -717,6 +738,7 @@ fn asset(path: &str) -> Option<&'static [u8]> {
         "/player.mjs" => include_bytes!("../../../web/player.mjs"),
         "/protocol.mjs" => include_bytes!("../../../web/protocol.mjs"),
         "/renderer.mjs" => include_bytes!("../../../web/renderer.mjs"),
+        "/loading-shader.mjs" => include_bytes!("../../../web/loading-shader.mjs"),
         "/caption-controls.mjs" => include_bytes!("../../../web/caption-controls.mjs"),
         "/balanced-lines.mjs" => include_bytes!("../../../web/balanced-lines.mjs"),
         "/settings.mjs" => include_bytes!("../../../web/settings.mjs"),
@@ -891,7 +913,7 @@ unsafe extern "C" fn ns_restart(app: *mut c_void) {
     let app = &mut *app.cast::<App>();
     if app.local {
         app.status("正在重启服务…");
-        app.service.start_core(true);
+        app.start_core(true);
     }
 }
 
