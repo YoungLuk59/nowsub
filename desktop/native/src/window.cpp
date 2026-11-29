@@ -42,8 +42,7 @@ namespace {
 constexpr UINT Wake = WM_APP + 1, Tray = WM_APP + 2, ImportSkin = WM_APP + 3, Editing = WM_APP + 4, RestartCore = WM_APP + 5;
 constexpr UINT SpoutStatus = WM_APP + 6;
 constexpr UINT_PTR SpoutStartup = 1;
-constexpr UINT_PTR SpoutResize = 2;
-constexpr int CaptionView = 0, SettingsView = 1, SpoutView = 2;
+constexpr int SettingsView = 1, SpoutView = 2;
 constexpr wchar_t SpoutFramePrefix[] = L"\"NowSub.SpoutFrame:";
 constexpr wchar_t Origin[] = L"https://app.nowsub.invalid";
 constexpr wchar_t ClassName[] = L"NowSub.ChromeCaption";
@@ -155,8 +154,8 @@ struct View {
     ComPtr<IDCompositionTarget> target;
     ComPtr<IDCompositionVisual> visual;
     std::wstring document() const {
-        return std::wstring(Origin) + L"/index.html?view=" +
-            (mode == SpoutView ? L"spout" : mode == SettingsView ? L"settings" : L"caption");
+        if (mode == SpoutView) return std::wstring(Origin) + L"/spout.html";
+        return std::wstring(Origin) + L"/index.html?view=" + (mode == SettingsView ? L"settings" : L"caption");
     }
     void resize() {
         RECT rect{};
@@ -211,7 +210,6 @@ struct Host {
     ComPtr<ICoreWebView2SharedBuffer> spout_buffer;
     UINT64 spout_buffer_id{};
     SIZE spout_size{};
-    UINT spout_dpi{};
     bool spout_failed{};
     ScreenToast toast;
     CaptionOptions caption_options;
@@ -227,8 +225,8 @@ struct Host {
     void start(View& view);
     HRESULT init(View& view, unsigned serial, ICoreWebView2Controller*, ICoreWebView2CompositionController*);
     void set_spout(bool enabled);
+    void set_spout_size(SIZE size);
     void share_spout_buffer();
-    HRESULT resize_spout();
     void spout_frame(LPCWSTR message);
     void fail_view(View& view, HRESULT result);
     void menu();
@@ -362,11 +360,7 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpar
             return 0;
         }
         break;
-    case WM_SIZE:
-        view->resize();
-        if (view->mode == CaptionView && wparam != SIZE_MINIMIZED && host.spout.web)
-            SetTimer(host.dispatch, SpoutResize, 100, nullptr);
-        return 0;
+    case WM_SIZE: view->resize(); return 0;
     case WM_MOVE:
         if (view->controller) view->controller->NotifyParentWindowPositionChanged();
         return 0;
@@ -388,8 +382,6 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpar
     case WM_DPICHANGED: {
         auto r = reinterpret_cast<const RECT*>(lparam);
         SetWindowPos(hwnd, nullptr, r->left, r->top, r->right-r->left, r->bottom-r->top, SWP_NOACTIVATE | SWP_NOZORDER);
-        if (view->mode == CaptionView && host.spout.web)
-            SetTimer(host.dispatch, SpoutResize, 100, nullptr);
         return 0;
     }
     case WM_CLOSE:
@@ -563,10 +555,6 @@ LRESULT CALLBACK dispatch_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lp
     case WM_TIMER:
         if (wparam == SpoutStartup && host->spout.wanted)
             host->fail_view(host->spout, HRESULT_FROM_WIN32(WAIT_TIMEOUT));
-        if (wparam == SpoutResize) {
-            KillTimer(hwnd, SpoutResize);
-            if (host->spout_buffer) host->share_spout_buffer();
-        }
         return 0;
     case RestartCore:
         if (host->owns_service) ns_restart(host->app);
@@ -740,7 +728,8 @@ HRESULT Host::init(View& view, unsigned serial, ICoreWebView2Controller* control
         HRESULT hr = view.controller.As(&scale);
         if (FAILED(hr) || FAILED(hr = scale->put_ShouldDetectMonitorScaleChanges(FALSE))
             || FAILED(hr = scale->put_BoundsMode(COREWEBVIEW2_BOUNDS_MODE_USE_RAW_PIXELS))
-            || FAILED(hr = resize_spout())) return hr;
+            || FAILED(hr = scale->put_RasterizationScale(1.0))
+            || FAILED(hr = control->put_Bounds({0, 0, spout_size.cx, spout_size.cy}))) return hr;
     } else if (comp) {
         HRESULT hr = DCompositionCreateDevice(nullptr, IID_PPV_ARGS(&view.device));
         if (FAILED(hr)) return hr;
@@ -880,14 +869,11 @@ HRESULT Host::init(View& view, unsigned serial, ICoreWebView2Controller* control
 
 void Host::set_spout(bool enabled) {
     KillTimer(dispatch, SpoutStartup);
-    KillTimer(dispatch, SpoutResize);
     spout_buffer.Reset();
     spout_sender.reset();
     spout.release();
     spout.wanted = enabled;
     spout_failed = false;
-    spout_size = {};
-    spout_dpi = 0;
     if (!enabled) return;
     spout.hwnd = dispatch;
     if (environment) {
@@ -903,7 +889,6 @@ void Host::fail_view(View& view, HRESULT result) {
         return;
     }
     KillTimer(dispatch, SpoutStartup);
-    KillTimer(dispatch, SpoutResize);
     spout_buffer.Reset();
     spout_sender.reset();
     spout.release();
@@ -911,38 +896,23 @@ void Host::fail_view(View& view, HRESULT result) {
     PostMessageW(dispatch, SpoutStatus, 0, 0);
 }
 
-HRESULT Host::resize_spout() {
-    RECT rect{};
-    if (!IsIconic(caption.hwnd)) GetClientRect(caption.hwnd, &rect);
-    if (IsRectEmpty(&rect)) {
-        rect.right = spout_size.cx ? spout_size.cx : 900;
-        rect.bottom = spout_size.cy ? spout_size.cy : 300;
+void Host::set_spout_size(SIZE size) {
+    if (spout_size.cx == size.cx && spout_size.cy == size.cy) return;
+    spout_size = size;
+    if (!spout.controller) return;
+    const HRESULT hr = spout.controller->put_Bounds({0, 0, size.cx, size.cy});
+    if (FAILED(hr)) { fail_view(spout, hr); return; }
+    if (spout_buffer) {
+        spout_buffer.Reset();
+        share_spout_buffer();
     }
-    const UINT dpi = GetDpiForWindow(caption.hwnd);
-    if (spout_size.cx == rect.right && spout_size.cy == rect.bottom && spout_dpi == dpi) return S_OK;
-    auto scale = std::min({1.0, 8192.0 / rect.right, 8192.0 / rect.bottom,
-                           std::sqrt(16777216.0 / rect.right / rect.bottom)});
-    rect.right = std::max(1L, static_cast<LONG>(rect.right * scale));
-    rect.bottom = std::max(1L, static_cast<LONG>(rect.bottom * scale));
-    ComPtr<ICoreWebView2Controller3> controller;
-    HRESULT hr = spout.controller.As(&controller);
-    if (SUCCEEDED(hr)) hr = controller->put_RasterizationScale((dpi ? dpi : 96) * scale / 96.0);
-    if (SUCCEEDED(hr)) hr = controller->put_Bounds(rect);
-    if (SUCCEEDED(hr)) {
-        if (spout_size.cx != rect.right || spout_size.cy != rect.bottom) spout_buffer.Reset();
-        spout_size = {rect.right, rect.bottom};
-        spout_dpi = dpi;
-    }
-    return hr;
 }
 
 void Host::share_spout_buffer() {
-    HRESULT hr = resize_spout();
-    if (FAILED(hr)) { fail_view(spout, hr); return; }
     if (spout_buffer) return;
     ComPtr<ICoreWebView2Environment12> buffers;
     ComPtr<ICoreWebView2_17> target;
-    hr = environment.As(&buffers);
+    HRESULT hr = environment.As(&buffers);
     if (SUCCEEDED(hr)) hr = spout.web.As(&target);
     const auto bytes = static_cast<UINT64>(spout_size.cx) * spout_size.cy * 4;
     if (SUCCEEDED(hr)) hr = buffers->CreateSharedBuffer(bytes, &spout_buffer);
@@ -1018,10 +988,11 @@ extern "C" int ns_import_running(const char* path) {
 }
 
 extern "C" int ns_run(void* app, const char* runtime, const char* state, bool standalone, bool owns, bool show_settings,
-                      bool spout_enabled) {
+                      bool spout_enabled, int spout_width, int spout_height) {
     if (FAILED(OleInitialize(nullptr))) return 1;
     {
         Host host;
+        host.spout_size = {spout_width, spout_height};
         host.app = app;
         host.runtime = wide(runtime);
         host.state = wide(state);
@@ -1132,6 +1103,10 @@ extern "C" void ns_ready(int mode) {
 
 extern "C" void ns_set_spout(bool enabled) {
     if (running) running->set_spout(enabled);
+}
+
+extern "C" void ns_set_spout_size(int width, int height) {
+    if (running) running->set_spout_size({width, height});
 }
 
 void Host::apply_caption_options() {

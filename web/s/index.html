@@ -203,14 +203,19 @@
         <section class="info-page source-page" id="page-source" aria-label="额外输出" data-i18n-label="extraOutputs" hidden>
           <section class="component-controls window-options" id="spout-settings" hidden>
             <label class="setting-row setting-switch"><span data-i18n="spoutOutput">Spout2 输出</span><input type="checkbox" id="spout-enabled" disabled><span class="switch-track" aria-hidden="true"></span></label>
-            <p data-i18n="spoutInfo">在 OBS 添加「Spout2 Capture」，混合模式选「Premultiplied Alpha」。输出尺寸跟随字幕浮窗。</p>
-            <dl><dt data-i18n="spoutSender">发送端</dt><dd id="spout-sender">NowSub</dd></dl>
+            <p data-i18n="spoutInfo">开启后在 OBS 添加「Spout2 Capture」，选择下方的发送端，混合模式选「Premultiplied Alpha」。</p>
+            <dl><dt data-i18n="spoutSender">发送端</dt><dd id="spout-sender">—</dd></dl>
+            <form id="spout-size" hidden>
+              <label class="setting-row setting-pair"><span data-i18n="spoutWidth">宽度</span><input name="width" type="number" inputmode="numeric" min="1" max="4096" step="1" required placeholder="如 1000 px" data-i18n-placeholder="spoutWidthHint"></label>
+              <label class="setting-row setting-pair"><span data-i18n="spoutHeight">高度</span><input name="height" type="number" inputmode="numeric" min="1" max="4096" step="1" required placeholder="如 300 px" data-i18n-placeholder="spoutHeightHint"></label>
+              <button type="submit" class="primary" disabled data-i18n="apply">应用</button>
+            </form>
             <p id="spout-error" role="status" data-i18n="spoutError" hidden>Spout2 输出失败。请关闭后重新开启。</p>
           </section>
           <h2 data-i18n="sourceAddress">网页源地址</h2>
           <code id="settings-source-address"></code>
           <button type="button" class="primary" data-action="copy" data-i18n="copySource">复制网页源地址</button>
-          <dl><dt data-i18n="recommendedSize">推荐尺寸</dt><dd>900 × 300 px</dd></dl>
+          <dl><dt data-i18n="recommendedSize">推荐尺寸</dt><dd>1000 × 300 px</dd></dl>
           <p data-i18n="sourceInfo">在 OBS 添加「浏览器」来源，填入网页源地址和尺寸。</p>
         </section>
         <section class="info-page support-page" id="page-support" aria-label="赞助" data-i18n-label="support" hidden>

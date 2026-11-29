@@ -264,7 +264,7 @@ legend { padding: 0; color: var(--muted); font-size: 12px; }
   grid-template-columns: minmax(0, var(--setting-key-width)) minmax(0, 1fr);
   justify-content: stretch;
 }
-.setting-pair select { min-width: 0; width: 100%; }
+.setting-pair :is(select, input[type="number"]) { min-width: 0; width: 100%; }
 .settings-popover { position: fixed; inset: auto; margin: 0; padding: 5px; border: 1px solid var(--edge); border-radius: 8px; box-shadow: 0 8px 24px #0006; background: var(--card); color: var(--text); }
 .skin-menu:popover-open { display: grid; min-width: 150px; }
 .settings-popover button { width: 100%; min-width: 0; min-height: 31px; background: transparent; text-align: start; overflow: hidden; text-overflow: ellipsis; }

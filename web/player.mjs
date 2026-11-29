@@ -4,7 +4,7 @@ const translationGraceMs = 2500;
 const host = location.origin === 'https://app.nowsub.invalid' ? window.nowsub : null;
 const view = host && new URLSearchParams(location.search).get('view');
 const settings = view === 'settings';
-const spout = view === 'spout';
+const spout = Boolean(host && location.pathname === '/spout.html');
 const floating = host && !spout;
 document.body.dataset.view = settings ? 'settings' : 'caption';
 

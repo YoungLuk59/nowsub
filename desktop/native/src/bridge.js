@@ -47,6 +47,7 @@
     setWindow: value => call("setWindow", value),
     setCaptionGeometry: value => call("setCaptionGeometry", value),
     setSpout: enabled => call("setSpout", enabled),
+    setSpoutSize: size => call("setSpoutSize", size),
     importSkin: () => call("importSkin"),
     selectSkin: id => call("selectSkin", id),
     uninstallSkin: id => call("uninstallSkin", id),

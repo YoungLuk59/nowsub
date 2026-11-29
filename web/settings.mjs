@@ -54,6 +54,10 @@ export function mountSettings(host) {
   const spoutEnabled = document.querySelector('#spout-enabled');
   const spoutSender = document.querySelector('#spout-sender');
   const spoutError = document.querySelector('#spout-error');
+  const spoutSize = document.querySelector('#spout-size');
+  const spoutWidth = spoutSize.elements.namedItem('width');
+  const spoutHeight = spoutSize.elements.namedItem('height');
+  const applySpoutSize = spoutSize.querySelector('button');
   let spoutOn = false;
   const thirdParty = document.querySelector('#third-party-notices');
   const version = document.querySelector('#settings-version');
@@ -256,6 +260,13 @@ export function mountSettings(host) {
 
   document.querySelector('[data-action="copy"]').addEventListener('click', () => void call('copySource'));
   spoutSettings.hidden = typeof host.setSpout !== 'function';
+  spoutSize.hidden = typeof host.setSpoutSize !== 'function';
+  spoutSize.addEventListener('submit', async event => {
+    event.preventDefault();
+    applySpoutSize.disabled = true;
+    await call('setSpoutSize', { width: spoutWidth.valueAsNumber, height: spoutHeight.valueAsNumber });
+    applySpoutSize.disabled = false;
+  });
   spoutEnabled.addEventListener('change', async () => {
     spoutEnabled.disabled = true;
     const enabled = await call('setSpout', spoutEnabled.checked);
@@ -317,8 +328,13 @@ export function mountSettings(host) {
         spoutOn = Boolean(item.enabled);
         spoutEnabled.checked = spoutOn;
         spoutEnabled.disabled = false;
-        spoutSender.textContent = item.name || 'NowSub';
+        spoutSender.textContent = item.name || '—';
         spoutError.hidden = !item.failed;
+        break;
+      case 'spoutSize':
+        spoutWidth.value = item.width;
+        spoutHeight.value = item.height;
+        applySpoutSize.disabled = false;
         break;
       case 'language':
         applyLanguage(typeof payload === 'string' ? { lang: payload } : item);

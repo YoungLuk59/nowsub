@@ -15,6 +15,8 @@ export function mountSpout(raster) {
   function publish() {
     timer = undefined;
     if (!shared) return;
+    // A new buffer can arrive before the page has redrawn at its new viewport size.
+    if (raster.width !== output.width || raster.height !== output.height) return;
     context.clearRect(0, 0, output.width, output.height);
     context.globalAlpha = Number(getComputedStyle(raster).opacity);
     context.drawImage(raster, 0, 0, output.width, output.height);

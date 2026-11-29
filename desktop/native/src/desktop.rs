@@ -27,6 +27,7 @@ const LANGUAGES: &[&str] = &["auto", "zh", "ja", "yue", "en", "ko"];
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const SOURCE: &str = "https://nowsub.magiconch.com/";
 const SPOUT_VIEW: i32 = 2;
+const DEFAULT_SPOUT_SIZE: (i32, i32) = (1000, 300);
 
 extern "C" {
     fn ns_run(
@@ -37,10 +38,13 @@ extern "C" {
         owns: bool,
         show_settings: bool,
         spout_enabled: bool,
+        spout_width: i32,
+        spout_height: i32,
     ) -> i32;
     fn ns_post(mode: i32, json: *const c_char, event: bool);
     fn ns_ready(mode: i32);
     fn ns_set_spout(enabled: bool);
+    fn ns_set_spout_size(width: i32, height: i32);
     fn ns_refresh_locale(caption: *const c_char, settings: *const c_char);
     fn ns_copy_source(mode: i32, address: *const c_char) -> bool;
     fn ns_toast(text: *const c_char) -> bool;
@@ -414,6 +418,7 @@ impl App {
                         "modelLoading",
                         "skins",
                         "spout",
+                        "spoutSize",
                     ]
                     .iter()
                     .filter_map(|key| self.snapshot.get(*key).cloned())
@@ -583,6 +588,14 @@ impl App {
                 }
                 return Ok(json!(self.spout_enabled));
             }
+            "setSpoutSize" => {
+                let (width, height) =
+                    parse_spout_size(argument).context(self.text("spoutInvalidSize"))?;
+                let size = json!({"width":width,"height":height});
+                save_setting(&self.paths.state, "spout-size", &size)?;
+                unsafe { ns_set_spout_size(width, height) };
+                self.publish(json!({"type":"spoutSize","data":size}));
+            }
             "openApiDocs" => action(mode, 3, &address(&self.endpoint, true)),
             "hideWindow" => action(mode, 0, ""),
             "showSettings" => action(mode, 1, ""),
@@ -635,6 +648,13 @@ fn save_language(state: &Path, language: &str) -> Result<()> {
 
 fn save_window(state: &Path, value: &Value) -> Result<()> {
     save_setting(state, "caption-window", value)
+}
+
+fn parse_spout_size(value: &Value) -> Option<(i32, i32)> {
+    let width = value["width"].as_i64()?;
+    let height = value["height"].as_i64()?;
+    ((1..=4096).contains(&width) && (1..=4096).contains(&height))
+        .then_some((width as i32, height as i32))
 }
 
 fn save_setting(state: &Path, name: &str, value: &Value) -> Result<()> {
@@ -860,6 +880,11 @@ fn app_main(args: &[String], paths: Paths, language: &str) -> Result<i32> {
         .ok()
         .and_then(|bytes| serde_json::from_slice::<bool>(&bytes).ok())
         .unwrap_or(false);
+    let (spout_width, spout_height) = fs::read(paths.state.join("spout-size.json"))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .and_then(|value| parse_spout_size(&value))
+        .unwrap_or(DEFAULT_SPOUT_SIZE);
     let mut skins = skin::Library::open(&paths.state);
     if let Some(source) = &imported_skin {
         skins.import(source)?;
@@ -898,6 +923,7 @@ fn app_main(args: &[String], paths: Paths, language: &str) -> Result<i32> {
     );
     app.publish(json!({"type":"window","data":app.window}));
     app.publish_spout("", false);
+    app.publish(json!({"type":"spoutSize","data":{"width":spout_width,"height":spout_height}}));
     if imported_skin.is_some() {
         app.status_text("skinImported");
     }
@@ -932,6 +958,8 @@ fn app_main(args: &[String], paths: Paths, language: &str) -> Result<i32> {
             local,
             args.iter().any(|arg| arg == "--show-settings"),
             spout_enabled,
+            spout_width,
+            spout_height,
         )
     };
     app.stop.store(true, Ordering::Relaxed);
@@ -968,6 +996,7 @@ fn asset(path: &str) -> Option<&'static [u8]> {
         "/api.html" => include_bytes!("../../../web/api.html"),
         "/api.mjs" => include_bytes!("../../../web/api.mjs"),
         "/player.mjs" => include_bytes!("../../../web/player.mjs"),
+        "/spout.html" => include_bytes!("spout.html"),
         "/spout.mjs" => include_bytes!("../../../web/spout.mjs"),
         "/protocol.mjs" => include_bytes!("../../../web/protocol.mjs"),
         "/renderer.mjs" => include_bytes!("../../../web/renderer.mjs"),

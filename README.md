@@ -21,7 +21,7 @@ pwsh -File scripts/build.ps1 -Fx -Volcengine -Models '模型目录'
 
 在 OBS 中可添加「窗口捕获」源并选择 NowSub 的字幕窗口。捕获方式支持「自动」及 Windows 图形捕获（Windows 10 1903 或更新版本）。已有来源若选用了 BitBlt，请切换捕获方式以保留背景透明度。
 
-NowSub 默认关闭 Spout2 输出。使用时在「额外输出」里开启。安装 OBS 的 [Spout2 插件](https://github.com/Off-World-Live/obs-spout2-plugin) 后，在 OBS 添加「Spout2 Capture」，选择设置页显示的发送端（通常为 `NowSub`），混合模式选「Premultiplied Alpha」可保留透明背景。Spout2 和网页源使用同一套字幕画面。调整字幕浮窗大小时，Spout2 发送尺寸会自动更新，隐藏浮窗后仍可继续输出。
+NowSub 默认关闭 Spout2 输出。使用时在「额外输出」开启，可在这里设置并保存输出宽高，默认 1000 × 300。安装 OBS 的 [Spout2 插件](https://github.com/Off-World-Live/obs-spout2-plugin) 后，在 OBS 添加「Spout2 Capture」，选择设置页显示的发送端（通常为 `NowSub`），混合模式选「Premultiplied Alpha」可保留透明背景。Spout2 使用独立的字幕页渲染，隐藏浮窗后仍可继续输出。网页源的推荐尺寸为 1000 × 300。
 
 声核 FX 默认从 `%LOCALAPPDATA%\NowSub\runtime` 查找安装版。也可以在启动声核前用 `NOWSUB_HOME` 指定便携版所在目录。将 `dist/NowSub-v0.1.6.fx.audcore` 加入声核通道，再点「打开实时字幕」。FX 原样传递宿主音频。
 
