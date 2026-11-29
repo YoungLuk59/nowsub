@@ -11,7 +11,12 @@ use std::{
 };
 use zip::ZipArchive;
 
-const LAYOUT: [(&str, f64); 3] = [("size", 50.0), ("letterSpacing", 1.1), ("lineHeight", 1.18)];
+const LAYOUT: [(&str, f64); 4] = [
+    ("size", 50.0),
+    ("letterSpacing", 1.1),
+    ("lineHeight", 1.18),
+    ("hold", 4.0),
+];
 
 fn shared_layout(key: &str) -> bool {
     LAYOUT.iter().any(|(item, _)| *item == key)
@@ -75,6 +80,19 @@ impl Library {
                 })
                 .collect::<Map<_, _>>();
             library.settings["layout"] = Value::Object(layout);
+        }
+        if !valid_style("hold", &library.settings["layout"]["hold"]) {
+            let active = library.active();
+            let hold = [
+                &library.settings["styles"][active]["hold"],
+                &library.settings["styles"]["default"]["hold"],
+            ]
+            .into_iter()
+            .find(|value| valid_style("hold", value))
+            .cloned();
+            if let Some(value) = hold {
+                library.settings["layout"]["hold"] = value;
+            }
         }
         library
     }
@@ -249,25 +267,6 @@ impl Library {
             .filter(|key| self.items.contains_key(*key))
             .unwrap_or("default")
     }
-    fn values(&self) -> Map<String, Value> {
-        let id = self.active();
-        let mut out = Map::new();
-        if let Some(fields) = self.items[id]["settings"].as_array() {
-            for field in fields {
-                let key = field["key"].as_str().unwrap();
-                let stored = &self.settings["values"][id][key];
-                out.insert(
-                    key.to_owned(),
-                    if valid_value(field, stored) {
-                        stored.clone()
-                    } else {
-                        field["default"].clone()
-                    },
-                );
-            }
-        }
-        out
-    }
     pub fn snapshot(&self, locale: &UiLocale) -> Value {
         let items = self
             .items
@@ -275,13 +274,10 @@ impl Library {
             .cloned()
             .map(|mut skin| {
                 skin["displayName"] = json!(locale.skin_name(&skin));
-                if let Some(fields) = skin["settings"].as_array_mut() {
-                    fields.retain(|field| !field["styleKey"].as_str().is_some_and(shared_layout));
-                }
                 skin
             })
             .collect::<Vec<_>>();
-        json!({"active":self.active(),"items":items,"values":self.values()})
+        json!({"active":self.active(),"items":items})
     }
     pub fn choices<'a>(
         &'a self,
@@ -301,92 +297,21 @@ impl Library {
         next["active"] = json!(id);
         self.store(next)
     }
-    pub fn update(&mut self, changes: &Value) -> Result<()> {
-        let id = self.active().to_owned();
-        let skin = &self.items[&id];
-        let fields = skin["settings"].as_array().context("无效的皮肤设置")?;
-        let changes = changes.as_object().context("无效的设置值")?;
-        let mut next = self.settings.clone();
-        let mut values = self.values();
-        for (key, value) in changes {
-            let field = fields
-                .iter()
-                .find(|field| {
-                    field["key"] == *key && !field["styleKey"].as_str().is_some_and(shared_layout)
-                })
-                .context("未知的皮肤设置项")?;
-            ensure!(valid_value(field, value), "无效的设置值：{key}");
-            values.insert(key.clone(), value.clone());
-            if let (Some(target), Some(overrides)) = (
-                field["styleKey"].as_str(),
-                next["styles"][&id].as_object_mut(),
-            ) {
-                overrides.remove(target);
-            }
-        }
-        if !next["values"].is_object() {
-            next["values"] = json!({});
-        }
-        next["values"][id] = Value::Object(values);
-        self.store(next)
-    }
-
-    pub fn remember_default_style(&mut self, style: &Value) -> Result<()> {
-        if self.active() != "default" || self.settings["styles"]["default"].is_object() {
-            return Ok(());
-        }
-        let Some(values) = style.as_object() else {
-            return Ok(());
-        };
-        let values: Map<String, Value> = values
-            .iter()
-            .filter(|(key, value)| {
-                valid_style(key, value)
-                    && (!shared_layout(key) || self.settings["layout"].get(key).is_none())
-            })
-            .map(|(key, value)| (key.clone(), value.clone()))
-            .collect();
-        self.update_style(&Value::Object(values))
-    }
-
-    pub fn reset_style(&mut self, id: Option<&str>) -> Result<bool> {
-        let id = id.unwrap_or_else(|| self.active());
-        ensure!(self.items.contains_key(id), "找不到字幕皮肤");
-        let active = id == self.active();
-        let mut next = self.settings.clone();
-        for section in ["styles", "values"] {
-            if let Some(items) = next[section].as_object_mut() {
-                items.remove(id);
-            }
-        }
-        self.store(next)?;
-        Ok(active)
-    }
-
     pub fn update_style(&mut self, patch: &Value) -> Result<()> {
-        let changes = patch.as_object().context("无效的字幕样式")?;
+        let changes = patch.as_object().context("无效的字幕排版")?;
         ensure!(
-            changes.iter().all(|(key, value)| valid_style(key, value)),
-            "无效的字幕样式值"
+            changes
+                .iter()
+                .all(|(key, value)| shared_layout(key) && valid_style(key, value)),
+            "无效的字幕排版参数"
         );
-        let id = self.active();
         let mut next = self.settings.clone();
-        if !next["styles"].is_object() {
-            next["styles"] = json!({});
-        }
-        let mut overrides = next["styles"][id].as_object().cloned().unwrap_or_default();
         for (key, value) in changes {
-            if shared_layout(key) {
-                next["layout"][key] = value.clone();
-            } else {
-                overrides.insert(key.clone(), value.clone());
-            }
-        }
-        if !overrides.is_empty() {
-            next["styles"][id] = Value::Object(overrides);
+            next["layout"][key] = value.clone();
         }
         self.store(next)
     }
+
     fn store(&mut self, next: Value) -> Result<()> {
         fs::create_dir_all(&self.root)?;
         let staging = self
@@ -409,25 +334,13 @@ impl Library {
         style["backgroundImage"] = json!(self.backgrounds.get(self.active()));
         style["backgroundFill"] = json!(skin["backgroundFill"].as_bool().unwrap_or(false));
         style["terminal"] = json!(skin["terminal"].as_bool().unwrap_or(false));
-        let values = self.values();
         if let Some(fields) = skin["settings"].as_array() {
             for field in fields {
-                if let (Some(target), Some(key)) =
-                    (field["styleKey"].as_str(), field["key"].as_str())
-                {
-                    if let Some(value) = values.get(key).filter(|value| valid_style(target, value))
-                    {
-                        style[target] = value.clone();
+                if let Some(target) = field["styleKey"].as_str().filter(|key| !shared_layout(key)) {
+                    if valid_style(target, &field["default"]) {
+                        style[target] = field["default"].clone();
                     }
                 }
-            }
-        }
-        if let Some(overrides) = self.settings["styles"][self.active()].as_object() {
-            for (key, value) in overrides
-                .iter()
-                .filter(|(key, value)| valid_style(key, value))
-            {
-                style[key] = value.clone();
             }
         }
         for (key, default) in LAYOUT {
@@ -496,7 +409,8 @@ fn read_package(file: &Path) -> Result<SkinPackage> {
                 (2..=8).contains(&language.len())
                     && language.bytes().all(|byte| byte.is_ascii_alphabetic())
                     && subtags.all(|part| {
-                        (1..=8).contains(&part.len()) && part.bytes().all(|byte| byte.is_ascii_alphanumeric())
+                        (1..=8).contains(&part.len())
+                            && part.bytes().all(|byte| byte.is_ascii_alphanumeric())
                     })
                     && tags.insert(tag.to_ascii_lowercase())
                     && nonempty(name, 60)
@@ -794,14 +708,22 @@ mod tests {
         );
         drop(validation);
         let state = root.join("state");
+        fs::create_dir_all(&state)?;
+        fs::write(
+            state.join("skin-settings.json"),
+            serde_json::to_vec(&json!({
+                "active":"default","layout":{"size":47},"styles":{"default":{"hold":6,"shadow":5}}
+            }))?,
+        )?;
         let mut library = Library::open(&state);
+        assert_eq!(library.style()["hold"], 6);
+        assert_eq!(library.style()["shadow"], 55);
         library.import(&source)?;
         library.import(&source)?;
         assert!(source.is_file());
         let mut imports = fs::read_dir(state.join("skins"))?.collect::<io::Result<Vec<_>>>()?;
         assert_eq!(imports.len(), 2);
         let id = "nowsub.strawberry-milk";
-        library.remember_default_style(&json!({"size":47,"shadow":40}))?;
         library.select(id)?;
         let en = UiLocale::resolve("en");
         let snapshot = library.snapshot(&en);
@@ -813,9 +735,12 @@ mod tests {
             .unwrap();
         assert_eq!(skin["name"], "草莓奶油");
         assert_eq!(skin["displayName"], "Strawberry Cream");
-        assert!(library.choices(&en).any(|choice| choice == (id, "Strawberry Cream", true)));
+        assert!(library
+            .choices(&en)
+            .any(|choice| choice == (id, "Strawberry Cream", true)));
 
-        library.update_style(&json!({"size":63,"letterSpacing":1.13,"lineHeight":1.36}))?;
+        library
+            .update_style(&json!({"size":63,"letterSpacing":1.13,"lineHeight":1.36,"hold":7.5}))?;
         let style = library.style();
         assert_eq!(style["size"], 63);
         assert!(style["backgroundImage"]
@@ -834,19 +759,14 @@ mod tests {
         assert_eq!(common["size"], 63);
         assert_eq!(common["letterSpacing"], 1.13);
         assert_eq!(common["lineHeight"], 1.36);
+        assert_eq!(common["hold"], 7.5);
         assert_eq!(library.style()["backgroundImage"], Value::Null);
         assert_eq!(library.style()["fontFile"], Value::Null);
         assert!(library.desktop_font(&style).is_none());
         assert!(library.font_bytes(route).is_none());
         library.select(id)?;
         assert_eq!(Library::open(&state).style()["size"], 63);
-        library.update_style(&json!({"font":"Arial","outline":12,"hue":32}))?;
-        assert_eq!(library.style()["hue"], 32);
-        library.select("default")?;
-        assert!(!library.reset_style(Some(id))?);
-        assert_eq!(library.style()["shadow"], 40);
-        library.select(id)?;
-        assert!(library.reset_style(None)?);
+        assert!(library.update_style(&json!({"outline":12})).is_err());
         let reset = library.style();
         assert_eq!(reset["font"], "KN Maiyuan");
         assert_eq!(reset["outline"], 0);

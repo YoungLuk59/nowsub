@@ -171,6 +171,7 @@
               <label class="range-row"><span data-i18n="fontSize">字号</span><input id="size" data-style="size" type="range" min="12" max="150" step="1" data-unit="px"><output for="size"></output></label>
               <label class="range-row"><span data-i18n="letterSpacing">字距</span><input id="letter-spacing" data-style="letterSpacing" type="range" min=".8" max="1.5" step=".01" data-unit="×"><output for="letter-spacing"></output></label>
               <label class="range-row"><span data-i18n="lineHeight">行高</span><input id="line-height" data-style="lineHeight" type="range" min=".8" max="2" step=".01" data-unit="×"><output for="line-height"></output></label>
+              <label class="range-row"><span data-i18n="hold">维持时间</span><input id="hold" data-style="hold" type="range" min=".5" max="30" step=".1" data-unit="s"><output for="hold"></output></label>
             </div>
           </div>
         </section>
@@ -183,38 +184,8 @@
             <div id="skin-list" class="skin-list"></div>
             <div id="skin-menu" class="settings-popover skin-menu" popover aria-label="皮肤操作" data-i18n-label="skinActions">
               <button type="button" data-skin-command="openSkinLink" data-i18n="skinSource">查看来源页</button>
-              <button type="button" data-skin-command="resetSkinStyle" data-i18n="resetSkinStyle">恢复默认样式</button>
               <button type="button" data-skin-command="uninstallSkin" data-i18n="uninstall">卸载</button>
             </div>
-            <div id="skin-fields" class="skin-fields" hidden></div>
-          <section class="appearance" aria-labelledby="appearance-title">
-          <div class="section-heading">
-            <h2 id="appearance-title" data-i18n="captionStyle">字幕样式</h2>
-            <button type="button" id="reset-skin-style" data-i18n="resetDefault">恢复默认</button>
-          </div>
-          <div class="setting-row setting-pair">
-            <span id="font-label" data-i18n="font">字体</span>
-            <button type="button" id="font" class="font-picker-trigger" popovertarget="font-picker" aria-labelledby="font-label font-value">
-              <span id="font-value" data-i18n="systemDefault">系统默认</span><span aria-hidden="true">▾</span>
-            </button>
-            <div id="font-picker" class="settings-popover font-picker" popover aria-labelledby="font-label">
-              <input id="font-search" type="search" placeholder="搜索已安装字体" data-i18n-placeholder="searchFonts" aria-label="搜索已安装字体" data-i18n-label="searchFonts" autocomplete="off" maxlength="100">
-              <div id="font-options" class="font-options" aria-label="字体列表" data-i18n-label="fontList"></div>
-            </div>
-          </div>
-          <div class="sliders">
-            <label class="range-row"><span data-i18n="hue">主色 H</span><input id="skin-hue" data-style="hue" type="range" min="0" max="255" step="1" data-unit=""><output for="skin-hue"></output></label>
-            <label class="range-row"><span data-i18n="hold">维持时间</span><input id="hold" data-style="hold" type="range" min=".5" max="30" step=".1" data-unit="s"><output for="hold"></output></label>
-            <label class="range-row"><span data-i18n="outline">描边</span><input id="outline" data-style="outline" type="range" min="0" max="24" step="1" data-unit="px"><output for="outline"></output></label>
-            <label class="range-row"><span data-i18n="shadow">投影</span><input id="shadow" data-style="shadow" type="range" min="0" max="100" step="1" data-unit="%"><output for="shadow"></output></label>
-            <label class="range-row"><span data-i18n="shadowBlur">投影模糊</span><input id="blur" data-style="blur" type="range" min="0" max="16" step="1" data-unit="px"><output for="blur"></output></label>
-            <label class="range-row"><span data-i18n="shadowDistance">投影距离</span><input id="distance" data-style="distance" type="range" min="0" max="32" step="1" data-unit="px"><output for="distance"></output></label>
-          </div>
-          <div class="colors">
-            <label class="setting-pair"><span data-i18n="textColor">文字颜色</span><input data-style="textColor" type="color"></label>
-            <label class="setting-pair"><span data-i18n="outlineColor">描边颜色</span><input data-style="outlineColor" type="color"></label>
-          </div>
-          </section>
           </div>
         </section>
         <section class="info-page" id="page-api" aria-label="API" hidden>

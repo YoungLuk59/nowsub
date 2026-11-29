@@ -49,11 +49,8 @@
     selectSkin: id => call("selectSkin", id),
     uninstallSkin: id => call("uninstallSkin", id),
     openSkinLink: id => call("openSkinLink", id),
-    setSkinValues: values => call("setSkinValues", values),
-    resetSkinStyle: id => call("resetSkinStyle", id),
     skin: Object.freeze({
       get: () => call("getSkinState"),
-      set: values => call("setSkinValues", values),
       subscribe: fn => subscribe(event => { if (event.type === "skins") fn(event.data); }),
     }),
     openApiDocs: () => call("openApiDocs"), hideWindow: () => call("hideWindow"),

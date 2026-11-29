@@ -29,16 +29,7 @@ export function mountSettings(host) {
     button.addEventListener('click', () => void call(button.dataset.method, direction));
   }
   const controls = [...document.querySelectorAll('[data-style]')];
-  const appearance = document.querySelector('#page-skins .appearance');
-  const appearanceRows = [...appearance.querySelectorAll('[data-style], #font')].map(input => [
-    input.dataset.style ?? 'font', input.closest('label, .setting-pair'),
-  ]);
-  const font = document.querySelector('#font');
-  const fontValue = document.querySelector('#font-value');
   const setSkinAccent = hue => document.body.style.setProperty('--skin-hue', String(hue * 360 / 256));
-  const fontPicker = document.querySelector('#font-picker');
-  const fontSearch = document.querySelector('#font-search');
-  const fontOptions = document.querySelector('#font-options');
   const navigation = document.querySelector('.settings-nav');
   const title = document.querySelector('#settings-title');
   const panel = document.querySelector('.settings-content');
@@ -59,15 +50,13 @@ export function mountSettings(host) {
   syncMenu(languageMenu, languageTabs);
   syncMenu(backgroundMenu, backgroundTabs);
   const updateSkins = mountSkins(host, (method, argument) => {
-    if ((method === 'selectSkin' || method === 'resetSkinStyle') && frame) {
+    if (method === 'selectSkin' && frame) {
       cancelAnimationFrame(frame);
       flush();
     }
     return call(method, argument);
   }, t, named);
   let style = { ...defaultStyle };
-  let skinDefaults = {};
-  const sharedLayout = new Set(['size', 'letterSpacing', 'lineHeight']);
   let patch = {};
   let frame = 0;
   let readInputs = false;
@@ -117,38 +106,15 @@ export function mountSettings(host) {
     const input = event.target.closest('input[type="range"]');
     if (!input || input.disabled) return;
     const key = input.dataset.style;
-    const value = key
-      ? sharedLayout.has(key) ? defaultStyle[key] : skinDefaults[key] ?? defaultStyle[key]
-      : Number(input.defaultValue);
+    const value = key ? defaultStyle[key] : Number(input.defaultValue);
     if (!Number.isFinite(value)) return;
     input.valueAsNumber = value;
     input.dispatchEvent(new Event('input', { bubbles: true }));
     input.dispatchEvent(new Event('change', { bubbles: true }));
   });
 
-  function showSkinControls(skin) {
-    const base = skin?.style ?? {};
-    const plain = !skin?.background;
-    const outline = base.outline == null ? plain : base.outline > 0;
-    const shadow = base.shadow == null ? plain : base.shadow > 0;
-    const allowed = Array.isArray(skin?.styleControls) ? new Set(skin.styleControls) : new Set([
-      'font', 'hue', 'hold', 'textColor',
-      ...(outline ? ['outline', 'outlineColor'] : []),
-      ...(shadow ? ['shadow', 'blur', 'distance'] : []),
-    ]);
-    for (const field of skin?.settings ?? []) allowed.delete(field.styleKey);
-    for (const [key, row] of appearanceRows) row.hidden = !allowed.has(key);
-    for (const group of appearance.querySelectorAll('.sliders, .colors')) {
-      group.hidden = [...group.children].every(row => row.hidden);
-    }
-  }
-
-  function renderStyle(refreshFontLabels = false) {
+  function renderStyle() {
     setSkinAccent(style.hue);
-    const family = style.font || t('systemDefault', '系统默认');
-    const fontChanged = fontValue.textContent !== family;
-    if (fontChanged) fontValue.textContent = family;
-    if ((fontChanged || refreshFontLabels) && fontPicker.matches(':popover-open')) renderFontOptions();
     for (const control of controls) {
       const key = control.dataset.style;
       if (dragging.has(key) || Object.hasOwn(patch, key)) continue;
@@ -167,7 +133,6 @@ export function mountSettings(host) {
 
   function changeStyle(key, value) {
     style = mergeStyle(style, { [key]: value });
-    if (key === 'hue') setSkinAccent(style.hue);
     patch[key] = style[key];
     if (!frame) frame = requestAnimationFrame(flush);
   }
@@ -187,95 +152,6 @@ export function mountSettings(host) {
     });
   }
 
-  let fontFamilies = [];
-  let fontRequest;
-  function placeFontPicker() {
-    const rect = font.getBoundingClientRect();
-    const roomBelow = innerHeight - rect.bottom - 12;
-    const roomAbove = rect.top - 12;
-    const opensAbove = roomBelow < 180 && roomAbove > roomBelow;
-    const height = Math.min(320, Math.max(86, opensAbove ? roomAbove : roomBelow));
-    fontPicker.style.width = `${Math.min(innerWidth - 8, Math.max(200, rect.width))}px`;
-    fontOptions.style.maxHeight = `${height - 48}px`;
-    fontPicker.style.left = `${Math.max(4, Math.min(rect.left, innerWidth - fontPicker.offsetWidth - 4))}px`;
-    fontPicker.style.top = `${Math.max(4, Math.min(
-      opensAbove ? rect.top - fontPicker.offsetHeight - 4 : rect.bottom + 4,
-      innerHeight - fontPicker.offsetHeight - 4,
-    ))}px`;
-  }
-
-  function chooseFont(family) {
-    fontPicker.hidePopover();
-    changeStyle('font', family);
-    renderStyle();
-  }
-
-  function renderFontOptions() {
-    const query = fontSearch.value.trim();
-    const folded = query.toLocaleLowerCase();
-    const all = [...new Set([style.font, ...fontFamilies].filter(Boolean))];
-    const families = all.filter(family => family.toLocaleLowerCase().includes(folded));
-    const options = document.createDocumentFragment();
-    function add(family, text) {
-      const option = document.createElement('button');
-      option.type = 'button';
-      option.textContent = text;
-      option.setAttribute('aria-pressed', String(style.font === family));
-      option.addEventListener('click', () => chooseFont(family));
-      options.append(option);
-    }
-    if (!query) add(null, t('systemDefault', '系统默认'));
-    for (const family of families) add(family, family);
-    if (query && !families.length) add(query, named('useFont', '使用「{name}」', query));
-    fontOptions.replaceChildren(options);
-    placeFontPicker();
-  }
-
-  font.addEventListener('click', () => {
-    if (fontRequest) return;
-    fontRequest = (async () => {
-      let names = [];
-      if (typeof window.queryLocalFonts === 'function') {
-        try {
-          names = (await window.queryLocalFonts()).map(record => record.family);
-        } catch { /* Recover with the desktop's font list. */ }
-      }
-      if (!names.length && typeof host.getFonts === 'function') {
-        names = await call('getFonts') || [];
-      }
-      fontFamilies = [...new Set(names.filter(name => typeof name === 'string' && name.trim()))]
-        .sort((a, b) => a.localeCompare(b));
-      if (fontPicker.matches(':popover-open')) renderFontOptions();
-    })();
-  });
-  fontPicker.addEventListener('toggle', event => {
-    if (event.newState !== 'open') return;
-    fontSearch.value = '';
-    renderFontOptions();
-    fontSearch.focus();
-  });
-  fontSearch.addEventListener('input', renderFontOptions);
-  fontPicker.addEventListener('keydown', event => {
-    if (!['ArrowDown', 'ArrowUp', 'Enter'].includes(event.key)) return;
-    const options = [...fontOptions.querySelectorAll('button')];
-    if (!options.length) return;
-    if (event.key === 'Enter') {
-      if (event.target === fontSearch) {
-        event.preventDefault();
-        options[0].click();
-      }
-      return;
-    }
-    event.preventDefault();
-    const index = options.indexOf(document.activeElement);
-    if (event.key === 'ArrowUp' && index === 0) fontSearch.focus();
-    else options[index < 0
-      ? (event.key === 'ArrowDown' ? 0 : options.length - 1)
-      : Math.min(options.length - 1, index + (event.key === 'ArrowDown' ? 1 : -1))]?.focus();
-  });
-  window.addEventListener('resize', () => {
-    if (fontPicker.matches(':popover-open')) placeFontPicker();
-  });
   renderStyle();
 
   function showLanguage(value) {
@@ -342,7 +218,7 @@ export function mountSettings(host) {
       syncMenu(languageMenu, languageTabs);
       syncMenu(backgroundMenu, backgroundTabs);
       updateTitle();
-      renderStyle(true);
+      renderStyle();
       for (const module of translationModules.values()) renderModule(module);
       updateSkins.updateNames();
     }
@@ -355,15 +231,6 @@ export function mountSettings(host) {
     const directions = [...translationModules.values()]
       .map(module => module.input).filter(input => input.checked).map(input => input.value);
     void call('selectTranslation', directions);
-  });
-
-  document.querySelector('#reset-skin-style').addEventListener('click', () => {
-    if (frame) {
-      cancelAnimationFrame(frame);
-      flush();
-    }
-    dragging.clear();
-    void call('resetSkinStyle');
   });
 
   document.querySelector('[data-action="copy"]').addEventListener('click', () => void call('copySource'));
@@ -422,16 +289,9 @@ export function mountSettings(host) {
           }
         }
         break;
-      case 'skins': {
-        const active = item.items?.find(skin => skin.id === item.active);
-        skinDefaults = { ...active?.style };
-        for (const field of active?.settings ?? []) {
-          if (field.styleKey && typeof field.default === 'number') skinDefaults[field.styleKey] = field.default;
-        }
-        showSkinControls(active);
+      case 'skins':
         updateSkins.render(item);
         break;
-      }
       case 'desktop':
         if (typeof item.api === 'string') {
           apiAddress.textContent = item.api;

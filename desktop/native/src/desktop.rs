@@ -23,20 +23,6 @@ use crate::{
 
 const TRANSLATION_MODES: [&str; 5] = ["zh-ja", "ja-zh", "yue-zh", "zh-en", "en-zh"];
 const LANGUAGES: &[&str] = &["auto", "zh", "ja", "yue", "en", "ko"];
-const STYLE_KEYS: &[&str] = &[
-    "font",
-    "hue",
-    "size",
-    "hold",
-    "outline",
-    "shadow",
-    "blur",
-    "distance",
-    "letterSpacing",
-    "lineHeight",
-    "textColor",
-    "outlineColor",
-];
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const SOURCE: &str = "https://nowsub.magiconch.com/";
 
@@ -177,12 +163,6 @@ impl App {
         let style = self.skins.style();
         self.command(json!({"type":"set_style","data":style}));
         self.publish(json!({"type":"style","data":style}));
-    }
-    fn remember_default_skin_style(&mut self) -> Result<()> {
-        if let Some(current) = self.snapshot.get("style") {
-            self.skins.remember_default_style(&current["data"])?;
-        }
-        Ok(())
     }
     fn caption_demo(&mut self) {
         self.publish(json!({"type":"caption","channel":"speech","data":{
@@ -400,13 +380,6 @@ impl App {
                 return Ok(json!(names.lines().collect::<Vec<_>>()));
             }
             "setStyle" => {
-                let object = argument.as_object().context(self.text("invalidStyle"))?;
-                ensure!(
-                    object.keys().all(|key| STYLE_KEYS.contains(&key.as_str())),
-                    "{}",
-                    self.text("invalidStyle")
-                );
-                self.remember_default_skin_style()?;
                 self.skins.update_style(argument)?;
                 self.publish_skin_style();
             }
@@ -492,18 +465,8 @@ impl App {
                 self.set_translation(directions)?;
             }
             "getSkinState" => return Ok(self.skins.snapshot(&self.locale)),
-            "resetSkinStyle" => {
-                let id = match argument {
-                    Value::Null => None,
-                    Value::String(id) => Some(id.as_str()),
-                    _ => return Err(anyhow!("{}", self.text("invalidSkin"))),
-                };
-                let active = self.skins.reset_style(id)?;
-                self.publish_skins(active);
-            }
             "importSkin" => action(mode, 5, ""),
             "selectSkin" => {
-                self.remember_default_skin_style()?;
                 self.skins
                     .select(argument.as_str().context(self.text("invalidSkin"))?)?;
                 self.publish_skins(true);
@@ -515,10 +478,6 @@ impl App {
                 self.publish_skins(false);
                 result?;
                 self.status_text("skinRemoved");
-            }
-            "setSkinValues" => {
-                self.skins.update(argument)?;
-                self.publish_skins(true);
             }
             "openSkinLink" => {
                 let url = self
