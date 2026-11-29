@@ -54,6 +54,8 @@
 
 「月夜来信」「薄荷汽水」「蜂蜜布丁」「星轨协议」的源文件分别位于 `skins/moon-letter`、`skins/mint-soda` 、`skins/honey-pudding` 和 `skins/starrail-protocol`。将各自目录中的文件压缩到 ZIP 根目录。三款分别使用宋体、微软正黑体和楷体，由系统提供。字号、字距和行高以「字幕排版」页的设置为准。
 
+打包「樱雨物语」时，将 `skins/sakura-story` 的清单和两张 WebP 图片，与 `skins/strawberry-milk` 中的 `KNMaiyuan-Regular.woff2` 和 `OFL.txt` 一起放入 ZIP 根目录，命名为 `樱雨物语-v0.1.3.skin.nowsub`。
+
 「群聊气泡」使用左侧群头像和浅蓝消息气泡显示实时字幕。将 `skins/group-chat` 中的清单和两张图片压缩到 ZIP 根目录，命名为 `群聊气泡-v0.1.0.skin.nowsub`，即可拖入 NowSub 使用。
 
 「命令提示行」用深色终端面板、`>` 和闪烁的块状光标显示字幕。中文和日文都逐字出现，识别追加文字时继续输入。译文到达后在第二行显示。系统开启减少动态效果时，字幕直接显示并使用常亮光标。
