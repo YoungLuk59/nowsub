@@ -24,7 +24,7 @@ if (settings) {
   let locked = false;
   let previewLanguage = 'auto';
   let previewTranslation;
-  const redrawControls = () => drawCaptionControls?.(controls, editing || hovering, locked);
+  const redrawControls = () => drawCaptionControls?.(controls, editing || hovering, locked && !editing);
 
   function redraw() {
     clearTimeout(expiry);

@@ -49,9 +49,11 @@ export function mountSettings(host) {
     }
   });
   for (const input of windowInputs) {
+    const range = input.type === 'range';
+    if (range) input.addEventListener('input', () => formatRange(input));
     input.addEventListener('change', () => {
       const key = input.dataset.window;
-      const value = input.type === 'checkbox' ? input.checked : input.value;
+      const value = range ? input.valueAsNumber : input.type === 'checkbox' ? input.checked : input.value;
       if (typeof host.setWindow === 'function') void call('setWindow', { [key]: value });
     });
   }
@@ -196,6 +198,10 @@ export function mountSettings(host) {
           const value = item[input.dataset.window];
           if (input.type === 'checkbox' && typeof value === 'boolean') input.checked = value;
           if (input.type === 'radio' && typeof value === 'string') input.checked = input.value === value;
+          if (input.type === 'range' && Number.isFinite(value)) {
+            input.valueAsNumber = value;
+            formatRange(input);
+          }
         }
         break;
       case 'skins':

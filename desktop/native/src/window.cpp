@@ -166,12 +166,18 @@ struct View {
     void hide();
 };
 
+struct CaptionOptions {
+    bool frame{}, taskbar{true}, locked{}, through{}, topmost{true};
+    UINT opacity{100};
+};
+
 struct Host {
     void* app{};
     HWND dispatch{};
     bool standalone{}, owns_service{}, exiting{}, hovering_caption{}, settings_positioned{};
     std::wstring runtime, state, profile;
     View caption, settings;
+    CaptionOptions caption_options;
     ComPtr<ICoreWebView2Environment> environment;
     NOTIFYICONDATAW tray{};
     Host() { caption.host = settings.host = this; settings.mode = 1; }
@@ -179,6 +185,7 @@ struct Host {
     void start(View& view);
     HRESULT init(View& view, unsigned serial, ICoreWebView2Controller*, ICoreWebView2CompositionController*);
     void menu();
+    void apply_caption_options();
     void hover(bool value) {
         if (hovering_caption == value) return;
         hovering_caption = value;
@@ -267,7 +274,10 @@ void View::hide() {
     ShowWindow(hwnd, SW_HIDE);
     wanted = false;
     host->update_settings_z_order();
-    if (mode) PostMessageW(host->dispatch, Editing, 0, 0);
+    if (mode) {
+        if (!host->exiting) host->apply_caption_options();
+        PostMessageW(host->dispatch, Editing, 0, 0);
+    }
     release();
 }
 
@@ -582,6 +592,7 @@ void Host::open(View& view, bool active) {
         view.wanted = true;
         if (view.mode) {
             settings_positioned = true;
+            apply_caption_options();
             PostMessageW(dispatch, Editing, 0, 0);
         }
         ShowWindow(view.hwnd, active ? SW_SHOWNORMAL : SW_SHOWNOACTIVATE);
@@ -890,27 +901,55 @@ extern "C" void ns_ready(int mode) {
     if (running) (mode ? running->settings : running->caption).ready = true;
 }
 
-extern "C" void ns_caption_options(bool frame, bool taskbar, bool locked, bool through, bool topmost) {
-    if (!running) return;
-    auto& view = running->caption;
+void Host::apply_caption_options() {
+    auto& view = caption;
+    const auto [frame, taskbar, lock_saved, through_saved, topmost, opacity_saved] = caption_options;
+    const bool locked = lock_saved && !settings.wanted;
+    const bool through = through_saved && !settings.wanted;
+    const auto opacity = settings.wanted ? 100u : std::clamp(opacity_saved, 1u, 100u);
     view.locked = locked;
     view.through = through;
     if ((locked || through) && GetCapture() == view.hwnd) ReleaseCapture();
-    if (through) running->hover(false);
+    if (through) hover(false);
     const auto oldStyle = GetWindowLongPtrW(view.hwnd, GWL_STYLE);
     const auto oldEx = GetWindowLongPtrW(view.hwnd, GWL_EXSTYLE);
     auto style = oldStyle & ~(WS_OVERLAPPEDWINDOW | WS_POPUP);
     style |= frame ? (WS_OVERLAPPEDWINDOW & ~(locked ? WS_THICKFRAME | WS_MAXIMIZEBOX : 0)) : WS_POPUP;
-    auto extended = oldEx & ~(WS_EX_APPWINDOW | WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT);
+    const bool layered = through || opacity < 100;
+    auto extended = oldEx & ~(WS_EX_APPWINDOW | WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT | WS_EX_LAYERED);
     extended |= taskbar ? WS_EX_APPWINDOW : WS_EX_TOOLWINDOW;
+    if (layered) extended |= WS_EX_LAYERED;
     if (through) extended |= WS_EX_TRANSPARENT;
-    if (oldStyle != style || oldEx != extended) {
+    const bool style_changed = oldStyle != style || oldEx != extended;
+    const bool frame_changed = oldStyle != style || (frame && ((oldEx ^ extended) & WS_EX_TOOLWINDOW));
+    RECT client{};
+    POINT origin{};
+    const bool keep_client = frame_changed && !IsIconic(view.hwnd) && !IsZoomed(view.hwnd)
+        && GetClientRect(view.hwnd, &client) && ClientToScreen(view.hwnd, &origin);
+    if (style_changed) {
         SetWindowLongPtrW(view.hwnd, GWL_STYLE, style);
         SetWindowLongPtrW(view.hwnd, GWL_EXSTYLE, extended);
+    }
+    // Win32 skips layered, transparent windows even when the target is in another process.
+    if (layered) {
+        const auto alpha = static_cast<BYTE>(MulDiv(opacity, 255, 100));
+        SetLayeredWindowAttributes(view.hwnd, 0, alpha, LWA_ALPHA);
+    }
+    if (keep_client && AdjustWindowRectExForDpi(
+        &client, static_cast<DWORD>(style), FALSE, static_cast<DWORD>(extended), GetDpiForWindow(view.hwnd))) {
+        SetWindowPos(view.hwnd, nullptr, origin.x + client.left, origin.y + client.top,
+            client.right - client.left, client.bottom - client.top, SWP_FRAMECHANGED | SWP_NOZORDER | SWP_NOACTIVATE);
+    } else if (style_changed) {
         SetWindowPos(view.hwnd, nullptr, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOZORDER | ZOrderOnly);
     }
     set_topmost(view.hwnd, topmost);
-    running->update_settings_z_order();
+    update_settings_z_order();
+}
+
+extern "C" void ns_caption_options(bool frame, bool taskbar, bool locked, bool through, bool topmost, UINT opacity) {
+    if (!running) return;
+    running->caption_options = {frame, taskbar, locked, through, topmost, opacity};
+    running->apply_caption_options();
 }
 
 extern "C" void ns_window(int mode, int command, const char* text) {

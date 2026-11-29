@@ -49,7 +49,9 @@ extern "C" {
     fn ns_post(mode: i32, json: *const c_char, event: bool);
     fn ns_ready(mode: i32);
     fn ns_window(mode: i32, command: i32, text: *const c_char);
-    fn ns_caption_options(frame: bool, taskbar: bool, locked: bool, through: bool, topmost: bool);
+    fn ns_caption_options(
+        frame: bool, taskbar: bool, locked: bool, through: bool, topmost: bool, opacity: u32,
+    );
     fn ns_wake();
     fn ns_fonts() -> *const c_char;
     fn ns_error(message: *const c_char);
@@ -112,6 +114,7 @@ impl App {
                 setting("locked", false),
                 setting("clickThrough", false),
                 setting("topmost", true),
+                self.window["opacity"].as_u64().unwrap_or(100).clamp(1, 100) as u32,
             )
         };
     }
@@ -377,6 +380,7 @@ impl App {
                         "frame" | "taskbar" | "locked" | "clickThrough" | "topmost" => {
                             value.is_boolean()
                         }
+                        "opacity" => value.as_u64().is_some_and(|percent| (1..=100).contains(&percent)),
                         "background" => matches!(
                             value.as_str(),
                             Some("transparent" | "green" | "blue" | "black")
@@ -621,6 +625,7 @@ fn app_main(args: &[String], paths: Paths) -> Result<i32> {
         .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok()).filter(Value::is_object)
         .unwrap_or_else(|| json!({"frame":false,"taskbar":true,"locked":false,"clickThrough":false,"background":"transparent"}));
     window["topmost"] = json!(window["topmost"].as_bool().unwrap_or(true));
+    window["opacity"] = json!(window["opacity"].as_u64().unwrap_or(100).clamp(1, 100));
     let mut skins = skin::Library::open(&paths.state);
     if let Some(source) = &imported_skin {
         skins.import(source)?;

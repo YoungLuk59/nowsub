@@ -372,7 +372,7 @@ export function createRenderer(container, raster = container.querySelector('#ras
     const totalHeight = textHeight();
     const availableHeight = Math.max(1, background
       ? panelHeight * .74 - padding * 2
-      : height * .90 - padding * 2 - 32);
+      : height * .90 - padding * 2 - Math.min(32, height * .08));
     if (totalHeight > availableHeight) {
       scale = availableHeight / totalHeight;
       groups = layout(scale);
