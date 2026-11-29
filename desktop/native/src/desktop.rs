@@ -895,8 +895,8 @@ fn asset(path: &str) -> Option<&'static [u8]> {
         "/skins.mjs" => include_bytes!("../../../web/skins.mjs"),
         "/style.css" => include_bytes!("../../../web/style.css"),
         "/nowsub-icon.png" => include_bytes!("../../assets/nowsub-16.png"),
-        "/support/alipay.png" => include_bytes!("../../../web/support/alipay.png"),
-        "/support/wechat-pay.png" => include_bytes!("../../../web/support/wechat-pay.png"),
+        "/support/alipay.webp" => include_bytes!("../../../web/support/alipay.webp"),
+        "/support/wechat-pay.webp" => include_bytes!("../../../web/support/wechat-pay.webp"),
         _ => return None,
     })
 }

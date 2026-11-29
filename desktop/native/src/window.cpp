@@ -753,7 +753,8 @@ HRESULT Host::init(View& view, unsigned serial, ICoreWebView2Controller* control
             auto ext = path.substr(path.find_last_of('.') == std::string::npos ? path.size() : path.find_last_of('.'));
             const wchar_t* mime = ext == ".mjs" ? L"text/javascript; charset=utf-8"
                 : ext == ".css" ? L"text/css; charset=utf-8" : ext == ".svg" ? L"image/svg+xml"
-                : ext == ".png" ? L"image/png" : ext == ".woff2" ? L"font/woff2" : L"text/html; charset=utf-8";
+                : ext == ".png" ? L"image/png" : ext == ".webp" ? L"image/webp"
+                : ext == ".woff2" ? L"font/woff2" : L"text/html; charset=utf-8";
             std::wstring headers = L"Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\n"
                 L"Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src https:; base-uri 'none'; form-action 'none'\r\nContent-Type: ";
             headers += mime;
