@@ -3,9 +3,12 @@
 .home-brand { color: var(--mint); font-weight: 700; }
 .home h1 { font-size: clamp(2rem, 7vw, 3.5rem); line-height: 1.16; }
 .home h2 { font-size: 1.25rem; }
-.home p, .home ol { color: var(--muted); line-height: 1.75; }
+.home p, .home ol, .home ul { color: var(--muted); line-height: 1.75; }
 .home .home-brand { color: var(--mint); }
 .home section { margin-top: 52px; }
-.home ol { padding-inline-start: 1.4em; }
+.home ol, .home ul { padding-inline-start: 1.4em; }
 .home a { display: inline-block; margin: 6px 10px 0 0; padding: 8px 13px; border-radius: 6px; background: var(--raised); color: var(--text); text-decoration: none; }
+.home a.home-download { background: var(--mint); color: var(--page); font-weight: 700; }
+.home a.home-download:hover { filter: brightness(1.12); }
 .home a:hover { background: var(--mint); color: var(--page); }
+.home time { color: var(--muted); font-size: .9em; font-weight: 400; margin-inline-start: .7em; }
