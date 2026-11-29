@@ -64,9 +64,9 @@ h1, h2, fieldset { margin: 0; }
 .section-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
 .section-heading h2 { margin: 0; }
 .skin-list { display: grid; gap: 7px; }
-.skin-card { display: grid; min-width: 0; grid-template-columns: 88px minmax(0,1fr) auto; align-items: center; gap: 9px; padding: 7px; border-radius: 8px; background: var(--card); }
+.skin-card { display: grid; min-width: 0; grid-template-columns: clamp(96px, 30%, 144px) minmax(0,1fr) auto; align-items: center; gap: 9px; padding: 7px; border-radius: 8px; background: var(--card); }
 .skin-card[data-active] { background: #2c3332; }
-.skin-cover { width: 88px; height: 50px; object-fit: cover; border-radius: 5px; background: #101010; }
+.skin-cover { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: contain; border-radius: 5px; background: #101010; }
 .skin-cover:not(img) { display: grid; place-items: center; color: var(--text); font-size: 12px; }
 .skin-card strong, .skin-card small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .skin-card small { color: var(--muted); }
