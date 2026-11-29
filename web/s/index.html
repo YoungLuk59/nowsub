@@ -25,7 +25,7 @@
           <button type="button" data-page="captions" data-title="屏幕组件" data-i18n-page-title="screen" aria-controls="page-captions"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4M7 13h3m3 0h4"/></svg><span data-i18n="screen">屏幕组件</span></button>
           <button type="button" data-page="layout" data-title="字幕排版" data-i18n-page-title="layout" aria-controls="page-layout"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16M4 12h12M4 19h16"/></svg><span data-i18n="layout">字幕排版</span></button>
           <button type="button" data-page="skins" data-title="字幕皮肤" data-i18n-page-title="skins" aria-controls="page-skins"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18h1.4a1.7 1.7 0 0 0 1.2-2.9 1.7 1.7 0 0 1 1.2-2.9H18a3 3 0 0 0 3-3A9 9 0 0 0 12 3Z"/><path d="M7.5 10h.01M11 7.5h.01M15 8h.01M7.5 14.5h.01"/></svg><span data-i18n="skins">字幕皮肤</span></button>
-          <button type="button" data-page="source" data-title="添加到 OBS" data-i18n-page-title="addObs" aria-controls="page-source"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13.5a3.5 3.5 0 0 0 5 0l3.5-3.5a3.5 3.5 0 1 0-5-5L12 6.5m2 4a3.5 3.5 0 0 0-5 0L5.5 14a3.5 3.5 0 1 0 5 5l1.5-1.5"/></svg><span data-i18n="source">OBS 来源</span></button>
+          <button type="button" data-page="source" data-title="额外输出" data-i18n-page-title="extraOutputs" aria-controls="page-source"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13.5a3.5 3.5 0 0 0 5 0l3.5-3.5a3.5 3.5 0 1 0-5-5L12 6.5m2 4a3.5 3.5 0 0 0-5 0L5.5 14a3.5 3.5 0 1 0 5 5l1.5-1.5"/></svg><span data-i18n="extraOutputs">额外输出</span></button>
           <button type="button" data-page="api" data-title="开发接口" data-i18n-page-title="developerApi" aria-controls="page-api"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 6-6 6 6 6m8-12 6 6-6 6m-3-14-2 16"/></svg>API</button>
           <button type="button" data-page="support" data-title="支持开发" data-i18n-page-title="supportDev" aria-controls="page-support"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20 4.5 13a4.6 4.6 0 0 1 6.5-6.5l1 1 1-1a4.6 4.6 0 0 1 6.5 6.5Z"/></svg><span data-i18n="support">赞助</span></button>
           <button type="button" data-page="about" data-title="NowSub" aria-controls="page-about"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/></svg><span data-i18n="about">关于</span></button>
@@ -195,7 +195,7 @@
           <code id="settings-api-address" hidden></code>
           <button type="button" data-action="docs" data-i18n="apiDocs">查看 API 文档</button>
         </section>
-        <section class="info-page source-page" id="page-source" aria-label="OBS 来源" data-i18n-label="source" hidden>
+        <section class="info-page source-page" id="page-source" aria-label="额外输出" data-i18n-label="extraOutputs" hidden>
           <section class="component-controls window-options" id="spout-settings" hidden>
             <label class="setting-row setting-switch"><span data-i18n="spoutOutput">Spout2 输出</span><input type="checkbox" id="spout-enabled" disabled><span class="switch-track" aria-hidden="true"></span></label>
             <p data-i18n="spoutInfo">在 OBS 添加「Spout2 Capture」，混合模式选「Premultiplied Alpha」。输出尺寸跟随字幕浮窗。</p>
