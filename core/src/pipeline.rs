@@ -62,33 +62,47 @@ pub fn run(
         .target_language
         .clone()
         .unwrap_or_else(|| "auto".into());
-    let load_translator = |target: &str| {
-        Translator::open(args, args.translator.as_deref().unwrap_or("local"), target)
+    let load_translator = |target: &str, direction: &str| {
+        Translator::open(
+            args,
+            args.translator.as_deref().unwrap_or("local"),
+            target,
+            Some(direction),
+        )
     };
-    let send =
-        |mut caption: Broadcast, language, translator: Option<&Translator>, direction: &str| {
-            let language_code = caption
-                .lang
-                .as_deref()
-                .and_then(|lang| lang.split('-').next());
-            let source_matches = direction.split(',').any(|mode| {
+    let send = |mut caption: Broadcast,
+                language,
+                translator: Option<&Translator>,
+                direction: &str| {
+        let language_code = caption
+            .lang
+            .as_deref()
+            .and_then(|lang| lang.split('-').next());
+        let matching_directions = direction
+            .split(',')
+            .filter(|mode| {
                 mode.split_once('-')
                     .is_none_or(|(source, _)| language_code == Some(source))
-            });
-            if let Some(stage) = translator.filter(|_| source_matches) {
-                let mut preview = caption.clone();
-                preview.final_ = false;
-                preview.translation = Some(serde_json::json!({"pending": true}));
-                ws.send(preview, language);
-                if !caption.final_ && args.translator.is_none() {
-                    return;
-                }
-                caption.translation = stage
-                    .translate(&caption.text, caption.lang.as_deref())
-                    .or_else(|| Some(serde_json::json!({"unavailable": true})));
+            })
+            .count();
+        if let Some(stage) = translator.filter(|_| matching_directions > 0) {
+            let mut preview = caption.clone();
+            preview.final_ = false;
+            let mut pending = serde_json::json!({"pending": true});
+            if matching_directions > 1 && args.translator.as_deref().unwrap_or("local") == "local" {
+                pending["count"] = matching_directions.into();
             }
-            ws.send(caption, language);
-        };
+            preview.translation = Some(pending);
+            ws.send(preview, language);
+            if !caption.final_ && args.translator.is_none() {
+                return;
+            }
+            caption.translation = stage
+                .translate(&caption.text, caption.lang.as_deref())
+                .or_else(|| Some(serde_json::json!({"unavailable": true})));
+        }
+        ws.send(caption, language);
+    };
     let profiles = if language.is_some() {
         LIVE_LANGUAGES
             .iter()

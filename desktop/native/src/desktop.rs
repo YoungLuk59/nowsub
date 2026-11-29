@@ -21,7 +21,7 @@ use crate::{
     skin,
 };
 
-const TRANSLATION_MODES: [&str; 3] = ["zh-ja", "ja-zh", "yue-zh"];
+const TRANSLATION_MODES: [&str; 5] = ["zh-ja", "ja-zh", "yue-zh", "zh-en", "en-zh"];
 const LANGUAGES: &[&str] = &["auto", "zh", "ja", "yue", "en", "ko"];
 const STYLE_KEYS: &[&str] = &[
     "font",
@@ -92,10 +92,10 @@ struct App {
     pending: mpsc::Receiver<Notice>,
     service: Arc<Services>,
     translation_directions: Vec<&'static str>,
-    translation_tasks: [Option<Arc<AtomicBool>>; 3],
-    translation_installed: [bool; 3],
-    translation_busy: [Option<bool>; 3],
-    translation_progress: [u8; 3],
+    translation_tasks: [Option<Arc<AtomicBool>>; TRANSLATION_MODES.len()],
+    translation_installed: [bool; TRANSLATION_MODES.len()],
+    translation_busy: [Option<bool>; TRANSLATION_MODES.len()],
+    translation_progress: [u8; TRANSLATION_MODES.len()],
     language: String,
     locale: UiLocale,
     window: Value,
@@ -747,7 +747,14 @@ fn app_main(args: &[String], paths: Paths, language: &str) -> Result<i32> {
         Some("--self-test" | "--self-test-translation")
     ) {
         let log = PathBuf::from(args.get(1).context("缺少自检日志路径")?);
-        let result = if args[0] == "--self-test-translation" {
+        let result = if args[0] == "--self-test-translation" && args.len() > 2 {
+            services::ensure_module(&paths).and_then(|_| {
+                let service = Services::new(paths, 45261, None, Arc::new(|_| {}));
+                let result = service.check_translation(&args[2..]);
+                service.shutdown();
+                result.map(|_| "所选模型下载、校验与启动通过。")
+            })
+        } else if args[0] == "--self-test-translation" {
             services::ensure_module(&paths)
                 .and_then(|_| {
                     Services::new(paths, 45261, None, Arc::new(|_| {}))
@@ -836,8 +843,8 @@ fn app_main(args: &[String], paths: Paths, language: &str) -> Result<i32> {
         translation_directions: Vec::new(),
         translation_tasks: std::array::from_fn(|_| None),
         translation_installed,
-        translation_busy: [None; 3],
-        translation_progress: [0; 3],
+        translation_busy: [None; TRANSLATION_MODES.len()],
+        translation_progress: [0; TRANSLATION_MODES.len()],
         language: language.to_owned(),
         locale,
         window,

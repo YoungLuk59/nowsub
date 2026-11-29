@@ -102,7 +102,61 @@ pub fn translation(direction: &str, runtime: &Path, state: &Path) -> Vec<Asset> 
             sources,
         }
     };
+    let bergamot = |name, size, hash, location| Asset {
+        path: name,
+        size,
+        hash,
+        sources: vec![format!(
+            "https://firefox-settings-attachments.cdn.mozilla.net/{location}"
+        )],
+    };
     let mut models = match direction {
+        "zh-en" => vec![
+            bergamot(
+                "vocab.zhen.spm",
+                1359697,
+                "dff594318ab7d8b7b60b844ab98ebe6b932ae8045fab15235404c787715965b3",
+                "main-workspace/translations-models/17ff5d42-6d4c-42f8-ad3c-b8042b5bafa7.spm",
+            ),
+            bergamot(
+                "model.zhen.intgemm.alphas.bin",
+                43977787,
+                "5cd149601802fc8a18124a1c1306144dbbedc058630c4ddb2d53aa76fa9c7c06",
+                "main-workspace/translations-models/715efbde-c974-4696-981a-83c0c5f82ad5.bin",
+            ),
+            bergamot(
+                "lex.50.50.zhen.s2t.bin",
+                9219192,
+                "8524dd4c93ffd7f0ae7be32f77a7c14fea7cdbbebe34ea6ad0ec368d5ddd8b13",
+                "main-workspace/translations-models/ae5f53d2-59ec-4aad-944d-999e50d6a65c.bin",
+            ),
+        ],
+        "en-zh" => vec![
+            bergamot(
+                "model.enzh.intgemm.alphas.bin",
+                43849787,
+                "4e5accc141373565ddc8fa1565bceaa8d0c3482a82cab8131c719ebcc6c2157c",
+                "main-workspace/translations-models/a7ff7d5e-e67e-406c-a34b-a7edea35b10e.bin",
+            ),
+            bergamot(
+                "srcvocab.enzh.spm",
+                806952,
+                "bd9b65504acc6d9726dd281f7defc2adb7c2c22d0688fe2f84697de25197c8c5",
+                "main-workspace/translations-models/ea98c52c-58dc-45d5-af23-38f2b029d020.spm",
+            ),
+            bergamot(
+                "trgvocab.enzh.spm",
+                772004,
+                "aded6993c36e440284d11cec3f6b8aef9c0e43188a772d80be342a713adf223d",
+                "main-workspace/translations-models/bddbda68-d4d2-4317-a0a1-119caa47525e.spm",
+            ),
+            bergamot(
+                "lex.50.50.enzh.s2t.bin",
+                6506248,
+                "4a5e5827788060f1d718a8132b69440929387514a045796e9b77f935db68c055",
+                "main-workspace/translations-models/da8fccc0-31df-4665-9703-96d36606e019.bin",
+            ),
+        ],
         "zh-ja" => vec![
             marian(
                 "encoder_model.onnx",

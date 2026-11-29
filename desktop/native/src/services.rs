@@ -38,7 +38,7 @@ pub struct Services {
     closing: AtomicBool,
     core: Mutex<Option<Child>>,
     core_startup: Mutex<CoreStartup>,
-    engines: [Mutex<Option<Child>>; 3],
+    engines: [Mutex<Option<Child>>; PROVIDERS.len()],
 }
 
 type CoreResult = Box<dyn FnOnce(Result<()>) + Send>;
@@ -56,7 +56,7 @@ struct Provider {
     port: u16,
 }
 
-const PROVIDERS: [Provider; 3] = [
+const PROVIDERS: [Provider; 5] = [
     Provider {
         direction: "zh-ja",
         key: "ZH_JA",
@@ -72,11 +72,25 @@ const PROVIDERS: [Provider; 3] = [
         key: "YUE_ZH",
         port: 8085,
     },
+    Provider {
+        direction: "zh-en",
+        key: "ZH_EN",
+        port: 8092,
+    },
+    Provider {
+        direction: "en-zh",
+        key: "EN_ZH",
+        port: 8093,
+    },
 ];
 
 impl Provider {
+    fn bergamot(self) -> bool {
+        matches!(self.direction, "zh-en" | "en-zh")
+    }
+
     fn supplied(self) -> Option<PathBuf> {
-        if self.direction == "yue-zh" {
+        if self.direction == "yue-zh" || self.bergamot() {
             return None;
         }
         std::env::var(format!("NOWSUB_{}_HOME", self.key))
@@ -97,6 +111,9 @@ impl Provider {
                 .join(models::LLAMA_VERSION)
                 .join("llama-server.exe");
         }
+        if self.bergamot() {
+            return self.bundled_executable(paths);
+        }
         let name = format!("{}-onnx.exe", self.direction);
         if let Some(home) = self.supplied() {
             return home.join(name);
@@ -108,11 +125,18 @@ impl Provider {
         self.bundled_executable(paths)
     }
     fn bundled_executable(self, paths: &Paths) -> PathBuf {
-        paths
-            .runtime
-            .join("components/translation")
-            .join(self.direction)
-            .join(format!("{}-onnx.exe", self.direction))
+        let root = paths.runtime.join("components/translation");
+        if self.bergamot() {
+            root.join("bergamot/nowsub-translate-bergamot.exe")
+        } else {
+            root.join(self.direction)
+                .join(format!("{}-onnx.exe", self.direction))
+        }
+    }
+    fn engine_present(self, paths: &Paths) -> bool {
+        let executable = self.executable(paths);
+        executable.is_file()
+            && (!self.bergamot() || executable.with_file_name("bergamot.dll").is_file())
     }
     fn models(self, paths: &Paths, home: Option<&Path>) -> PathBuf {
         home.map_or_else(
@@ -227,6 +251,20 @@ impl Services {
         }
         Ok(())
     }
+    pub fn check_translation(&self, directions: &[String]) -> Result<()> {
+        let cancel = AtomicBool::new(false);
+        for direction in directions {
+            let index = PROVIDERS
+                .iter()
+                .position(|provider| provider.direction == direction)
+                .with_context(|| format!("无效的翻译方向：{direction}"))?;
+            if !self.external_translation(index) {
+                self.manage_translation(index, true, |_| {})?;
+            }
+            self.prepare(index, &cancel)?;
+        }
+        Ok(())
+    }
     fn prepare_models(&self, provider: Provider, cancel: &AtomicBool) -> Result<PathBuf> {
         let supplied = provider.supplied();
         let directory = provider.models(&self.paths, supplied.as_deref());
@@ -252,7 +290,7 @@ impl Services {
         let dir = provider.models(&self.paths, provider.supplied().as_deref());
         let assets =
             models::translation(provider.direction, &self.paths.runtime, &self.paths.state);
-        provider.executable(&self.paths).is_file() && download::present(&dir, &assets)
+        provider.engine_present(&self.paths) && download::present(&dir, &assets)
     }
     pub fn manage_translation(
         &self,
@@ -284,6 +322,12 @@ impl Services {
             models::translation(provider.direction, &self.paths.runtime, &self.paths.state);
         let needs_engine =
             provider.direction == "yue-zh" && !provider.executable(&self.paths).is_file();
+        if provider.bergamot() {
+            ensure!(
+                provider.engine_present(&self.paths),
+                "缺少中英翻译程序，请从完整的 NowSub 运行目录启动。"
+            );
+        }
         let total = assets.iter().map(|asset| asset.size).sum::<u64>()
             + if needs_engine {
                 models::cantonese_engine().size
@@ -302,7 +346,7 @@ impl Services {
         download::run_with_progress(&dir, &assets, &|_| {}, &self.closing, &update)?;
         if needs_engine {
             self.cantonese_engine(&self.closing, &update)?;
-        } else if provider.direction != "yue-zh" {
+        } else if provider.direction != "yue-zh" && !provider.bergamot() {
             let dir = provider.component(&self.paths);
             let source = provider.bundled_executable(&self.paths);
             let target = dir.join(source.file_name().unwrap());
@@ -314,7 +358,7 @@ impl Services {
             }
         }
         ensure!(
-            provider.executable(&self.paths).is_file(),
+            provider.engine_present(&self.paths),
             "缺少 {} 翻译程序",
             provider.direction
         );
@@ -334,10 +378,11 @@ impl Services {
             .timeout(Duration::from_secs(1))
             .build();
         let health = || {
-            agent
-                .get(&format!("http://127.0.0.1:{port}/health"))
-                .call()
-                .is_ok()
+            let result = agent.get(&format!("http://127.0.0.1:{port}/health")).call();
+            result.is_ok_and(|response| {
+                !provider.bergamot()
+                    || response.header("X-NowSub-Translation") == Some(provider.direction)
+            })
         };
         if health() {
             return Ok(());
@@ -380,6 +425,11 @@ impl Services {
                 "--jinja",
                 "--no-webui",
             ]);
+        } else if provider.bergamot() {
+            command
+                .current_dir(&dir)
+                .arg(provider.direction)
+                .arg(port.to_string());
         } else {
             command.arg("--model-dir").arg(&dir).args([
                 "--port",

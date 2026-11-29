@@ -90,6 +90,28 @@
                 <button type="button" aria-label="安装日语 → 中文" disabled>安装</button>
               </div>
             </div>
+            <div class="translation-module" data-direction="zh-en">
+              <strong data-i18n="zh-en">中文 → 英语</strong>
+              <span class="translation-status"></span>
+              <div class="translation-actions">
+                <label class="setting-switch">
+                  <input type="checkbox" value="zh-en" aria-label="启用中文 → 英语" disabled>
+                  <span class="switch-track" aria-hidden="true"></span>
+                </label>
+                <button type="button" aria-label="安装中文 → 英语" disabled>安装</button>
+              </div>
+            </div>
+            <div class="translation-module" data-direction="en-zh">
+              <strong data-i18n="en-zh">英语 → 中文</strong>
+              <span class="translation-status"></span>
+              <div class="translation-actions">
+                <label class="setting-switch">
+                  <input type="checkbox" value="en-zh" aria-label="启用英语 → 中文" disabled>
+                  <span class="switch-track" aria-hidden="true"></span>
+                </label>
+                <button type="button" aria-label="安装英语 → 中文" disabled>安装</button>
+              </div>
+            </div>
           </div>
           <div class="translation-downloads" role="region" aria-label="安装进度" data-i18n-label="installProgress" hidden>
             <div class="translation-download" data-download="yue-zh" hidden>
@@ -103,6 +125,14 @@
             <div class="translation-download" data-download="ja-zh" hidden>
               <span data-i18n="ja-zh">日语 → 中文</span><output>0%</output>
               <progress aria-label="日语 → 中文安装进度" max="100" value="0"></progress>
+            </div>
+            <div class="translation-download" data-download="zh-en" hidden>
+              <span data-i18n="zh-en">中文 → 英语</span><output>0%</output>
+              <progress aria-label="中文 → 英语安装进度" max="100" value="0"></progress>
+            </div>
+            <div class="translation-download" data-download="en-zh" hidden>
+              <span data-i18n="en-zh">英语 → 中文</span><output>0%</output>
+              <progress aria-label="英语 → 中文安装进度" max="100" value="0"></progress>
             </div>
           </div>
         </section>

@@ -56,6 +56,22 @@ try {
     $translation = Join-Path $runtime 'components/translation'
     New-Item -ItemType Directory -Force $translation | Out-Null
     Copy-Item -LiteralPath (Join-Path $rust 'nowsub_translate_local.dll') -Destination (Join-Path $translation 'local.tr.nowsub')
+    $bergamot = Join-Path $translation 'bergamot'
+    New-Item -ItemType Directory -Force $bergamot | Out-Null
+    $bergamotPackage = 'bergamottranslatorsharp.0.7.0.nupkg'
+    $archive = Join-Path $build $bergamotPackage
+    $checksum = 'E5726C239305D6E867F183F6C96A16A25C9B86C5ECF258615AD47006C3CA2228'
+    if (!(Test-Path -LiteralPath $archive -PathType Leaf) -or (Get-FileHash -LiteralPath $archive).Hash -ne $checksum) {
+        Invoke-WebRequest -Uri "https://api.nuget.org/v3-flatcontainer/bergamottranslatorsharp/0.7.0/$bergamotPackage" -OutFile $archive
+        if ((Get-FileHash -LiteralPath $archive).Hash -ne $checksum) { throw 'Bergamot package checksum mismatch' }
+    }
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $package = [IO.Compression.ZipFile]::OpenRead($archive)
+    try {
+        $dll = $package.GetEntry('runtimes/win-x64/native/bergamot.dll')
+        [IO.Compression.ZipFileExtensions]::ExtractToFile($dll, (Join-Path $bergamot 'bergamot.dll'), $true)
+    } finally { $package.Dispose() }
+    Copy-Item -LiteralPath (Join-Path $rust 'nowsub-translate-bergamot.exe') -Destination $bergamot
     if ($TranslationSources) {
         Copy-Item -LiteralPath $TranslationSources -Destination (Join-Path $translation 'sources.json')
     }

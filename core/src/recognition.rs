@@ -77,13 +77,19 @@ impl Translator {
             return Ok(None);
         };
         let target = args.target_language.as_deref().unwrap_or("auto");
-        Self::open(args, name, target).map(Some)
+        Self::open(args, name, target, None).map(Some)
     }
 
-    pub fn open(args: &Args, name: &str, target: &str) -> Result<Self> {
+    pub fn open(args: &Args, name: &str, target: &str, selection: Option<&str>) -> Result<Self> {
         let (_library, api) =
             unsafe { modules::load::<TranslationApi>(args, name, "tr", b"nowsub_translate_v1\0") }?;
-        let config = serde_json::to_vec(&json!({"target":target}))?;
+        let mut config = json!({"target":target});
+        if let Some(selection) =
+            selection.filter(|selection| name == "local" && selection.contains('-'))
+        {
+            config["directions"] = json!(selection.split(',').collect::<Vec<_>>());
+        }
+        let config = serde_json::to_vec(&config)?;
         let raw = unsafe { ((*api).open)(Bytes::borrowed(&config)) };
         ensure!(!raw.is_null(), "翻译模块初始化失败");
         Ok(Self { _library, api, raw })

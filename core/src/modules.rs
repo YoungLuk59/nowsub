@@ -27,17 +27,21 @@ pub unsafe fn load<T>(
                 .all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_'),
         "无效模块名"
     );
-    let root = if category == "tr" {
+    let runtime = folder(args)?;
+    let filename = format!("{name}.{category}.nowsub");
+    let bundled = runtime.join("components/translation").join(&filename);
+    let path = if category == "tr" && name == "local" && bundled.is_file() {
+        bundled
+    } else if category == "tr" {
         std::env::var_os("NOWSUB_STATE_DIR")
             .map(PathBuf::from)
             .filter(|p| p.is_absolute())
-            .unwrap_or(folder(args)?)
+            .unwrap_or(runtime)
+            .join("modules")
+            .join(filename)
     } else {
-        folder(args)?
+        runtime.join("modules").join(filename)
     };
-    let path = root
-        .join("modules")
-        .join(format!("{name}.{category}.nowsub"));
     let library =
         Library::new(&path).with_context(|| format!("无法加载模块 {}", path.display()))?;
     let entry = library.get::<unsafe extern "C" fn() -> *const T>(symbol)?;

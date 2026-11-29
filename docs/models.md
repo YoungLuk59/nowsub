@@ -32,8 +32,9 @@ $download.ExitCode
 
 ## 实时翻译
 
-启用翻译方向时，从程序组件目录装入翻译模块，按需下载所选方向的模型。可同时启用多个方向，识别结果按原文语种选择翻译器。翻译模型与识别模型使用同一个下载器。发布包不携带模型。
+在「实时翻译」中按方向安装模型。可同时启用多个方向，程序按原文语种选择翻译器。翻译模型与识别模型使用同一个下载器。发布包不携带模型。
 
+- 中英双向使用 [Mozilla 的 Bergamot INT8 模型](https://github.com/mozilla/translations)。含词表和候选词表，中→英约 52 MiB，英→中约 50 MiB。两套模型独立下载，由同一套 Windows x64 推理运行库以单线程 CPU 推理。英语译文和简体中文译文均在本机生成。
 - 粤语转普通话使用腾讯 HY-MT1.5 Q4_K_M 和 CPU 版 llama.cpp。首次使用时从 [llama.cpp 官方发行页](https://github.com/ggml-org/llama.cpp/releases/tag/b12843) 自动下载并校验引擎，再准备模型。模型来源包括 [Hugging Face](https://huggingface.co/tencent/HY-MT1.5-1.8B-GGUF)、[HF Mirror](https://hf-mirror.com/tencent/HY-MT1.5-1.8B-GGUF)、[ModelScope](https://modelscope.cn/models/Tencent-Hunyuan/HY-MT1.5-1.8B-GGUF)、[备用 Hugging Face 仓库](https://huggingface.co/zanish-labs/HY-MT1.5-1.8B-GGUF)及其 HF Mirror、[Ollama Registry](https://registry.ollama.ai/v2/Dreagonmon/hy-mt1.5/manifests/1.8b)。遵守[腾讯模型许可](https://huggingface.co/tencent/HY-MT1.5-1.8B-GGUF/blob/0d49e6cb9e01f6c0896186fc3c6f261cac94f9dd/License.txt)。
 - 中日双向为 Marian INT8。两套词表各有八个内置直链。现用词表经 SHA-256 核对，来源包括 Hugging Face、[HF-Mirror](https://hf-mirror.com/)、[hf-mirror.net](https://hf-mirror.net/) 和 [AI 快站](https://aifasthub.com/)。
 - 四个 ONNX 权重在 [NowSub 模型下载](https://nowsub-models.magiconch.com/marian-int8/v1/index.html)、[GitHub 模型镜像](https://github.com/itorr/nowsub-models/releases/tag/marian-int8-v1) 和 [Hugging Face 模型仓库](https://huggingface.co/itorr/nowsub-models/tree/b40d74821d4b7fc4ba4cc7a3ec0e8b0f08c6c1c8) 单独分发。客户端还内置 `hf-mirror.com`、`hf-mirror.net` 和 `aifasthub.com` 的 ONNX 直链。所有入口提供相同文件，支持 Range 分块下载，完成后校验 SHA-256。
@@ -42,6 +43,6 @@ $download.ExitCode
 - 中→日首个包含权重的版本 `4d6641c` 标注 Apache-2.0。下一次提交只修改 README，删除了许可字段。上述版本与当前版本的 PyTorch 权重 SHA-256 均为 `e6917f037f89db37dc3c2779d17471d9b3de24d601364242398a9a64c1be8fc6`，与本地原始文件一致。日→中当前版本仍标注 Apache-2.0。
 - 下载入口提供现用 ONNX、转换说明与许可证。客户端使用 ONNX 权重和词表。
 
-维护者可选用 `-TranslationSources` 增补提供相同 SHA-256 的 HTTPS 镜像。以 `zh-ja/encoder_model.onnx`、`zh-ja/decoder_model.onnx`、`ja-zh/encoder_model.onnx`、`ja-zh/decoder_model.onnx` 为键，每个值为直链数组。
+维护者可选用 `-TranslationSources` 增补提供相同 SHA-256 的 HTTPS 镜像。键的格式为 `方向/文件名`，例如 `zh-ja/encoder_model.onnx` 或 `zh-en/model.zhen.intgemm.alphas.bin`，每个值为直链数组。
 
 构建时可用 `-ZhJaRuntime`、`-JaZhRuntime` 指定中日翻译程序目录。打包复制其中的原生 ONNX 可执行文件。开发测试可通过 `NOWSUB_ZH_JA_HOME`、`NOWSUB_JA_ZH_HOME` 复用已准备好的中日引擎与模型。

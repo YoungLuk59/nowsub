@@ -25,6 +25,7 @@ $files = [ordered]@{
     'modules/sensevoice.asr.nowsub' = Join-Path $RuntimeDirectory 'modules/sensevoice.asr.nowsub'
     'LICENSE' = Join-Path $root 'LICENSE'
     'NOTICE' = Join-Path $root 'NOTICE'
+    'THIRD-PARTY.md' = Join-Path $root 'THIRD-PARTY.md'
 }
 foreach ($file in Get-ChildItem -LiteralPath (Join-Path $RuntimeDirectory 'modules') -File) {
     if ($file.Name -match '^[a-z0-9][a-z0-9_-]*\.(in|asr|tr)\.nowsub$') {
@@ -53,6 +54,12 @@ foreach ($direction in @('zh-ja', 'ja-zh')) {
     $relative = "$translation/$direction/$direction-onnx.exe"
     $program = Join-Path $RuntimeDirectory $relative
     if (Test-Path -LiteralPath $program -PathType Leaf) { $files[$relative] = $program }
+}
+if (Test-Path -LiteralPath (Join-Path $RuntimeDirectory "$translation/bergamot") -PathType Container) {
+    foreach ($name in @('bergamot.dll', 'nowsub-translate-bergamot.exe')) {
+        $relative = "$translation/bergamot/$name"
+        $files[$relative] = Join-Path $RuntimeDirectory $relative
+    }
 }
 foreach ($source in $files.Values) {
     if (!(Test-Path -LiteralPath $source -PathType Leaf)) { throw "Missing runtime file: $source" }

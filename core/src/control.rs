@@ -3,7 +3,7 @@ use serde_json::{json, Value};
 use std::sync::mpsc::SyncSender;
 
 pub const QUEUE_CAP: usize = 8;
-pub const TRANSLATION_DIRECTIONS: [&str; 3] = ["yue-zh", "zh-ja", "ja-zh"];
+pub const TRANSLATION_DIRECTIONS: [&str; 5] = ["yue-zh", "zh-ja", "ja-zh", "zh-en", "en-zh"];
 
 pub enum Command {
     Input(input_control::Request),
@@ -21,7 +21,7 @@ impl TranslationRequest {
         self,
         stage: &mut Option<T>,
         current_direction: &mut String,
-        load: impl FnOnce(&str) -> anyhow::Result<T>,
+        load: impl FnOnce(&str, &str) -> anyhow::Result<T>,
     ) {
         let target = self
             .direction
@@ -33,14 +33,14 @@ impl TranslationRequest {
                 Ok(())
             }
             Some(true) if stage.is_none() || target != current_direction.as_str() => {
-                load(if target.contains(',') {
+                let language = if target.contains(',') {
                     "auto"
                 } else {
                     target
                         .split_once('-')
                         .map_or(target, |(_, destination)| destination)
-                })
-                .map(|next| {
+                };
+                load(language, target).map(|next| {
                     *stage = Some(next);
                     if let Some(target) = self.direction {
                         *current_direction = target;
@@ -80,7 +80,7 @@ mod tests {
                 direction: next_target.map(str::to_owned),
                 reply,
             }
-            .apply(&mut stage, &mut target, |language| {
+            .apply(&mut stage, &mut target, |language, _| {
                 if failure {
                     anyhow::bail!("模型未就绪");
                 }

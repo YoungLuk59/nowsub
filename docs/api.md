@@ -41,11 +41,13 @@ OBS 网页源使用 `https://nowsub.magiconch.com/s/`。默认端口直接使用
 {"type":"translation","enabled":true}
 ```
 
-也可用 `directions` 指定多条方向。支持 `yue-zh`、`zh-ja` 和 `ja-zh`。
+也可用 `directions` 指定多条方向。支持 `yue-zh`、`zh-ja`、`ja-zh`、`zh-en` 和 `en-zh`。
 
 ```json
-{"type":"set_translation","enabled":true,"directions":["zh-ja","ja-zh"]}
+{"type":"set_translation","enabled":true,"directions":["zh-en","en-zh"]}
 ```
+
+同一条字幕有多个译文时，首个译文仍在 `data.translation.text`，其余在 `data.translation.additional`，数组中的每项含 `text` 和 `lang`。等待多条译文时，`data.translation.count` 表示译文数量。
 
 ## 框内 API
 

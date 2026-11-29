@@ -71,13 +71,16 @@ const previewText = {
 };
 
 export function captionPreview(language, translation) {
-  const direction = translation?.enabled ? translation.direction : null;
-  const [from, to] = typeof direction === 'string' ? direction.split('-') : [];
+  const directions = Array.isArray(translation?.directions) ? translation.directions
+    : typeof translation?.direction === 'string' ? [translation.direction] : [];
+  const pairs = directions.filter(direction => typeof direction === 'string').map(direction => direction.split('-'));
+  const from = pairs[0]?.[0];
   const source = Object.hasOwn(previewText, language) ? language : Object.hasOwn(previewText, from) ? from : 'zh';
-  const target = !translation?.enabled ? null : from && to
-    ? (from === source ? to : null)
-    : { zh: 'ja', ja: 'zh', yue: 'zh' }[source];
-  return [previewText[source], target ? previewText[target] || '' : ''];
+  const targets = !translation?.enabled ? [] : pairs.some(([, to]) => to)
+    ? pairs.filter(([from]) => from === source).map(([, to]) => to)
+    : [{ zh: 'ja', ja: 'zh', yue: 'zh', en: 'zh' }[source]];
+  const translated = targets.map(target => previewText[target]).filter(Boolean);
+  return [previewText[source], ...(translated.length ? translated : [''])];
 }
 
 function captionText(text) {
@@ -88,5 +91,11 @@ export function captionLines(data) {
   const original = captionText(data?.text);
   const translated = captionText(data?.translation?.text);
   const placeholder = data?.translation?.pending === true || data?.translation?.unavailable === true;
-  return [original, translated || (placeholder ? original : '')];
+  if (translated) {
+    const additional = data.translation.additional;
+    const other = Array.isArray(additional) ? captionText(additional[0]?.text) : '';
+    return other ? [original, translated, other] : [original, translated];
+  }
+  const count = placeholder && data.translation.count === 2 ? 2 : 1;
+  return [original, ...Array(count).fill(placeholder ? original : '')];
 }

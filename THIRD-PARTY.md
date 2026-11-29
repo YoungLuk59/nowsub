@@ -7,4 +7,5 @@ NowSub 的初始实现来自同一作者的实时字幕和本地识别桥。NowS
 - [Silero VAD](https://github.com/snakers4/silero-vad/blob/master/LICENSE) 的模型许可及版权声明见上游仓库。
 - [Aud-IO](https://github.com/audcore/aud-io/tree/9a824ba03b43110b3a7f616e9ca278cb0f96cdac) SDK 使用 MIT 许可，完整声明随 Aud-IO 输入模块打包。
 - 粤语翻译按需获取 [llama.cpp 的 Windows CPU 版](https://github.com/ggml-org/llama.cpp/releases/tag/b12843)，引擎采用 [MIT 许可](https://github.com/ggml-org/llama.cpp/blob/b12843/LICENSE)，随引擎保留 OpenMP 许可。
+- 中英双向翻译使用 [Mozilla Firefox Translations 的模型](https://github.com/mozilla/translations)，由 [Bergamot](https://github.com/browsermt/bergamot-translator) 推理。Windows 包使用 [BergamotTranslatorSharp 0.7.0 的原生 DLL](https://www.nuget.org/packages/BergamotTranslatorSharp/0.7.0)，可从[对应源码](https://github.com/Freeesia/BergamotTranslatorSharp/tree/v0.7.0)和其中的 Bergamot 子模块获取源代码。[MPL-2.0 许可全文](https://www.mozilla.org/MPL/2.0/)。
 - Rust 依赖与 Microsoft WebView2 SDK 各自保留原许可。模型、音频样本和编译产物不进入 Git 历史。

@@ -10,6 +10,7 @@ const MAX_RESPONSE_BYTES: u64 = 32 * 1024;
 #[derive(Deserialize)]
 struct Config {
     target: Target,
+    directions: Option<Vec<Route>>,
 }
 
 #[derive(Clone, Copy, Deserialize)]
@@ -18,6 +19,7 @@ enum Target {
     Auto,
     Zh,
     Ja,
+    En,
 }
 
 #[derive(Deserialize)]
@@ -33,11 +35,18 @@ struct Translation<'a> {
     lang: &'static str,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 enum Route {
+    #[serde(rename = "zh-ja")]
     ZhJa,
+    #[serde(rename = "ja-zh")]
     JaZh,
+    #[serde(rename = "yue-zh")]
     YueZh,
+    #[serde(rename = "zh-en")]
+    ZhEn,
+    #[serde(rename = "en-zh")]
+    EnZh,
 }
 
 impl Route {
@@ -47,14 +56,26 @@ impl Route {
             (Target::Auto | Target::Ja, "zh") => Some(Self::ZhJa),
             (Target::Auto | Target::Zh, "ja") => Some(Self::JaZh),
             (Target::Auto | Target::Zh, "yue") => Some(Self::YueZh),
+            (Target::En, "zh") => Some(Self::ZhEn),
+            (Target::Auto | Target::Zh, "en") => Some(Self::EnZh),
             _ => None,
+        }
+    }
+
+    fn source(self) -> &'static str {
+        match self {
+            Self::ZhJa | Self::ZhEn => "zh",
+            Self::JaZh => "ja",
+            Self::YueZh => "yue",
+            Self::EnZh => "en",
         }
     }
 
     fn target(self) -> &'static str {
         match self {
             Self::ZhJa => "ja",
-            Self::JaZh | Self::YueZh => "zh",
+            Self::JaZh | Self::YueZh | Self::EnZh => "zh",
+            Self::ZhEn => "en",
         }
     }
 
@@ -63,6 +84,8 @@ impl Route {
             Self::ZhJa => ("NOWSUB_ZH_JA_PORT", 8090, "/v1/translate/ja"),
             Self::JaZh => ("NOWSUB_JA_ZH_PORT", 8091, "/v1/translate/zh"),
             Self::YueZh => ("NOWSUB_YUE_ZH_PORT", 8085, "/v1/chat/completions"),
+            Self::ZhEn => ("NOWSUB_ZH_EN_PORT", 8092, "/v1/translate/en"),
+            Self::EnZh => ("NOWSUB_EN_ZH_PORT", 8093, "/v1/translate/zh"),
         };
         let port = std::env::var(variable)
             .ok()
@@ -101,7 +124,7 @@ impl Route {
                 }
                 choice.get("message")?.get("content")?.as_str()?
             }
-            Self::ZhJa | Self::JaZh => {
+            _ => {
                 if value.get("target_language")?.as_str()? != self.target() {
                     return None;
                 }
@@ -117,7 +140,7 @@ impl Route {
 }
 
 struct LocalTranslator {
-    target: Target,
+    config: Config,
     client: ureq::Agent,
 }
 
@@ -133,16 +156,33 @@ fn client() -> ureq::Agent {
 impl LocalTranslator {
     fn translate(&self, bytes: &[u8]) -> Option<Vec<u8>> {
         let caption = serde_json::from_slice::<Caption<'_>>(bytes).ok()?;
-        let route = Route::for_caption(self.target, caption.lang.as_deref())?;
         let text = caption.text.trim();
         let chars = text.chars().count();
         if !(1..=MAX_CHARS).contains(&chars) {
             return None;
         }
 
-        let (port, path) = route.endpoint();
-        let value = self.request(port, path, &route.request(text, chars))?;
-        serde_json::to_vec(&route.response(&value)?).ok()
+        let language = caption.lang.as_deref()?.split('-').next()?;
+        let fallback = Route::for_caption(self.config.target, Some(language));
+        let routes = self
+            .config
+            .directions
+            .as_deref()
+            .unwrap_or(fallback.as_slice());
+        let mut translations = routes
+            .iter()
+            .filter(|route| route.source() == language)
+            .filter_map(|route| {
+                let (port, path) = route.endpoint();
+                let value = self.request(port, path, &route.request(text, chars))?;
+                serde_json::to_value(route.response(&value)?).ok()
+            });
+        let mut primary = translations.next()?;
+        let additional: Vec<_> = translations.collect();
+        if !additional.is_empty() {
+            primary["additional"] = json!(additional);
+        }
+        serde_json::to_vec(&primary).ok()
     }
 
     fn request(&self, port: u16, path: &str, body: &Value) -> Option<Value> {
@@ -174,7 +214,7 @@ unsafe extern "C" fn open(config: Bytes) -> Handle {
         return ptr::null_mut();
     };
     Box::into_raw(Box::new(LocalTranslator {
-        target: config.target,
+        config,
         client: client(),
     }))
     .cast()
@@ -280,7 +320,10 @@ mod tests {
             .unwrap();
         });
         let translator = LocalTranslator {
-            target: Target::Auto,
+            config: Config {
+                target: Target::Auto,
+                directions: None,
+            },
             client: client(),
         };
         let route = Route::JaZh;

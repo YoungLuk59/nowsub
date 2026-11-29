@@ -790,6 +790,16 @@ mod tests {
             ),
             (json!({"type":"get_translation"}), true, Some("yue-zh")),
             (
+                json!({"type":"set_translation","enabled":true,"direction":"zh-en"}),
+                true,
+                Some("zh-en"),
+            ),
+            (
+                json!({"type":"set_translation","enabled":true,"direction":"en-zh"}),
+                true,
+                Some("en-zh"),
+            ),
+            (
                 json!({"type":"set_translation","enabled":false}),
                 false,
                 None,
@@ -801,7 +811,7 @@ mod tests {
             else {
                 panic!("expected translation request");
             };
-            request.apply(&mut stage, &mut direction, |_| Ok(()));
+            request.apply(&mut stage, &mut direction, |_, _| Ok(()));
             let mut reply = json!({"type":"translation","enabled":expected});
             if let Some(selected) = selected {
                 reply["direction"] = json!(selected);

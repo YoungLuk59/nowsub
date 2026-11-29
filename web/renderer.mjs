@@ -409,7 +409,7 @@ export function createRenderer(container, raster = container.querySelector('#ras
     if (style.terminal) {
       const now = performance.now();
       const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-      terminalRows = texts.map((text, index) => translationPlaceholder && index === 1
+      terminalRows = texts.map((text, index) => translationPlaceholder && index > 0
         ? null : terminalRow(text, terminalRows[index], now, style.hold));
       const counts = terminalRows.map(row => row && (reduced ? row.glyphs.length : typedCount(row, now)));
       const typing = terminalRows.findIndex((row, index) => row && counts[index] < row.glyphs.length);
@@ -433,8 +433,9 @@ export function createRenderer(container, raster = container.querySelector('#ras
     const viewportScale = background ? Math.sqrt(width / 900 * (height / 300)) : 1;
     const padding = style.outline * viewportScale / 2 + style.blur * 2 + 6;
     const size = style.size * viewportScale;
-    const gap = size * .18 * (texts.length - 1);
-    const compactTextHeight = size * style.lineHeight * (texts.length > 1 ? 1.72 : 1) + gap;
+    const gap = size * .18;
+    const gaps = gap * (texts.length - 1);
+    const compactTextHeight = size * style.lineHeight * (1 + .72 * (texts.length - 1)) + gaps;
     const compactHeight = Math.ceil((compactTextHeight + padding * 2) * dpr / .74);
     const frame = compact ? compactFrame(background, pixelsWide, Math.min(pixelsHigh, compactHeight)) : null;
     const panelHeight = frame ? frame.height / dpr : height;
@@ -459,7 +460,7 @@ export function createRenderer(container, raster = container.querySelector('#ras
     let scale = 1;
     let groups = layout(scale);
     const textHeight = () => groups.reduce(
-      (total, group) => total + group.size * style.lineHeight * group.rows, gap * scale);
+      (total, group) => total + group.size * style.lineHeight * group.rows, gaps * scale);
     const totalHeight = textHeight();
     const availableHeight = Math.max(1, background
       ? panelHeight * .74 - padding * 2
