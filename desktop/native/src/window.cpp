@@ -19,6 +19,7 @@
 #include <set>
 #include <string>
 #include <vector>
+#include "screen_toast.h"
 
 using Microsoft::WRL::Callback;
 using Microsoft::WRL::ComPtr;
@@ -190,6 +191,7 @@ struct Host {
     bool standalone{}, owns_service{}, exiting{}, hovering_caption{}, settings_positioned{};
     std::wstring runtime, state, profile;
     View caption, settings;
+    ScreenToast toast;
     CaptionOptions caption_options;
     ComPtr<ICoreWebView2Environment> environment;
     NOTIFYICONDATAW tray{};
@@ -201,6 +203,10 @@ struct Host {
     void menu();
     void apply_caption_options();
     void update_tray();
+    void show_toast(const std::wstring& text) {
+        if (!exiting) toast.show(settings.wanted ? settings.hwnd :
+            caption.wanted ? caption.hwnd : GetForegroundWindow(), text);
+    }
     void hover(bool value) {
         if (hovering_caption == value) return;
         hovering_caption = value;
@@ -825,7 +831,7 @@ extern "C" int ns_import_running(const char* path) {
     return request.result;
 }
 
-extern "C" int ns_run(void* app, const char* runtime, const char* state, bool standalone, bool owns) {
+extern "C" int ns_run(void* app, const char* runtime, const char* state, bool standalone, bool owns, bool show_settings) {
     if (FAILED(OleInitialize(nullptr))) return 1;
     {
         Host host;
@@ -882,7 +888,8 @@ extern "C" int ns_run(void* app, const char* runtime, const char* state, bool st
         wcscpy_s(host.tray.szTip, L"NowSub 实时字幕");
         ns_drain(app);
         host.update_tray();
-        if (host.caption_options.visible) host.open(host.caption, !standalone);
+        if (host.caption_options.visible) host.open(host.caption, !standalone && !show_settings);
+        if (show_settings) host.open(host.settings, true);
         HRESULT hr = CreateCoreWebView2EnvironmentWithOptions(nullptr, host.profile.c_str(), nullptr,
             Callback<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler>(
                 [&host](HRESULT result, ICoreWebView2Environment* env) {
@@ -995,6 +1002,12 @@ extern "C" void ns_caption_options(bool visible, bool frame, bool taskbar, bool 
     }
 }
 
+extern "C" bool ns_toast(const char* text) {
+    if (!running) return false;
+    running->show_toast(wide(text));
+    return true;
+}
+
 extern "C" void ns_window(int mode, int command, const char* text) {
     if (!running) return;
     auto& view = mode ? running->settings : running->caption;
@@ -1005,17 +1018,22 @@ extern "C" void ns_window(int mode, int command, const char* text) {
         PostMessageW(view.hwnd, WM_NCLBUTTONDOWN, HTCAPTION, MAKELPARAM(point.x, point.y));
     }
     if (command == 3) ShellExecuteW(view.hwnd, L"open", wide(text).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
-    if (command == 4 && OpenClipboard(view.hwnd)) {
-        auto s = wide(text);
-        auto size = (s.size()+1)*sizeof(wchar_t);
-        if (auto block = GlobalAlloc(GMEM_MOVEABLE, size)) {
-            if (auto data = GlobalLock(block)) {
-                memcpy(data, s.c_str(), size);
-                GlobalUnlock(block);
-                if (!EmptyClipboard() || !SetClipboardData(CF_UNICODETEXT, block)) GlobalFree(block);
-            } else GlobalFree(block);
+    if (command == 4) {
+        bool copied = false;
+        if (OpenClipboard(view.hwnd)) {
+            const auto address = wide(text);
+            const auto size = (address.size() + 1) * sizeof(wchar_t);
+            if (const auto block = GlobalAlloc(GMEM_MOVEABLE, size)) {
+                if (const auto data = GlobalLock(block)) {
+                    memcpy(data, address.c_str(), size);
+                    GlobalUnlock(block);
+                    copied = EmptyClipboard() && SetClipboardData(CF_UNICODETEXT, block);
+                }
+                if (!copied) GlobalFree(block);
+            }
+            CloseClipboard();
         }
-        CloseClipboard();
+        running->show_toast(copied ? L"已复制网页源地址" : L"无法复制网页源地址");
     }
     if (command == 5) PostMessageW(running->dispatch, ImportSkin, 0, 0);
 }

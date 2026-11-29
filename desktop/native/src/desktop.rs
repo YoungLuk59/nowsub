@@ -46,9 +46,11 @@ extern "C" {
         state: *const c_char,
         standalone: bool,
         owns: bool,
+        show_settings: bool,
     ) -> i32;
     fn ns_post(mode: i32, json: *const c_char, event: bool);
     fn ns_ready(mode: i32);
+    fn ns_toast(text: *const c_char) -> bool;
     fn ns_window(mode: i32, command: i32, text: *const c_char);
     fn ns_caption_options(
         visible: bool,
@@ -94,6 +96,7 @@ struct App {
     language: String,
     window: Value,
     snapshot: HashMap<String, Value>,
+    startup_status: Option<String>,
     skins: skin::Library,
 }
 
@@ -125,7 +128,11 @@ impl App {
         });
     }
     fn status(&mut self, text: &str) {
-        self.publish(json!({"type":"feedback","data":text}));
+        if let Ok(text_c) = CString::new(text) {
+            if !unsafe { ns_toast(text_c.as_ptr()) } {
+                self.startup_status = Some(text.to_owned());
+            }
+        }
     }
     fn apply_window(&self) {
         let setting = |key, default| self.window[key].as_bool().unwrap_or(default);
@@ -338,7 +345,13 @@ impl App {
                     }
                     self.publish(message);
                 }
-                Some("style" | "language" | "inputs") => self.publish(message),
+                Some("inputs") => {
+                    if let Some(error) = message["error"].as_str() {
+                        self.status(error);
+                    }
+                    self.publish(message);
+                }
+                Some("style" | "language") => self.publish(message),
                 _ => {}
             },
         }
@@ -350,7 +363,6 @@ impl App {
                 return Ok(Value::Array(
                     [
                         "desktop",
-                        "status",
                         "window",
                         "editing",
                         "style",
@@ -751,6 +763,7 @@ fn app_main(args: &[String], paths: Paths) -> Result<i32> {
         language: "auto".into(),
         window,
         snapshot: Default::default(),
+        startup_status: None,
         skins,
     };
     app.publish(
@@ -790,6 +803,7 @@ fn app_main(args: &[String], paths: Paths) -> Result<i32> {
             state.as_ptr(),
             standalone,
             local,
+            args.iter().any(|arg| arg == "--show-settings"),
         )
     };
     app.stop.store(true, Ordering::Relaxed);
@@ -867,7 +881,11 @@ unsafe extern "C" fn ns_message(app: *mut c_void, mode: i32, text: *const c_char
     };
     let result = match app.request(mode, method, &message["arg"]) {
         Ok(data) => json!({"kind":"reply","id":id,"data":data}),
-        Err(error) => json!({"kind":"reply","id":id,"error":error.to_string()}),
+        Err(error) => {
+            let message = error.to_string();
+            app.status(&message);
+            json!({"kind":"reply","id":id,"error":message})
+        }
     };
     post(mode, result, false);
 }
@@ -876,6 +894,9 @@ unsafe extern "C" fn ns_message(app: *mut c_void, mode: i32, text: *const c_char
 unsafe extern "C" fn ns_drain(app: *mut c_void) {
     let app = &mut *app.cast::<App>();
     app.apply_window();
+    if let Some(text) = app.startup_status.take() {
+        app.status(&text);
+    }
     while let Ok(event) = app.pending.try_recv() {
         app.receive(event);
     }
@@ -990,7 +1011,6 @@ unsafe extern "C" fn ns_menu_command(app: *mut c_void, command: *const c_char) {
         if let Some(method) = item["method"].as_str() {
             if let Err(error) = app.request(1, method, &item["arg"]) {
                 app.status(&error.to_string());
-                action(1, 1, "");
             }
         }
     }

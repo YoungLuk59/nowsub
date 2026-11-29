@@ -4,7 +4,6 @@ import { mountSkins } from './skins.mjs';
 export function mountSettings(host) {
   document.body.append(document.querySelector('#settings').content.cloneNode(true));
   const settingsPane = document.querySelector('.settings');
-  const feedback = document.querySelector('#feedback');
   const device = document.querySelector('#input-device');
   const inputRow = document.querySelector('#input-row');
   const languages = document.querySelector('#languages');
@@ -76,16 +75,11 @@ export function mountSettings(host) {
     });
   }
 
-  function inform(text) {
-    feedback.textContent = text || '';
-    feedback.title = feedback.textContent;
-  }
-
   async function call(method, ...args) {
     try {
       return await host[method](...args);
-    } catch (error) {
-      inform(error?.message || String(error));
+    } catch {
+      // 桌面宿主负责显示命令错误。
       return undefined;
     }
   }
@@ -176,9 +170,7 @@ export function mountSettings(host) {
     void call('resetSkinStyle');
   });
 
-  document.querySelector('[data-action="copy"]').addEventListener('click', async () => {
-    if (await call('copySource') !== undefined) inform('已复制网页源地址');
-  });
+  document.querySelector('[data-action="copy"]').addEventListener('click', () => void call('copySource'));
   document.querySelector('[data-action="docs"]').addEventListener('click', () => void call('openApiDocs'));
   document.querySelector('[data-action="hide"]').addEventListener('click', () => void call('hideWindow'));
   if (typeof host.moveWindow === 'function') {
@@ -265,15 +257,11 @@ export function mountSettings(host) {
           void call('getInputs');
         }
         break;
-      case 'feedback':
-        if (typeof payload === 'string') inform(payload);
-        break;
       case 'language':
         showLanguage(item.lang ?? payload);
         break;
       case 'inputs':
         selectDevice(item);
-        if (item.error) inform(item.error);
         break;
       case 'translationModules':
         if (Array.isArray(payload)) {
@@ -301,9 +289,6 @@ export function mountSettings(host) {
           }
           downloads.hidden = ![...translationModules.values()].some(module => !module.download.hidden);
         }
-        break;
-      case 'translation':
-        if (item.error) inform(item.error);
         break;
     }
   };
