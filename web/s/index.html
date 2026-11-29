@@ -232,12 +232,20 @@
           </div>
         </section>
         <section class="info-page" id="page-about" aria-label="关于" data-i18n-label="about" hidden>
-          <p id="settings-version"></p>
           <p data-i18n="aboutInfo">本地实时字幕与翻译。支持独立运行，也可接收声核通道音频。</p>
-          <details>
-            <summary data-i18n="thirdParty">第三方许可</summary>
-            <pre id="third-party-notices"></pre>
-          </details>
+          <dl class="about-links">
+            <dt data-i18n="currentVersion">当前版本</dt><dd id="settings-version"></dd>
+            <dt data-i18n="bilibiliProfile">B 站主页</dt><dd><a id="about-bilibili">卜卜口Official</a></dd>
+            <dt data-i18n="projectRepo">项目仓库</dt><dd><a id="about-repo">GitHub · itorr/nowsub</a></dd>
+          </dl>
+          <section aria-labelledby="recent-updates-title">
+            <h2 id="recent-updates-title" data-i18n="recentUpdates">最近更新</h2>
+            <ul id="recent-updates"></ul>
+          </section>
+          <section aria-labelledby="third-party-title">
+            <h2 id="third-party-title" data-i18n="thirdParty">第三方许可</h2>
+            <div id="third-party-notices"></div>
+          </section>
         </section>
         </div>
       </div>

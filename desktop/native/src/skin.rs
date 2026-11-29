@@ -351,9 +351,9 @@ impl Library {
             json!(!legacy_sakura && skin["backgroundFill"].as_bool().unwrap_or(false));
         let scale = match self.active() {
             "nowsub.strawberry-milk"
-                if version(&skin["version"]).is_some_and(|value| value < [0, 1, 5]) =>
+                if version(&skin["version"]).is_some_and(|value| value < [0, 1, 6]) =>
             {
-                4.
+                2.
             }
             _ => skin["backgroundScale"].as_f64().unwrap_or_else(|| {
                 if self.active() == "nowsub.sakura-story" {
@@ -835,7 +835,7 @@ mod tests {
             .update_style(&json!({"size":63,"letterSpacing":1.13,"lineHeight":1.36,"hold":7.5}))?;
         let style = library.style();
         assert_eq!(style["size"], 63);
-        assert_eq!(style["backgroundScale"], 4.0);
+        assert_eq!(style["backgroundScale"], 2.0);
         assert!(style["backgroundImage"]
             .as_str()
             .unwrap()

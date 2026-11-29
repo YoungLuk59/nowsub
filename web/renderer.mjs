@@ -1,4 +1,5 @@
 import { balancedLines } from './balanced-lines.mjs';
+import { defaultStyle } from './protocol.mjs';
 
 const maxLines = 3;
 const words = segmenter('word');
@@ -470,14 +471,14 @@ export function createRenderer(container, raster = container.querySelector('#ras
     const normalGap = size * .18;
     const gap = compact && backgroundScale > 1 ? size * .06 : normalGap;
     const gaps = gap * (texts.length - 1);
-    const compactTextHeight = size * style.lineHeight * (1 + .72 * (texts.length - 1))
-      + normalGap * (texts.length - 1);
-    const compactHeight = Math.ceil((compactTextHeight + padding * 2) * dpr / .74);
-    const baseFrame = compact ? compactFrame(background, pixelsWide, Math.min(pixelsHigh, compactHeight), style.backgroundSlices) : null;
-    const basePanelHeight = baseFrame ? baseFrame.height / dpr : height;
-    const frame = baseFrame && backgroundScale > 1
-      ? compactFrame(background, pixelsWide, Math.min(pixelsHigh, baseFrame.height * backgroundScale), style.backgroundSlices)
-      : baseFrame;
+    // 用默认字号确定框高，用户字号只调整框内文字。
+    const referenceSize = defaultStyle.size * viewportScale;
+    const referenceHeight = referenceSize * (style.lineHeight * (1 + .72 * (texts.length - 1))
+      + .18 * (texts.length - 1));
+    const compactHeight = Math.ceil((referenceHeight + padding * 2) * dpr / .74) * backgroundScale;
+    const frame = compact
+      ? compactFrame(background, pixelsWide, Math.min(pixelsHigh, compactHeight), style.backgroundSlices)
+      : null;
     const insets = background ? style.backgroundInsets : null;
     const defaultInset = fillWindow ? width * .21 : (width - Math.min(860, width * .92)) / 2;
     const leftInset = Math.max(frame ? frame.left / dpr : defaultInset, (insets?.[0] ?? 0) * width);
@@ -503,11 +504,10 @@ export function createRenderer(container, raster = container.querySelector('#ras
     let groups = layout(scale);
     const textHeight = () => groups.reduce(
       (total, group) => total + group.size * style.lineHeight * group.rows, gaps * scale);
-    // 新背景留白和较近的译文不应改变字号的原有适配逻辑。
     const totalHeight = textHeight() + (normalGap - gap) * (texts.length - 1);
-    const availableHeight = Math.max(1, background
-      ? basePanelHeight * .74 - padding * 2
-      : height * .90 - padding * 2 - Math.min(32, height * .08));
+    const availableHeight = Math.max(1, frame
+      ? frame.height / dpr * .90 - padding * 2
+      : height * (fillWindow ? .74 : .90) - padding * 2 - (fillWindow ? 0 : Math.min(32, height * .08)));
     if (totalHeight > availableHeight) {
       scale = availableHeight / totalHeight;
       groups = layout(scale);

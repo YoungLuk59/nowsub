@@ -2,6 +2,37 @@ import { defaultStyle, mergeStyle } from './protocol.mjs';
 import { mountSkins } from './skins.mjs';
 import { mountInputDevices } from './input-devices.mjs';
 
+function appendNotice(element, text) {
+  let offset = 0;
+  for (const token of text.matchAll(/\[([^\]]+)\]\((https:\/\/[^\s)]+|LICENSE)\)|`([^`]+)`/g)) {
+    element.append(text.slice(offset, token.index));
+    const [, label, href, literal] = token;
+    const inline = document.createElement(href ? 'a' : 'code');
+    inline.textContent = label ?? literal;
+    if (href) inline.href = href === 'LICENSE' ? 'https://www.apache.org/licenses/LICENSE-2.0' : href;
+    element.append(inline);
+    offset = token.index + token[0].length;
+  }
+  element.append(text.slice(offset));
+  return element;
+}
+
+function renderNotices(target, markdown) {
+  let list;
+  target.replaceChildren();
+  for (const raw of markdown.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line || line.startsWith('# ')) continue;
+    if (line.startsWith('- ')) {
+      if (!list) list = target.appendChild(document.createElement('ul'));
+      list.append(appendNotice(document.createElement('li'), line.slice(2)));
+    } else {
+      list = undefined;
+      target.append(appendNotice(document.createElement('p'), line));
+    }
+  }
+}
+
 export function mountSettings(host) {
   document.body.append(document.querySelector('#settings').content.cloneNode(true));
   const settingsPane = document.querySelector('.settings');
@@ -61,6 +92,13 @@ export function mountSettings(host) {
   let spoutOn = false;
   const thirdParty = document.querySelector('#third-party-notices');
   const version = document.querySelector('#settings-version');
+  const recent = document.querySelector('#recent-updates');
+  document.querySelector('#page-about').addEventListener('click', event => {
+    const link = event.target.closest('a[href]');
+    if (!link) return;
+    event.preventDefault();
+    void call('openAboutLink', link.href);
+  });
   const windowInputs = document.querySelectorAll('[data-window]');
   const backgroundMenu = document.querySelector('select[data-window="background"]');
   const backgroundTabs = [...document.querySelectorAll('input[data-window="background"]')];
@@ -317,7 +355,16 @@ export function mountSettings(host) {
         }
         if (typeof item.version === 'string') version.textContent = `v${item.version}`;
         if (typeof item.source === 'string') sourceAddress.textContent = item.source;
-        if (typeof item.thirdParty === 'string') thirdParty.textContent = item.thirdParty;
+        if (typeof item.bilibili === 'string') document.querySelector('#about-bilibili').href = item.bilibili;
+        if (typeof item.repository === 'string') document.querySelector('#about-repo').href = item.repository;
+        if (Array.isArray(item.recentChanges)) {
+          recent.replaceChildren(...item.recentChanges.map(change => {
+            const row = document.createElement('li');
+            row.textContent = change;
+            return row;
+          }));
+        }
+        if (typeof item.thirdParty === 'string') renderNotices(thirdParty, item.thirdParty);
         inputRow.hidden = Boolean(item.hostInput);
         if (!item.hostInput && !item.demo && !readInputs) {
           readInputs = true;

@@ -26,6 +26,11 @@ const TRANSLATION_MODES: [&str; 5] = ["zh-ja", "ja-zh", "yue-zh", "zh-en", "en-z
 const LANGUAGES: &[&str] = &["auto", "zh", "ja", "yue", "en", "ko"];
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const SOURCE: &str = "https://nowsub.magiconch.com/";
+const BILIBILI: &str = "https://space.bilibili.com/31467";
+const REPOSITORY: &str = "https://github.com/itorr/nowsub";
+const APACHE_LICENSE: &str = "https://www.apache.org/licenses/LICENSE-2.0";
+const THIRD_PARTY: &str = include_str!("../../../THIRD-PARTY.md");
+const CHANGELOG: &str = include_str!("../../../CHANGELOG.md");
 const SPOUT_VIEW: i32 = 2;
 const DEFAULT_SPOUT_SIZE: (i32, i32) = (1000, 300);
 
@@ -542,6 +547,17 @@ impl App {
                     .context(self.text("unavailableSkinLink"))?;
                 action(mode, 3, url);
             }
+            "openAboutLink" => {
+                if let Some(url) = argument.as_str().filter(|url| {
+                    [BILIBILI, REPOSITORY, APACHE_LICENSE].contains(url)
+                        || (url.starts_with("https://")
+                            && THIRD_PARTY.split("](").skip(1).any(|tail| {
+                                tail.split_once(')').is_some_and(|(link, _)| link == *url)
+                            }))
+                }) {
+                    action(mode, 3, url);
+                }
+            }
             "setCaptionGeometry" if mode == 0 => {
                 let [top, bottom, dot_x, dot_y] = serde_json::from_value::<[f64; 4]>(argument.clone())?;
                 ensure!([top, bottom, dot_x, dot_y].iter().all(|point| (0.0..=1.0).contains(point))
@@ -916,10 +932,18 @@ fn app_main(args: &[String], paths: Paths, language: &str) -> Result<i32> {
         startup_status: None,
         skins,
     };
+    let recent_changes: Vec<_> = CHANGELOG
+        .lines()
+        .skip_while(|line| !line.starts_with("## "))
+        .skip(1)
+        .take_while(|line| !line.starts_with("## "))
+        .filter_map(|line| line.strip_prefix("- "))
+        .take(5)
+        .collect();
     app.publish(
         json!({"type":"desktop","hostInput":host_input,"demo":demo,"version":VERSION,
         "api":public_endpoint(&app.endpoint).as_str(),"source":address(&app.endpoint,false),
-        "thirdParty":include_str!("../../../THIRD-PARTY.md")}),
+        "bilibili":BILIBILI, "repository":REPOSITORY,"recentChanges":recent_changes,"thirdParty":THIRD_PARTY}),
     );
     app.publish(json!({"type":"window","data":app.window}));
     app.publish_spout("", false);
