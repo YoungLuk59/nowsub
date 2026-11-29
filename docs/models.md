@@ -36,11 +36,11 @@ $download.ExitCode
 
 - 粤语转普通话使用腾讯 HY-MT1.5 Q4_K_M 和 CPU 版 llama.cpp。首次使用时从 [llama.cpp 官方发行页](https://github.com/ggml-org/llama.cpp/releases/tag/b12843) 自动下载并校验引擎，再准备模型。模型来源包括 [Hugging Face](https://huggingface.co/tencent/HY-MT1.5-1.8B-GGUF)、[HF Mirror](https://hf-mirror.com/tencent/HY-MT1.5-1.8B-GGUF)、[ModelScope](https://modelscope.cn/models/Tencent-Hunyuan/HY-MT1.5-1.8B-GGUF)、[备用 Hugging Face 仓库](https://huggingface.co/zanish-labs/HY-MT1.5-1.8B-GGUF)及其 HF Mirror、[Ollama Registry](https://registry.ollama.ai/v2/Dreagonmon/hy-mt1.5/manifests/1.8b)。遵守[腾讯模型许可](https://huggingface.co/tencent/HY-MT1.5-1.8B-GGUF/blob/0d49e6cb9e01f6c0896186fc3c6f261cac94f9dd/License.txt)。
 - 中日双向为 Marian INT8。两套词表各有八个内置直链。现用词表经 SHA-256 核对，来源包括 Hugging Face、[HF-Mirror](https://hf-mirror.com/)、[hf-mirror.net](https://hf-mirror.net/) 和 [AI 快站](https://aifasthub.com/)。
-- 四个编码器、解码器文件由 [NowSub 模型下载](https://nowsub-models.magiconch.com/marian-int8/v1/index.html) 和 [GitHub 模型镜像](https://github.com/itorr/nowsub-models/releases/tag/marian-int8-v1) 单独分发。两处提供相同文件和 SHA-256，客户端自动从可用线路领取分块。入口提供来源、转换说明和许可证。
+- 四个 ONNX 权重在 [NowSub 模型下载](https://nowsub-models.magiconch.com/marian-int8/v1/index.html)、[GitHub 模型镜像](https://github.com/itorr/nowsub-models/releases/tag/marian-int8-v1) 和 [Hugging Face 模型仓库](https://huggingface.co/itorr/nowsub-models/tree/b40d74821d4b7fc4ba4cc7a3ec0e8b0f08c6c1c8) 单独分发。客户端还内置 `hf-mirror.com`、`hf-mirror.net` 和 `aifasthub.com` 的 ONNX 直链。所有入口提供相同文件，支持 Range 分块下载，完成后校验 SHA-256。
 - 模型域名使用 R2 标准存储。Cloudflare 仅对 `/marian-int8/v1/` 下的 ONNX 文件启用边缘缓存，并去除分块请求的查询参数，使同一文件的多个 Range 共用缓存。更新权重时使用新版本目录。
 - 现用的四个 Marian INT8 ONNX 文件由原始权重导出，截至 2026-11-29，两个原仓库的公开提交和讨论中都没有这些 ONNX 文件。已用 HTTP Range 验证仍可下载[中→日原始权重](https://huggingface.co/shun89/opus-mt-zh-ja/blob/4d6641c993017ec68c740c138b57d8c93b26124f/pytorch_model.bin)和[日→中原始权重](https://huggingface.co/shun89/opus-mt-ja-zh/blob/0728b51b9be02330f7bce262a4d47f611fd3a2a4/pytorch_model.bin)，两者均为 PyTorch 格式。两个仓库都有未合并的 Safetensors 转换提交。
 - 中→日首个包含权重的版本 `4d6641c` 标注 Apache-2.0。下一次提交只修改 README，删除了许可字段。上述版本与当前版本的 PyTorch 权重 SHA-256 均为 `e6917f037f89db37dc3c2779d17471d9b3de24d601364242398a9a64c1be8fc6`，与本地原始文件一致。日→中当前版本仍标注 Apache-2.0。
-- [模型下载入口](https://nowsub-models.magiconch.com/marian-int8/v1/index.html) 同时列出原始 PyTorch 权重的官网及三个已验证 Range 的代理链接，供重新导出模型时使用。客户端仅使用 ONNX 权重和词表。
+- 下载入口提供现用 ONNX、转换说明与许可证。客户端使用 ONNX 权重和词表。
 
 维护者可选用 `-TranslationSources` 增补提供相同 SHA-256 的 HTTPS 镜像。以 `zh-ja/encoder_model.onnx`、`zh-ja/decoder_model.onnx`、`ja-zh/encoder_model.onnx`、`ja-zh/decoder_model.onnx` 为键，每个值为直链数组。
 

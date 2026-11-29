@@ -12,15 +12,27 @@ namespace NowSub.Desktop
         private const string ChineseSp = "fe81460cde65383464718c26789ff8c5d818719c3f2c2c3cd36f42532579c56e";
         private const string MarianSource = "https://nowsub-models.magiconch.com/marian-int8/v1/";
         private const string MarianMirror = "https://github.com/itorr/nowsub-models/releases/download/marian-int8-v1/";
+        private const string MarianHub = "itorr/nowsub-models/resolve/b40d74821d4b7fc4ba4cc7a3ec0e8b0f08c6c1c8/";
         internal const string HyFile = "HY-MT1.5-1.8B-Q4_K_M.gguf";
         private const string HyRepository = "tencent/HY-MT1.5-1.8B-GGUF/resolve/0d49e6cb9e01f6c0896186fc3c6f261cac94f9dd/";
         private static string[] Hf(string file) => new[] { "https://huggingface.co/" + file, "https://hf-mirror.com/" + file };
 
         internal static Asset[] For(string direction)
         {
-            Asset Marian(string name, int size, string hash) =>
-                new(name, size, hash, new[] { MarianSource + direction + "/" + name,
-                    MarianMirror + direction + "-" + name });
+            Asset Marian(string name, int size, string hash)
+            {
+                string path = direction + "/" + name;
+                string hubPath = MarianHub + path;
+                return new(name, size, hash, new[]
+                {
+                    MarianSource + path,
+                    MarianMirror + direction + "-" + name,
+                    "https://huggingface.co/" + hubPath,
+                    "https://hf-mirror.com/" + hubPath,
+                    "https://hf-mirror.net/" + hubPath,
+                    "https://aifasthub.com/" + hubPath,
+                });
+            }
 
             Asset Sp(string name, string hash)
             {
