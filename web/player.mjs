@@ -1,4 +1,4 @@
-import { captionEndpoint, captionText, defaultStyle, mergeStyle } from './protocol.mjs';
+import { captionEndpoint, captionLines, defaultStyle, mergeStyle } from './protocol.mjs';
 
 const host = location.origin === 'https://app.nowsub.invalid' ? window.nowsub : null;
 const settings = Boolean(host && new URLSearchParams(location.search).get('view') === 'settings');
@@ -13,7 +13,7 @@ if (settings) {
   caption.hidden = false;
   const draw = createRenderer(caption);
   let style = { ...defaultStyle };
-  let text = '';
+  let lines = [];
   let arrived = 0;
   let expiry = 0;
   let persistent = false;
@@ -21,9 +21,9 @@ if (settings) {
   function redraw() {
     clearTimeout(expiry);
     const remaining = style.hold * 1000 - (Date.now() - arrived);
-    if (!persistent && remaining <= 0) text = '';
-    draw(text, style);
-    if (text && !persistent) expiry = setTimeout(redraw, Math.max(1, remaining));
+    if (!persistent && remaining <= 0) lines = [];
+    draw(lines, style);
+    if (lines.some(Boolean) && !persistent) expiry = setTimeout(redraw, Math.max(1, remaining));
   }
 
   function receive(message) {
@@ -31,8 +31,10 @@ if (settings) {
     if (message?.type === 'style') {
       style = mergeStyle(style, data);
       redraw();
+    } else if (host && message?.type === 'window') {
+      caption.dataset.background = data?.background || 'transparent';
     } else if (message?.type === 'caption') {
-      text = captionText(data);
+      lines = captionLines(data);
       persistent = Boolean(host && data?.demo === true);
       const timestamp = data?.at ?? message.at;
       const now = Date.now();

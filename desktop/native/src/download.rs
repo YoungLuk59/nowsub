@@ -1,0 +1,296 @@
+use anyhow::{anyhow, bail, ensure, Result};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::VecDeque,
+    fs::{self, File, OpenOptions},
+    io::{self, Read, Seek, SeekFrom, Write},
+    net::ToSocketAddrs,
+    path::Path,
+    sync::{
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+        Condvar, Mutex,
+    },
+    thread,
+    time::Duration,
+};
+use url::Url;
+
+use crate::models::Asset;
+
+const BLOCK: u64 = 4 * 1024 * 1024;
+pub type Report<'a> = &'a (dyn Fn(String) + Sync);
+
+pub fn present(root: &Path, models: &[Asset]) -> bool {
+    models
+        .iter()
+        .all(|item| fs::metadata(root.join(item.path)).is_ok_and(|x| x.len() == item.size))
+}
+
+pub fn run(root: &Path, models: &[Asset], report: Report<'_>, cancel: &AtomicBool) -> Result<()> {
+    fs::create_dir_all(root)?;
+    let guard = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(root.join(".download.lock"))?;
+    fs2::FileExt::try_lock_exclusive(&guard)
+        .map_err(|_| anyhow!("模型正在由另一个 NowSub 实例下载"))?;
+    for batch in models.chunks(2) {
+        thread::scope(|scope| {
+            let work: Vec<_> = batch
+                .iter()
+                .map(|asset| scope.spawn(move || install(root, asset, report, cancel)))
+                .collect();
+            for worker in work {
+                worker.join().map_err(|_| anyhow!("模型下载任务中断"))??;
+            }
+            Ok::<_, anyhow::Error>(())
+        })?;
+    }
+    Ok(())
+}
+
+fn valid(path: &Path, model: &Asset, cancel: &AtomicBool) -> Result<bool> {
+    let mut file = match File::open(path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
+        Err(error) => return Err(error.into()),
+    };
+    if file.metadata()?.len() != model.size {
+        return Ok(false);
+    }
+    let mut hash = Sha256::new();
+    let mut buffer = vec![0u8; 256 * 1024];
+    loop {
+        ensure!(!cancel.load(Ordering::Relaxed), "模型下载已取消");
+        let size = file.read(&mut buffer)?;
+        if size == 0 {
+            break;
+        }
+        hash.update(&buffer[..size]);
+    }
+    Ok(format!("{:x}", hash.finalize()) == model.hash)
+}
+
+fn install(root: &Path, model: &Asset, report: Report<'_>, cancel: &AtomicBool) -> Result<()> {
+    let target = root.join(model.path);
+    if valid(&target, model, cancel)? {
+        report(format!("模型已通过校验：{}", model.path));
+        return Ok(());
+    }
+    ensure!(
+        !model.sources.is_empty(),
+        "缺少匹配的模型下载源：{}",
+        model.path
+    );
+    fs::create_dir_all(target.parent().unwrap())?;
+    let stage = target.with_file_name(format!(
+        "{}.partial",
+        target.file_name().unwrap().to_string_lossy()
+    ));
+    let result = (|| {
+        if ranges(model, &stage, report, cancel)? && valid(&stage, model, cancel)? {
+            return fs::rename(&stage, &target).map_err(Into::into);
+        }
+        // 校验失败时用同一来源重取整份，避免继续混用有误的分块。
+        for url in &model.sources {
+            ensure!(!cancel.load(Ordering::Relaxed), "模型下载已取消");
+            if whole(model, url, &stage, cancel).is_ok() && valid(&stage, model, cancel)? {
+                return fs::rename(&stage, &target).map_err(Into::into);
+            }
+        }
+        bail!("所有下载源均未能提供通过校验的模型：{}", model.path);
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(stage);
+    }
+    result
+}
+
+fn agent(slot: usize, time: Duration, source: &str) -> ureq::Agent {
+    let mut builder = ureq::AgentBuilder::new()
+        .try_proxy_from_env(false)
+        .timeout(time)
+        .timeout_connect(Duration::from_secs(5))
+        .redirects(5)
+        .resolver(move |host: &str| {
+            let mut choices: Vec<_> = host.to_socket_addrs()?.collect();
+            let count = choices.len();
+            if count > 0 {
+                choices.rotate_left(slot % count);
+            }
+            Ok(choices)
+        });
+    if let Ok(url) = Url::parse(source) {
+        let host = url.host_str().unwrap_or("");
+        let direct = std::env::var("NO_PROXY").unwrap_or_default();
+        let bypass = direct.split(',').map(str::trim).any(|rule| {
+            rule == "*"
+                || host.eq_ignore_ascii_case(rule)
+                || (rule.starts_with('.') && host.ends_with(rule))
+        });
+        if !bypass {
+            for key in ["HTTPS_PROXY", "ALL_PROXY"] {
+                if let Ok(proxy) = std::env::var(key) {
+                    if let Ok(proxy) = ureq::Proxy::new(&proxy) {
+                        builder = builder.proxy(proxy);
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    builder.build()
+}
+
+fn range(agent: &ureq::Agent, source: &str, size: u64, start: u64, len: u64) -> Result<Vec<u8>> {
+    let end = start + len - 1;
+    let mut url = Url::parse(source)?;
+    url.set_query(Some(&format!("nowsub_range={start}-{end}")));
+    let response = agent
+        .get(url.as_str())
+        .set("Range", &format!("bytes={start}-{end}"))
+        .call()?;
+    let full = start == 0 && len == size && response.status() == 200;
+    let partial = response.status() == 206
+        && response.header("Content-Range") == Some(&format!("bytes {start}-{end}/{size}"));
+    ensure!(full || partial, "下载源未返回请求的字节范围");
+    let mut bytes = Vec::with_capacity(len as usize);
+    response
+        .into_reader()
+        .take(len + 1)
+        .read_to_end(&mut bytes)?;
+    ensure!(bytes.len() as u64 == len, "下载块长度不符");
+    Ok(bytes)
+}
+
+fn ranges(model: &Asset, target: &Path, report: Report<'_>, cancel: &AtomicBool) -> Result<bool> {
+    let count = model.size.div_ceil(BLOCK) as usize;
+    if count == 1 {
+        let (sender, incoming) = std::sync::mpsc::channel();
+        for source in &model.sources {
+            let source = source.clone();
+            let sender = sender.clone();
+            let size = model.size;
+            let hash = model.hash;
+            thread::spawn(move || {
+                let routes = agent(0, Duration::from_secs(12), &source);
+                if let Ok(bytes) = range(&routes, &source, size, 0, size) {
+                    if format!("{:x}", Sha256::digest(&bytes)) == hash {
+                        let _ = sender.send(bytes);
+                    }
+                }
+            });
+        }
+        drop(sender);
+        while !cancel.load(Ordering::Relaxed) {
+            match incoming.recv_timeout(Duration::from_millis(100)) {
+                Ok(bytes) => {
+                    fs::write(target, bytes)?;
+                    return Ok(true);
+                }
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+            }
+        }
+        return Ok(false);
+    }
+    let file = File::create(target)?;
+    file.set_len(model.size)?;
+    let pending = Mutex::new(((0..count).collect::<VecDeque<_>>(), 0_usize));
+    let changed = Condvar::new();
+    let writer = Mutex::new(file);
+    let completed = AtomicUsize::new(0);
+    thread::scope(|scope| {
+        let worker = |source: &str, slot| -> Result<()> {
+            let agent = agent(slot, Duration::from_secs(16), source);
+            let mut failures = 0;
+            loop {
+                let index = {
+                    let mut state = pending.lock().unwrap();
+                    loop {
+                        if cancel.load(Ordering::Relaxed) {
+                            return Ok(());
+                        }
+                        if let Some(index) = state.0.pop_front() {
+                            state.1 += 1;
+                            break index;
+                        }
+                        // 保留已连通的来源，接手其它来源最后退回的分块。
+                        if state.1 == 0 {
+                            return Ok(());
+                        }
+                        state = changed
+                            .wait_timeout(state, Duration::from_millis(100))
+                            .unwrap()
+                            .0;
+                    }
+                };
+                let start = index as u64 * BLOCK;
+                let length = BLOCK.min(model.size - start);
+                let bytes = match range(&agent, source, model.size, start, length) {
+                    Ok(bytes) => bytes,
+                    _ => {
+                        let mut state = pending.lock().unwrap();
+                        state.0.push_back(index);
+                        state.1 -= 1;
+                        changed.notify_all();
+                        failures += 1;
+                        if failures == 2 {
+                            return Ok(());
+                        }
+                        continue;
+                    }
+                };
+                failures = 0;
+                let written = {
+                    let mut file = writer.lock().unwrap();
+                    file.seek(SeekFrom::Start(start))
+                        .and_then(|_| file.write_all(&bytes))
+                };
+                pending.lock().unwrap().1 -= 1;
+                changed.notify_all();
+                written?;
+                let done = completed.fetch_add(1, Ordering::Relaxed) + 1;
+                if done % 8 == 0 || done == count {
+                    report(format!("{} {done}/{count} 块", model.path));
+                }
+            }
+        };
+        let mut workers = Vec::new();
+        for source in &model.sources {
+            for slot in 0..2 {
+                workers.push(scope.spawn(move || worker(source, slot)));
+            }
+        }
+        for work in workers {
+            work.join().map_err(|_| anyhow!("下载线程中断"))??;
+        }
+        Ok::<_, anyhow::Error>(())
+    })?;
+    Ok(completed.load(Ordering::Relaxed) == count)
+}
+
+fn whole(model: &Asset, source: &str, target: &Path, cancel: &AtomicBool) -> Result<()> {
+    let agent = agent(0, Duration::from_secs(240), source);
+    let mut url = Url::parse(source)?;
+    url.set_query(Some("nowsub_download=complete"));
+    let response = agent.get(url.as_str()).call()?;
+    ensure!(response.status() == 200, "未返回完整模型");
+    let mut reader = response.into_reader().take(model.size + 1);
+    let mut file = File::create(target)?;
+    let mut buffer = vec![0; 256 * 1024];
+    let mut total = 0;
+    loop {
+        ensure!(!cancel.load(Ordering::Relaxed), "模型下载已取消");
+        let size = reader.read(&mut buffer)?;
+        if size == 0 {
+            break;
+        }
+        total += size as u64;
+        ensure!(total <= model.size, "模型超过预期大小");
+        file.write_all(&buffer[..size])?;
+    }
+    ensure!(total == model.size, "模型长度不符");
+    Ok(())
+}

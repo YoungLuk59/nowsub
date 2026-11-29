@@ -1,0 +1,121 @@
+use serde_json::{json, Map, Value};
+use std::{
+    io,
+    net::TcpStream,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc::Receiver,
+        Arc,
+    },
+    thread,
+    time::Duration,
+};
+use tungstenite::{stream::MaybeTlsStream, Message};
+use url::Url;
+
+pub fn start(
+    endpoint: Url,
+    commands: Receiver<Value>,
+    shutdown: Arc<AtomicBool>,
+    notify: impl Fn(Value) + Send + 'static,
+) {
+    thread::spawn(move || {
+        let mut desired = [json!({"type":"set_language","lang":"auto"}), Value::Null];
+        let mut selected_input = None;
+        let mut style = Map::new();
+        let mut list_inputs = false;
+        const RETRY: Duration = Duration::from_millis(350);
+        while !shutdown.load(Ordering::Relaxed) {
+            if let Ok((mut socket, _)) = tungstenite::connect(endpoint.as_str()) {
+                let stream: &TcpStream = match socket.get_ref() {
+                    MaybeTlsStream::Plain(raw) => raw,
+                    MaybeTlsStream::Rustls(tls) => &tls.sock,
+                    _ => break,
+                };
+                let _ = stream.set_read_timeout(Some(Duration::from_millis(65)));
+                let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
+                let initial = desired
+                    .iter()
+                    .filter(|value| !value.is_null())
+                    .cloned()
+                    .chain(selected_input.iter().cloned())
+                    .chain((!style.is_empty()).then(|| json!({"type":"set_style","data":style})))
+                    .chain(list_inputs.then(|| json!({"type":"get_inputs"})));
+                if initial
+                    .into_iter()
+                    .all(|item| socket.send(Message::Text(item.to_string())).is_ok())
+                {
+                    'connected: while !shutdown.load(Ordering::Relaxed) {
+                        for item in commands.try_iter().take(64) {
+                            remember(
+                                &item,
+                                &mut desired,
+                                &mut selected_input,
+                                &mut style,
+                                &mut list_inputs,
+                            );
+                            if socket.send(Message::Text(item.to_string())).is_err() {
+                                break 'connected;
+                            }
+                        }
+                        match socket.read() {
+                            Ok(Message::Text(text)) if text.len() <= 65536 => {
+                                if let Ok(value) = serde_json::from_str(&text) {
+                                    notify(value);
+                                }
+                            }
+                            Ok(Message::Close(_)) => break,
+                            Ok(_) => {}
+                            Err(tungstenite::Error::Io(e))
+                                if matches!(
+                                    e.kind(),
+                                    io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+                                ) => {}
+                            Err(_) => break,
+                        }
+                    }
+                }
+                let _ = socket.close(None);
+            }
+            if let Ok(command) = commands.recv_timeout(RETRY) {
+                remember(
+                    &command,
+                    &mut desired,
+                    &mut selected_input,
+                    &mut style,
+                    &mut list_inputs,
+                );
+            }
+            for item in commands.try_iter().take(64) {
+                remember(
+                    &item,
+                    &mut desired,
+                    &mut selected_input,
+                    &mut style,
+                    &mut list_inputs,
+                );
+            }
+        }
+    });
+}
+
+fn remember(
+    item: &Value,
+    desired: &mut [Value; 2],
+    input: &mut Option<Value>,
+    style: &mut Map<String, Value>,
+    list: &mut bool,
+) {
+    match item["type"].as_str() {
+        Some("set_language") => desired[0] = item.clone(),
+        Some("set_translation") => desired[1] = item.clone(),
+        Some("set_input") => *input = Some(item.clone()),
+        Some("get_inputs") => *list = true,
+        Some("set_style") => {
+            if let Some(data) = item["data"].as_object() {
+                style.extend(data.clone());
+            }
+        }
+        _ => {}
+    }
+}

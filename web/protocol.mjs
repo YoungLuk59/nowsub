@@ -46,8 +46,10 @@ export function captionEndpoint(search) {
   return `ws://127.0.0.1:${port}/v1/captions`;
 }
 
-export function captionText(data) {
-  const translation = data?.translation?.text;
-  const text = typeof translation === 'string' && translation.trim() ? translation : data?.text;
+function captionText(text) {
   return typeof text === 'string' ? text.trim().slice(0, 4096) : '';
+}
+
+export function captionLines(data) {
+  return [captionText(data?.text), captionText(data?.translation?.text)];
 }

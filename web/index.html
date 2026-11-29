@@ -17,14 +17,25 @@
   <template id="settings">
     <main class="settings">
       <header class="settings-header">
-        <h1>实时字幕</h1>
-        <span id="status" class="status" role="status"></span>
+        <h1 id="settings-title">识别与翻译</h1>
         <button type="button" data-action="hide" aria-label="关闭设置" title="关闭设置">×</button>
       </header>
 
       <div class="settings-grid">
-        <section class="card recognition" aria-labelledby="recognition-title">
-          <h2 id="recognition-title">识别与翻译</h2>
+        <nav class="settings-nav" aria-label="设置页面">
+          <div class="settings-brand"><img src="/nowsub-icon.png" alt="" width="22" height="22">NowSub</div>
+          <button type="button" data-page="general" data-title="识别与翻译" aria-controls="page-general" aria-current="page">设置</button>
+          <button type="button" data-page="captions" data-title="字幕外观" aria-controls="page-captions">字幕组件</button>
+          <button type="button" data-page="api" data-title="开发接口" aria-controls="page-api">API</button>
+          <button type="button" data-page="support" data-title="支持开发" aria-controls="page-support">赞助</button>
+          <button type="button" data-page="about" data-title="NowSub" aria-controls="page-about">关于</button>
+        </nav>
+        <div class="settings-content">
+        <section class="recognition" id="page-general" aria-label="识别与翻译">
+          <label id="input-row" class="setting-row" for="input-device">
+            <span>输入设备</span>
+            <select id="input-device" disabled><option value="">读取设备中…</option></select>
+          </label>
           <fieldset id="languages">
             <legend>优先语言</legend>
             <div class="languages">
@@ -36,10 +47,6 @@
               <label><input type="radio" name="language" value="ko"><span>韩语</span></label>
             </div>
           </fieldset>
-          <label id="input-row" class="setting-row" for="input-device">
-            <span>输入设备</span>
-            <select id="input-device" disabled><option value="">读取设备中…</option></select>
-          </label>
           <label class="setting-row setting-switch" for="translation">
             <span>实时翻译</span>
             <input type="checkbox" id="translation">
@@ -47,7 +54,24 @@
           </label>
         </section>
 
-        <section class="card appearance" aria-labelledby="appearance-title">
+        <section class="component-page" id="page-captions" aria-label="字幕组件" hidden>
+          <div class="component-controls">
+          <section class="skin-section" aria-labelledby="skin-title">
+            <div class="section-heading">
+              <h2 id="skin-title">皮肤</h2>
+              <button type="button" id="import-skin">导入皮肤</button>
+            </div>
+            <div id="skin-list" class="skin-list"></div>
+            <div id="skin-fields" class="skin-fields" hidden></div>
+          </section>
+          <section class="window-options" aria-labelledby="window-title">
+            <h2 id="window-title">窗体</h2>
+            <label class="setting-row setting-switch"><span>显示标准窗体</span><input type="checkbox" data-window="frame"><span class="switch-track" aria-hidden="true"></span></label>
+            <label class="setting-row setting-switch"><span>显示任务栏</span><input type="checkbox" data-window="taskbar" checked><span class="switch-track" aria-hidden="true"></span></label>
+            <label class="setting-row setting-switch"><span>锁定位置和尺寸</span><input type="checkbox" data-window="locked"><span class="switch-track" aria-hidden="true"></span></label>
+            <label class="setting-row setting-switch"><span>穿透点击</span><input type="checkbox" data-window="clickThrough"><span class="switch-track" aria-hidden="true"></span></label>
+          </section>
+          <section class="appearance" aria-labelledby="appearance-title">
           <h2 id="appearance-title">字幕样式</h2>
           <label class="font-row" for="font">
             <span>字体</span>
@@ -70,7 +94,37 @@
             <label>文字颜色 <input data-style="textColor" type="color"></label>
             <label>描边颜色 <input data-style="outlineColor" type="color"></label>
           </div>
+          </section>
+          </div>
+          <div class="component-preview">
+            <fieldset class="backdrops">
+              <legend>窗体底色</legend>
+              <div class="languages background-tabs">
+                <label><input type="radio" name="window-background" data-window="background" value="transparent" checked><span>透明</span></label>
+                <label><input type="radio" name="window-background" data-window="background" value="green"><span>绿幕</span></label>
+                <label><input type="radio" name="window-background" data-window="background" value="blue"><span>蓝幕</span></label>
+                <label><input type="radio" name="window-background" data-window="background" value="black"><span>黑底</span></label>
+              </div>
+            </fieldset>
+            <div id="settings-preview" class="preview-frame" role="img" aria-label="原文和译文的字幕预览">
+              <canvas aria-hidden="true"></canvas>
+              <canvas hidden aria-hidden="true"></canvas>
+            </div>
+          </div>
         </section>
+        <section class="info-page" id="page-api" aria-label="API" hidden>
+          <h2>本机 WebSocket</h2>
+          <p>连接后接收实时字幕、译文和样式。浏览器源可直接添加到 OBS。</p>
+          <code id="settings-api-address" hidden></code>
+        </section>
+        <section class="info-page" id="page-support" aria-label="赞助" hidden>
+          <p>暂无赞助入口。</p>
+        </section>
+        <section class="info-page" id="page-about" aria-label="关于" hidden>
+          <p id="settings-version"></p>
+          <p>本地实时字幕与翻译。支持独立运行，也可接收声核通道音频。</p>
+        </section>
+        </div>
       </div>
 
       <footer class="settings-footer" aria-label="网页源">

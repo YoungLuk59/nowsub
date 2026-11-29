@@ -1,0 +1,187 @@
+use std::path::Path;
+
+use serde_json::Value;
+
+pub const HY_FILE: &str = "HY-MT1.5-1.8B-Q4_K_M.gguf";
+pub const LLAMA_VERSION: &str = "b12843";
+pub const LLAMA_ARCHIVE: &str = "llama-b12843-bin-win-cpu-x64.zip";
+const JA_SP: &str = "25103859c8bbbe317e69b07551c55c53dc7943eebf078c56fbf5bc7f96d63289";
+const ZH_SP: &str = "fe81460cde65383464718c26789ff8c5d818719c3f2c2c3cd36f42532579c56e";
+
+pub struct Asset {
+    pub path: &'static str,
+    pub size: u64,
+    pub hash: &'static str,
+    pub sources: Vec<String>,
+}
+
+fn asset(path: &'static str, size: u64, hash: &'static str, sources: &[&str]) -> Asset {
+    Asset {
+        path,
+        size,
+        hash,
+        sources: sources.iter().map(|url| String::from(*url)).collect(),
+    }
+}
+
+fn hf(path: &str, hosts: &[&str]) -> Vec<String> {
+    hosts
+        .iter()
+        .map(|host| format!("https://{host}/{path}"))
+        .collect()
+}
+
+pub fn recognition() -> Vec<Asset> {
+    let sense = "csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17";
+    let other = "chris-cao/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17";
+    let scope = "https://modelscope.cn/models/WEAAEW/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/master/";
+    let mirrors = ["huggingface.co", "hf-mirror.com"];
+    let mut tokens = hf(&format!("{sense}/resolve/main/tokens.txt"), &mirrors);
+    tokens.push(format!("{scope}tokens.txt"));
+    let mut weights = hf(&format!("{sense}/resolve/main/model.int8.onnx"), &mirrors);
+    weights.push(format!("{scope}model.int8.onnx"));
+    for backup in [other, "twmht/sherpa-onnx-sense-voice-small"] {
+        weights.extend(hf(
+            &format!("{backup}/resolve/main/model.int8.onnx"),
+            &mirrors,
+        ));
+    }
+    vec![
+        asset("silero_vad.onnx", 643854, "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6", &[
+            "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx",
+            "https://huggingface.co/daxpatel235/silero-vad/resolve/main/silero_vad.onnx",
+            "https://hf-mirror.com/daxpatel235/silero-vad/resolve/main/silero_vad.onnx",
+            "https://huggingface.co/LlamaPal/silero-vad/resolve/main/silero_vad.onnx",
+            "https://hf-mirror.com/LlamaPal/silero-vad/resolve/main/silero_vad.onnx",
+            "https://raw.githubusercontent.com/maxwhipw/marmalade-stt-android/main/app/src/main/assets/vad/silero_vad.onnx",
+        ]),
+        Asset { path: "sense-voice/tokens.txt", size: 315894, hash: "f449eb28dc567533d7fa59be34e2abca8784f771850c78a47fb731a31429a1dc", sources: tokens },
+        Asset { path: "sense-voice/model.int8.onnx", size: 239233841, hash: "c71f0ce00bec95b07744e116345e33d8cbbe08cef896382cf907bf4b51a2cd51", sources: weights },
+    ]
+}
+
+pub fn translation(direction: &str, runtime: &Path, state: &Path) -> Vec<Asset> {
+    let hub = "itorr/nowsub-models/resolve/b40d74821d4b7fc4ba4cc7a3ec0e8b0f08c6c1c8";
+    let hub_hosts = [
+        "huggingface.co",
+        "hf-mirror.com",
+        "hf-mirror.net",
+        "aifasthub.com",
+    ];
+    let marian = |name, size, hash| {
+        let mut sources = vec![
+            format!("https://nowsub-models.magiconch.com/marian-int8/v1/{direction}/{name}"),
+            format!("https://github.com/itorr/nowsub-models/releases/download/marian-int8-v1/{direction}-{name}"),
+        ];
+        sources.extend(hf(&format!("{hub}/{direction}/{name}"), &hub_hosts));
+        Asset {
+            path: name,
+            size,
+            hash,
+            sources,
+        }
+    };
+    let sp = |path, hash| {
+        let (zhja, jazh) = if hash == JA_SP {
+            ("target", "source")
+        } else {
+            ("source", "target")
+        };
+        let base = "shun89/opus-mt-zh-ja/resolve/4d6641c993017ec68c740c138b57d8c93b26124f";
+        let mut sources = hf(&format!("{base}/{zhja}.spm"), &hub_hosts);
+        for repo in ["shun89", "suirenka"] {
+            sources.extend(hf(
+                &format!("{repo}/opus-mt-ja-zh/resolve/main/{jazh}.spm"),
+                &hub_hosts[..2],
+            ));
+        }
+        Asset {
+            path,
+            size: 1312134,
+            hash,
+            sources,
+        }
+    };
+    let mut models = match direction {
+        "zh-ja" => vec![
+            marian(
+                "encoder_model.onnx",
+                52721400,
+                "0ae23e85491a4a0d39c51924c2471a3748815ae8c73c7c464b6a6f5b70c41d30",
+            ),
+            marian(
+                "decoder_model.onnx",
+                92838759,
+                "cc17887163831b3f8b53cf83a6505b79bd9ece606c6409b7e390c0c904523b1b",
+            ),
+            sp("source.spm", ZH_SP),
+            sp("target.spm", JA_SP),
+        ],
+        "ja-zh" => vec![
+            marian(
+                "encoder_model.onnx",
+                52721400,
+                "53947d449e874d9bebbb4ab82c95f2617438af46a94f5c7bf17805a24ada7f5a",
+            ),
+            marian(
+                "decoder_model.onnx",
+                92841154,
+                "209264b3d7b43e19ee479d13305f69a00732ac7effcd3ea75ba67425e2858c8b",
+            ),
+            sp("source.spm", JA_SP),
+            sp("target.spm", ZH_SP),
+        ],
+        "yue-zh" => {
+            let hash = "4383ac0c3c8e476de98ff979c2a3f069f8c4fb385e7860cf2d28da896cc477c7";
+            let mut sources = hf(&format!("tencent/HY-MT1.5-1.8B-GGUF/resolve/0d49e6cb9e01f6c0896186fc3c6f261cac94f9dd/{HY_FILE}"), &hub_hosts[..2]);
+            sources.push(format!("https://modelscope.cn/models/Tencent-Hunyuan/HY-MT1.5-1.8B-GGUF/resolve/master/{HY_FILE}"));
+            sources.extend(hf(
+                &format!("zanish-labs/HY-MT1.5-1.8B-GGUF/resolve/main/{HY_FILE}"),
+                &hub_hosts[..2],
+            ));
+            sources.push(format!(
+                "https://registry.ollama.ai/v2/Dreagonmon/hy-mt1.5/blobs/sha256:{hash}"
+            ));
+            vec![Asset {
+                path: HY_FILE,
+                size: 1133080512,
+                hash,
+                sources,
+            }]
+        }
+        _ => Vec::new(),
+    };
+    let extra = [
+        runtime.join("components/translation/sources.json"),
+        state.join("translation-sources.json"),
+    ]
+    .iter()
+    .find(|path| path.is_file())
+    .and_then(|path| std::fs::read(path).ok())
+    .and_then(|json| serde_json::from_slice::<Value>(&json).ok());
+    if let Some(manifest) = extra {
+        for model in &mut models {
+            if let Some(urls) = manifest[format!("{direction}/{}", model.path)].as_array() {
+                for url in urls.iter().filter_map(Value::as_str) {
+                    if model.sources.len() == 12 {
+                        break;
+                    }
+                    if url::Url::parse(url).is_ok_and(|url| {
+                        url.scheme() == "https"
+                            && url.username().is_empty()
+                            && url.password().is_none()
+                    }) && !model.sources.iter().any(|source| source == url)
+                    {
+                        model.sources.push(url.to_owned());
+                    }
+                }
+            }
+        }
+    }
+    models
+}
+
+pub fn cantonese_engine() -> Asset {
+    asset(LLAMA_ARCHIVE, 25413702, "53cc9a5e7a796398a86b0665ff07a360735ad070ee13e4fdd69f68950ff1b44c",
+        &["https://github.com/ggml-org/llama.cpp/releases/download/b12843/llama-b12843-bin-win-cpu-x64.zip"])
+}

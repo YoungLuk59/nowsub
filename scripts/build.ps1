@@ -13,6 +13,7 @@ $guard = [Threading.Mutex]::new($false, 'Global\Utae.StreamingBuild.Single')
 $process = Get-Process -Id $PID
 $priority = $process.PriorityClass
 $reuse = $env:MSBUILDDISABLENODEREUSE
+$previousWebViewSdk = $env:NOWSUB_WEBVIEW2_SDK
 $held = $false
 Push-Location $root
 try {
@@ -20,6 +21,25 @@ try {
     if (!$held -or (Get-Process cargo,rustc,cl,link,cmake,MSBuild -ErrorAction SilentlyContinue)) { throw 'Another build is running' }
     $process.PriorityClass = 'BelowNormal'
     $env:MSBUILDDISABLENODEREUSE = '1'
+    if (!$env:NOWSUB_WEBVIEW2_SDK) {
+        $webViewVersion = '1.0.3719.77'
+        $packages = if ($env:NUGET_PACKAGES) { $env:NUGET_PACKAGES } else { Join-Path $env:USERPROFILE '.nuget/packages' }
+        $sdk = Join-Path $packages "microsoft.web.webview2/$webViewVersion"
+        if (!(Test-Path -LiteralPath (Join-Path $sdk 'build/native/include/WebView2.h'))) {
+            $sdk = Join-Path $build "webview2-sdk/$webViewVersion"
+            if (!(Test-Path -LiteralPath (Join-Path $sdk 'build/native/include/WebView2.h'))) {
+                New-Item -ItemType Directory -Force -Path $sdk | Out-Null
+                $archive = Join-Path $build "Microsoft.Web.WebView2.$webViewVersion.zip"
+                $url = "https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/$webViewVersion/microsoft.web.webview2.$webViewVersion.nupkg"
+                Invoke-WebRequest -Uri $url -OutFile $archive
+                if ((Get-FileHash -LiteralPath $archive).Hash -ne '2F6BE3A10A1A8D6D1FDE986AF4131DAB344F8181FFFE75590824E0F4B037ED73') {
+                    throw 'WebView2 SDK checksum mismatch'
+                }
+                Expand-Archive -LiteralPath $archive -DestinationPath $sdk -Force
+            }
+        }
+        $env:NOWSUB_WEBVIEW2_SDK = $sdk
+    }
     New-Item -ItemType Directory -Force $modules | Out-Null
     & cargo build --locked --workspace --release --jobs 1 --target-dir $TargetDirectory
     if ($LASTEXITCODE) { throw 'Rust build failed' }
@@ -47,11 +67,7 @@ try {
         Copy-Item -LiteralPath (Join-Path $providerRoots[$provider] $program) -Destination $destination
     }
 
-    $project = (Get-ChildItem -LiteralPath 'desktop' -Filter '*.csproj').FullName
-    & dotnet publish $project -c Release -r win-x64 --self-contained true --disable-build-servers --artifacts-path (Join-Path $build 'desktop') `
-        -o $runtime -m:1 -p:BuildInParallel=false -p:UseSharedCompilation=false -p:PublishSingleFile=true `
-        -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true
-    if ($LASTEXITCODE) { throw 'Desktop build failed' }
+    Copy-Item -LiteralPath (Join-Path $rust 'NowSub.exe') -Destination $runtime
     if ($Test) {
         $log = Join-Path $build 'desktop-self-test.txt'
         $testProcess = Start-Process -FilePath (Join-Path $runtime 'NowSub.exe') -ArgumentList @('--self-test', ('"' + $log + '"')) -WindowStyle Hidden -Wait -PassThru
@@ -93,6 +109,7 @@ try {
     Pop-Location
     $process.PriorityClass = $priority
     $env:MSBUILDDISABLENODEREUSE = $reuse
+    $env:NOWSUB_WEBVIEW2_SDK = $previousWebViewSdk
     if ($held) { $guard.ReleaseMutex() }
     $guard.Dispose()
 }

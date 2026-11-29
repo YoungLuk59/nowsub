@@ -1,19 +1,51 @@
 import { defaultStyle, mergeStyle } from './protocol.mjs';
+import { createRenderer } from './renderer.mjs';
+import { mountSkins } from './skins.mjs';
 
 export function mountSettings(host) {
   document.body.append(document.querySelector('#settings').content.cloneNode(true));
-  const status = document.querySelector('#status');
   const feedback = document.querySelector('#feedback');
   const device = document.querySelector('#input-device');
   const inputRow = document.querySelector('#input-row');
   const languages = document.querySelector('#languages');
   const translation = document.querySelector('#translation');
   const controls = [...document.querySelectorAll('[data-style]')];
+  const preview = document.querySelector('#settings-preview');
+  const navigation = document.querySelector('.settings-nav');
+  const title = document.querySelector('#settings-title');
+  const apiAddress = document.querySelector('#settings-api-address');
+  const version = document.querySelector('#settings-version');
+  const windowInputs = document.querySelectorAll('[data-window]');
+  const updateSkins = mountSkins(host, (method, argument) => call(method, argument));
+  const [raster, composite] = preview.querySelectorAll('canvas');
+  const draw = createRenderer(preview, raster, composite);
   let style = { ...defaultStyle };
   let patch = {};
   let frame = 0;
   let readInputs = false;
   const dragging = new Set();
+  const paintPreview = () => draw(['实时字幕', 'リアルタイム字幕'], style);
+  new ResizeObserver(paintPreview).observe(preview);
+  title.textContent = navigation.querySelector('[aria-current="page"]').dataset.title;
+  navigation.addEventListener('click', event => {
+    const selected = event.target.closest('[data-page]');
+    if (!selected || selected.hasAttribute('aria-current')) return;
+    title.textContent = selected.dataset.title;
+    for (const option of navigation.querySelectorAll('[data-page]')) {
+      const current = option === selected;
+      if (current) option.setAttribute('aria-current', 'page');
+      else option.removeAttribute('aria-current');
+      document.getElementById(option.getAttribute('aria-controls')).hidden = !current;
+    }
+  });
+  for (const input of windowInputs) {
+    input.addEventListener('change', () => {
+      const key = input.dataset.window;
+      const value = input.type === 'checkbox' ? input.checked : input.value;
+      if (key === 'background') preview.dataset.background = value;
+      if (typeof host.setWindow === 'function') void call('setWindow', { [key]: value });
+    });
+  }
 
   function inform(text) {
     feedback.textContent = text || '';
@@ -43,6 +75,7 @@ export function mountSettings(host) {
       if (control.value !== value) control.value = value;
       formatRange(control);
     }
+    paintPreview();
   }
 
   function flush() {
@@ -67,6 +100,7 @@ export function mountSettings(host) {
       style = mergeStyle(style, update);
       patch[key] = style[key];
       formatRange(control);
+      paintPreview();
       if (!frame) frame = requestAnimationFrame(flush);
     });
   }
@@ -133,16 +167,29 @@ export function mountSettings(host) {
         style = mergeStyle(style, payload);
         renderStyle();
         break;
+      case 'window':
+        for (const input of windowInputs) {
+          const value = item[input.dataset.window];
+          if (input.type === 'checkbox' && typeof value === 'boolean') input.checked = value;
+          if (input.type === 'radio' && typeof value === 'string') input.checked = input.value === value;
+        }
+        if (typeof item.background === 'string') preview.dataset.background = item.background;
+        break;
+      case 'skins':
+        updateSkins(item);
+        break;
       case 'desktop':
+        if (typeof item.api === 'string') {
+          apiAddress.textContent = item.api;
+          apiAddress.hidden = false;
+        }
+        if (typeof item.version === 'string') version.textContent = `v${item.version}`;
         inputRow.hidden = Boolean(item.hostInput);
         translation.disabled = Boolean(item.demo);
         if (!item.hostInput && !item.demo && !readInputs) {
           readInputs = true;
           void call('getInputs');
         }
-        break;
-      case 'status':
-        if (typeof payload === 'string') status.textContent = payload;
         break;
       case 'feedback':
         if (typeof payload === 'string') inform(payload);

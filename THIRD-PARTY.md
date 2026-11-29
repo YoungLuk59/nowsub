@@ -6,4 +6,4 @@ NowSub 的初始实现来自同一作者的实时字幕和本地识别桥。仓�
 - [SenseVoice](https://github.com/FunAudioLLM/SenseVoice) 的 ONNX 模型资源沿用下载包中的说明，该资源指向 [FunASR 模型许可说明](https://github.com/modelscope/FunASR#license)。
 - [Silero VAD](https://github.com/snakers4/silero-vad/blob/master/LICENSE) 的模型许可及版权声明见上游仓库。
 - 粤语翻译按需获取 [llama.cpp 的 Windows CPU 版](https://github.com/ggml-org/llama.cpp/releases/tag/b12843)，引擎采用 [MIT 许可](https://github.com/ggml-org/llama.cpp/blob/b12843/LICENSE)，随引擎保留 OpenMP 许可。
-- Rust 与 .NET 依赖各自保留原许可。模型、音频样本和编译产物不进入 Git 历史。
+- Rust 依赖与 Microsoft WebView2 SDK 各自保留原许可。模型、音频样本和编译产物不进入 Git 历史。

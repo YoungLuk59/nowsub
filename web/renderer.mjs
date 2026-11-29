@@ -105,9 +105,7 @@ function resize(canvas, width, height) {
   if (canvas.height !== height) canvas.height = height;
 }
 
-export function createRenderer(container) {
-  const raster = container.querySelector('#raster');
-  const composite = container.querySelector('#composite');
+export function createRenderer(container, raster = container.querySelector('#raster'), composite = container.querySelector('#composite')) {
   const context = raster.getContext('2d', { alpha: true });
   const shadowMask = document.createElement('canvas');
   const shadowContext = shadowMask.getContext('2d', { alpha: true });
@@ -143,8 +141,9 @@ export function createRenderer(container) {
     }
   }
 
-  function draw(text, style) {
-    previous = [text, style];
+  function draw(captions, style) {
+    previous = [captions, style];
+    const texts = captions.filter(Boolean);
     const { width, height } = container.getBoundingClientRect();
     const dpr = window.devicePixelRatio || 1;
     const pixelsWide = Math.max(1, Math.round(width * dpr));
@@ -152,7 +151,7 @@ export function createRenderer(container) {
     resize(raster, pixelsWide, pixelsHigh);
     context.setTransform(1, 0, 0, 1, 0, 0);
     context.clearRect(0, 0, pixelsWide, pixelsHigh);
-    if (!text || !width || !height) {
+    if (!texts.length || !width || !height) {
       present(false);
       return;
     }
@@ -165,36 +164,40 @@ export function createRenderer(container) {
     const padding = style.outline / 2 + style.blur * 2 + 6;
     const limit = Math.max(1, Math.min(860, width * .92) - padding * 2);
     const family = style.font ? `${JSON.stringify(style.font)}, system-ui, sans-serif` : 'system-ui, sans-serif';
-    let size = style.size;
-    let font = `700 ${size}px ${family}`;
-    context.font = font;
-    const measure = value => context.measureText(value).width;
-    let lines = wrapCaption(text, limit, measure);
-    let lineHeight = size * 1.18;
-    const availableHeight = Math.max(1, height * .90 - padding * 2 - 32);
-    if (lines.length * lineHeight > availableHeight) {
-      size *= availableHeight / (lines.length * lineHeight);
-      lineHeight = size * 1.18;
-      font = `700 ${size}px ${family}`;
+    const layout = scale => texts.map((text, index) => {
+      const size = style.size * scale * (index === 0 ? 1 : .72);
+      const font = `700 ${size}px ${family}`;
       context.font = font;
-      lines = wrapCaption(text, limit, measure);
+      return { font, lines: wrapCaption(text, limit, value => context.measureText(value).width), size };
+    });
+    let scale = 1;
+    let groups = layout(scale);
+    const gap = style.size * .18 * (texts.length - 1);
+    const totalHeight = groups.reduce((total, group) => total + group.size * 1.18 * group.lines.length, gap);
+    const availableHeight = Math.max(1, height * .90 - padding * 2 - 32);
+    if (totalHeight > availableHeight) {
+      scale = availableHeight / totalHeight;
+      groups = layout(scale);
     }
-    const scale = size / style.size;
     const left = width * .5;
-    const first = height * .93 - padding - (lines.length - 1) * lineHeight;
     const paint = (ctx, fill, outline) => {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.font = font;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'bottom';
       ctx.lineJoin = 'round';
-      ctx.lineWidth = style.outline * scale;
       ctx.strokeStyle = outline;
       ctx.fillStyle = fill;
-      for (let i = 0; i < lines.length; i++) {
-        const y = first + i * lineHeight;
-        if (style.outline > 0) ctx.strokeText(lines[i], left, y, limit);
-        ctx.fillText(lines[i], left, y, limit);
+      let y = height * .93 - padding;
+      for (let groupIndex = groups.length - 1; groupIndex >= 0; groupIndex--) {
+        const { font, lines, size } = groups[groupIndex];
+        ctx.font = font;
+        ctx.lineWidth = style.outline * size / style.size;
+        for (let i = lines.length - 1; i >= 0; i--) {
+          if (style.outline > 0) ctx.strokeText(lines[i], left, y, limit);
+          ctx.fillText(lines[i], left, y, limit);
+          y -= size * 1.18;
+        }
+        y -= gap * scale;
       }
     };
 
