@@ -94,13 +94,23 @@ export function mountSettings(host) {
   const version = document.querySelector('#settings-version');
   const recent = document.querySelector('#recent-updates');
   const checkUpdates = document.querySelector('#check-updates');
+  const autoUpdateRow = document.querySelector('#auto-update-row');
+  const autoUpdates = document.querySelector('#auto-updates');
+  const installUpdate = document.querySelector('#install-update');
+  const updateAvailable = document.querySelector('#update-available');
   const updateLink = document.querySelector('#about-update-link');
   let latestUpdate;
   function showUpdateLink() {
-    updateLink.hidden = !latestUpdate || !updateLink.hasAttribute('href');
-    if (!updateLink.hidden) updateLink.textContent = t('updateAvailable', '发现新版本 {version}').replace('{version}', latestUpdate);
+    updateAvailable.hidden = !latestUpdate || !updateLink.hasAttribute('href');
+    if (!updateAvailable.hidden) updateLink.textContent = t('updateAvailable', '发现新版本 {version}').replace('{version}', latestUpdate);
   }
   checkUpdates.addEventListener('click', () => void call('checkUpdates'));
+  autoUpdates.addEventListener('change', async () => {
+    const enabled = autoUpdates.checked;
+    const result = await call('setAutoUpdates', enabled);
+    if (result === undefined) autoUpdates.checked = !enabled;
+  });
+  installUpdate.addEventListener('click', () => void call('installUpdate'));
   document.querySelector('#page-about').addEventListener('click', event => {
     const link = event.target.closest('a[href]');
     if (!link) return;
@@ -370,8 +380,8 @@ export function mountSettings(host) {
           link.href = url;
           link.querySelector('.about-url').textContent = url;
         }
-        if (typeof item.website === 'string') {
-          updateLink.href = item.website;
+        if (typeof item.updateHistory === 'string') {
+          updateLink.href = item.updateHistory;
           showUpdateLink();
         }
         if (Array.isArray(item.recentChanges)) {
@@ -389,8 +399,15 @@ export function mountSettings(host) {
         }
         break;
       case 'updateCheck':
-        checkUpdates.disabled = Boolean(item.checking);
+        checkUpdates.disabled = Boolean(item.checking || item.downloading);
         checkUpdates.setAttribute('aria-busy', String(Boolean(item.checking)));
+        autoUpdateRow.hidden = !item.installed;
+        autoUpdates.checked = Boolean(item.auto);
+        installUpdate.hidden = !item.canInstall;
+        installUpdate.disabled = Boolean(item.checking || item.downloading);
+        installUpdate.setAttribute('aria-busy', String(Boolean(item.downloading)));
+        installUpdate.dataset.i18n = item.downloading ? 'downloadingUpdate' : 'installUpdate';
+        installUpdate.textContent = t(installUpdate.dataset.i18n, item.downloading ? '下载中…' : '安装新版');
         latestUpdate = item.latest;
         showUpdateLink();
         break;

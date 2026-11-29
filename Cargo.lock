@@ -1059,7 +1059,7 @@ dependencies = [
 
 [[package]]
 name = "nowsub-desktop"
-version = "0.2.18"
+version = "0.2.19"
 dependencies = [
  "anyhow",
  "base64",
@@ -1070,6 +1070,7 @@ dependencies = [
  "nowsub-core",
  "nowsub-state",
  "png",
+ "ring",
  "serde_json",
  "sha2",
  "tungstenite",

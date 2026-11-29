@@ -182,6 +182,7 @@ h1, h2, fieldset { margin: 0; }
 .about-version > div { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
 #settings-version { color: var(--mint); font-variant-numeric: tabular-nums; }
 #page-about .about-version + p { margin: 7px 0 0; }
+#auto-update-row, #update-available { margin-top: 9px; }
 #page-about button { margin: 0; }
 #page-about ul { margin: 8px 0 0; padding-inline-start: 1.4em; }
 #page-about li + li { margin-top: 7px; }

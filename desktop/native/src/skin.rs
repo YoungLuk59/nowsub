@@ -155,6 +155,63 @@ impl Library {
 
     pub fn import(&mut self, source: &Path) -> Result<String> {
         let manifest = read(source)?;
+        self.copy_into_library(source, &manifest)?;
+        self.scan();
+        Ok(manifest["id"].as_str().unwrap().to_owned())
+    }
+
+    pub fn install_bundled(&mut self, directory: &Path, release: &str) -> Result<()> {
+        let files = match fs::read_dir(directory) {
+            Ok(files) => files,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(error) => return Err(error.into()),
+        };
+        let lock = fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .read(true)
+            .write(true)
+            .open(self.root.join(".nowsub-bundled-skins.lock"))?;
+        fs2::FileExt::lock_exclusive(&lock)?;
+        let release = json!(release);
+        if nowsub_state::get(&self.root, "bundled-skins-release").as_ref() == Some(&release) {
+            return Ok(());
+        }
+        self.scan();
+        let mut installed = nowsub_state::get(&self.root, "bundled-skins")
+            .and_then(|value| value.as_object().cloned())
+            .unwrap_or_default();
+        let mut changed = false;
+        for file in files {
+            let file = file?;
+            if !file.file_type()?.is_file() || !file.file_name().to_string_lossy().ends_with(EXTENSION) {
+                continue;
+            }
+            let source = file.path();
+            let skin = read(&source)?;
+            let id = skin["id"].as_str().unwrap();
+            let bundled_version = version(&skin["version"]);
+            if installed.get(id).is_some_and(|saved| version(saved) >= bundled_version) {
+                continue;
+            }
+            if self.items.get(id).is_none_or(|saved| version(&saved["version"]) < bundled_version) {
+                self.copy_into_library(&source, &skin)?;
+            }
+            installed.insert(id.to_owned(), skin["version"].clone());
+            changed = true;
+        }
+        if changed {
+            self.scan();
+        }
+        nowsub_state::edit(&self.root, |settings| {
+            settings.insert("bundled-skins".into(), Value::Object(installed));
+            settings.insert("bundled-skins-release".into(), release);
+            true
+        })?;
+        Ok(())
+    }
+
+    fn copy_into_library(&self, source: &Path, manifest: &Value) -> Result<()> {
         let directory = self.root.join("skins");
         fs::create_dir_all(&directory)?;
         let name = manifest["name"]
@@ -202,8 +259,7 @@ impl Library {
                 let _ = fs::remove_file(&target);
             }
             result?;
-            self.scan();
-            return Ok(manifest["id"].as_str().unwrap().to_owned());
+            return Ok(());
         }
         anyhow::bail!("无法为皮肤分配文件名")
     }
@@ -777,7 +833,9 @@ mod tests {
         assert!(library.update_style(&json!({"size":24.5})).is_err());
         assert!(library.update_style(&json!({"size":75.5})).is_err());
         assert_eq!(library.style()["shadow"], 55);
-        library.import(&source)?;
+        library.install_bundled(&root, "1.0.0")?;
+        library.install_bundled(&root, "1.0.0")?;
+        assert_eq!(fs::read_dir(state.join("skins"))?.count(), 1);
         library.import(&source)?;
         assert!(source.is_file());
         let package = library
@@ -846,6 +904,7 @@ mod tests {
         fs::remove_dir(state.join("skins"))?;
         fs::remove_file(state.join("nowsub.json"))?;
         fs::remove_file(state.join(".nowsub-lock"))?;
+        fs::remove_file(state.join(".nowsub-bundled-skins.lock"))?;
         fs::remove_dir(state)?;
         fs::remove_file(source)?;
         fs::remove_dir(root)?;

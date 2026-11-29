@@ -961,6 +961,7 @@ void center(HWND hwnd, int logical_width, int logical_height, bool settings = fa
 
 static Host* running{};
 extern "C" void ns_wake() { if (auto hwnd = wake_window.load()) PostMessageW(hwnd, Wake, 0, 0); }
+extern "C" void ns_quit() { if (running) running->exit(); }
 
 extern "C" int ns_import_running(const char* path) {
     wchar_t own_path[32768]{};

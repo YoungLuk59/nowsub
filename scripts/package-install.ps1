@@ -2,10 +2,12 @@ param(
     [string]$RuntimeDirectory,
     [string]$OutputDirectory,
     [string]$Compiler,
-    [switch]$PortableOnly
+    [switch]$PortableOnly,
+    [switch]$SetupOnly
 )
 
 $ErrorActionPreference = 'Stop'
+if ($PortableOnly -and $SetupOnly) { throw 'Choose one package type' }
 $root = Split-Path -Parent $PSScriptRoot
 if (!$RuntimeDirectory) { $RuntimeDirectory = Join-Path $root 'dist/runtime' }
 if (!$OutputDirectory) { $OutputDirectory = Join-Path $root 'dist' }
@@ -65,6 +67,7 @@ $process = Get-Process -Id $PID
 $priority = $process.PriorityClass
 $work = Join-Path $root ('build/installer/' + [guid]::NewGuid().ToString('N'))
 $payload = Join-Path $work 'payload'
+$bundledSkins = Join-Path $work 'bundled-skins'
 $payloadDirectories = @($payload) + @(foreach ($relative in $files.Keys) {
     $parent = Split-Path -Parent $relative
     while ($parent) {
@@ -85,9 +88,46 @@ try {
     }
     $process.PriorityClass = 'BelowNormal'
     New-Item -ItemType Directory -Force -Path $work | Out-Null
+    New-Item -ItemType Directory -Path $bundledSkins | Out-Null
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $report = Join-Path $work 'skin-check.json'
+    foreach ($id in 'first-snow', 'moon-letter', 'sakura-story', 'strawberry-milk', 'mint-soda', 'starrail-protocol', 'terminal') {
+        $source = Join-Path $root "skins/$id"
+        $manifestPath = Join-Path $source 'manifest.json'
+        $skin = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
+        $skinName = "$($skin.name)-v$($skin.version).skin.nowsub"
+        $skinPath = Join-Path $bundledSkins $skinName
+        $archive = [IO.Compression.ZipFile]::Open($skinPath, [IO.Compression.ZipArchiveMode]::Create)
+        try {
+            $resources = [ordered]@{ 'manifest.json' = $manifestPath }
+            foreach ($resource in @($skin.preview, $skin.background, $skin.fontResource) | Where-Object { $_ }) {
+                $resources[$resource] = Join-Path $source $resource
+            }
+            if ($skin.fontResource -eq 'KNMaiyuan-Regular.woff2') {
+                $fontSource = Join-Path $root 'skins/strawberry-milk'
+                $resources[$skin.fontResource] = Join-Path $fontSource $skin.fontResource
+                $resources['OFL.txt'] = Join-Path $fontSource 'OFL.txt'
+            } elseif ($id -eq 'terminal') {
+                $resources['OFL.txt'] = Join-Path $source 'OFL.txt'
+                foreach ($license in Get-ChildItem -LiteralPath (Join-Path $source 'LICENSES') -Recurse -File) {
+                    $relative = [IO.Path]::GetRelativePath($source, $license.FullName).Replace('\', '/')
+                    $resources[$relative] = $license.FullName
+                }
+            }
+            foreach ($resource in $resources.GetEnumerator()) {
+                [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $resource.Value, $resource.Key)
+            }
+        } finally { $archive.Dispose() }
+        $check = Start-Process -FilePath $app -ArgumentList @('--check-skin', ('"{0}"' -f $skinPath), ('"{0}"' -f $report)) -WindowStyle Hidden -Wait -PassThru
+        if ($check.ExitCode) { throw "Invalid bundled skin ${skinName}: $(Get-Content -LiteralPath $report -Raw)" }
+        $files["bundled-skins/$skinName"] = $skinPath
+    }
 
     if (!$PortableOnly) {
-        foreach ($directory in $payloadDirectories) {
+        $marker = Join-Path $work '.nowsub-installed'
+        Set-Content -LiteralPath $marker -Value $version -Encoding ascii
+        $files['.nowsub-installed'] = $marker
+        foreach ($directory in @($payloadDirectories) + @(Join-Path $payload 'bundled-skins')) {
             New-Item -ItemType Directory -Force -Path $directory | Out-Null
         }
         foreach ($entry in $files.GetEnumerator()) {
@@ -100,19 +140,21 @@ try {
         }
     }
 
-    Add-Type -AssemblyName System.IO.Compression.FileSystem
-    $zip = [IO.Compression.ZipFile]::Open($zipPath, [IO.Compression.ZipArchiveMode]::Create)
-    try {
-        foreach ($entry in $files.GetEnumerator()) {
-            $name = if ($entry.Key -eq 'nowsub.exe') { "$baseName-portable.exe" } else { $entry.Key }
-            [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
-                $zip, $entry.Value, $name, [IO.Compression.CompressionLevel]::Fastest
-            )
-        }
-    } finally { $zip.Dispose() }
+    if (!$SetupOnly) {
+        $zip = [IO.Compression.ZipFile]::Open($zipPath, [IO.Compression.ZipArchiveMode]::Create)
+        try {
+            foreach ($entry in $files.GetEnumerator()) {
+                if ($entry.Key -eq '.nowsub-installed') { continue }
+                $name = if ($entry.Key -eq 'nowsub.exe') { "$baseName-portable.exe" } else { $entry.Key }
+                [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile(
+                    $zip, $entry.Value, $name, [IO.Compression.CompressionLevel]::Fastest
+                )
+            }
+        } finally { $zip.Dispose() }
+    }
 
     New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
-    $products = if ($PortableOnly) { @($zipName) } else { @($setupName, $zipName) }
+    $products = if ($PortableOnly) { @($zipName) } elseif ($SetupOnly) { @($setupName) } else { @($setupName, $zipName) }
     foreach ($name in $products) {
         $destination = Join-Path $OutputDirectory $name
         Move-Item -LiteralPath (Join-Path $work $name) -Destination $destination -Force
@@ -129,7 +171,13 @@ try {
     foreach ($artifact in @($setupPath, $zipPath)) {
         if (Test-Path -LiteralPath $artifact -PathType Leaf) { Remove-Item -LiteralPath $artifact }
     }
-    $directories = @($work) + @($payloadDirectories) | Sort-Object Length -Descending
+    if (Test-Path -LiteralPath $bundledSkins -PathType Container) {
+        Get-ChildItem -LiteralPath $bundledSkins -File | Remove-Item
+        [IO.Directory]::Delete($bundledSkins)
+    }
+    if ($report -and (Test-Path -LiteralPath $report)) { Remove-Item -LiteralPath $report }
+    if ($marker -and (Test-Path -LiteralPath $marker)) { Remove-Item -LiteralPath $marker }
+    $directories = @($work) + @($payloadDirectories) + @(Join-Path $payload 'bundled-skins') | Sort-Object Length -Descending
     foreach ($directory in $directories) {
         if (Test-Path -LiteralPath $directory -PathType Container) {
             [IO.Directory]::Delete($directory)

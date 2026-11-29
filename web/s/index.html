@@ -241,7 +241,13 @@
               <button type="button" id="check-updates" data-i18n="checkUpdates">检查更新</button>
             </div>
             <p data-i18n="aboutInfo">本地实时字幕与翻译。支持独立运行，也可接收声核通道音频。</p>
-            <a id="about-update-link" hidden></a>
+            <label class="setting-row setting-switch" id="auto-update-row" hidden>
+              <span data-i18n="autoCheckUpdates">自动检查更新</span><input type="checkbox" id="auto-updates"><span class="switch-track" aria-hidden="true"></span>
+            </label>
+            <div class="about-version" id="update-available" hidden>
+              <a id="about-update-link"></a>
+              <button type="button" id="install-update" data-i18n="installUpdate" hidden>安装新版</button>
+            </div>
           </section>
           <a class="about-card about-link" id="about-bilibili">
             <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="18" height="13" rx="4"/><path d="m8 3 4 4 4-4M8 13v2m8-2v2"/></svg>

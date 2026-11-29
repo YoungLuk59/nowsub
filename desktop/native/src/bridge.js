@@ -54,6 +54,8 @@
     openSkinLink: id => call("openSkinLink", id),
     openAboutLink: url => call("openAboutLink", url),
     checkUpdates: () => call("checkUpdates"),
+    setAutoUpdates: enabled => call("setAutoUpdates", enabled),
+    installUpdate: () => call("installUpdate"),
     openSkinLocation: id => call("openSkinLocation", id),
     skin: Object.freeze({
       get: () => call("getSkinState"),

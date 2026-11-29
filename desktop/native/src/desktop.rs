@@ -27,6 +27,7 @@ const TRANSLATION_MODES: [&str; 5] = ["zh-ja", "ja-zh", "yue-zh", "zh-en", "en-z
 const LANGUAGES: &[&str] = &["auto", "zh", "ja", "yue", "en", "ko"];
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const SOURCE: &str = "https://nowsub.magiconch.com/";
+const UPDATE_HISTORY: &str = "https://nowsub.magiconch.com/updates/";
 const BILIBILI: &str = "https://space.bilibili.com/31467";
 const REPOSITORY: &str = "https://github.com/itorr/nowsub";
 const LAB: &str = "https://lab.magiconch.com/";
@@ -67,6 +68,7 @@ extern "C" {
         opacity: u32,
     );
     fn ns_wake();
+    fn ns_quit();
     fn ns_fonts() -> *const c_char;
     fn ns_error(title: *const c_char, message: *const c_char);
     fn ns_import_running(path: *const c_char) -> i32;
@@ -107,7 +109,9 @@ enum Notice {
     TranslationProgress(usize, u8),
     TranslationManaged(usize, bool, Result<()>),
     Download(usize, Arc<AtomicBool>, Result<()>),
-    UpdateChecked(Result<updates::Status>),
+    AutoUpdateCheck,
+    UpdateChecked(bool, Result<updates::Status>),
+    UpdateDownloaded(Result<updates::Installer>),
 }
 
 struct App {
@@ -134,6 +138,13 @@ struct App {
     snapshot: HashMap<String, Value>,
     startup_status: Option<String>,
     skins: skin::Library,
+    installed: bool,
+    auto_updates: bool,
+    update_scheduled: bool,
+    checking_update: bool,
+    downloading_update: bool,
+    latest_update: Option<String>,
+    update_release: Option<updates::Release>,
 }
 
 fn send_notice(out: &mpsc::Sender<Notice>, event: Notice) {
@@ -328,30 +339,70 @@ impl App {
             send_notice(&sender, Notice::Download(index, cancel, result));
         });
     }
+    fn publish_update(&mut self) {
+        self.publish(json!({"type":"updateCheck","data":{
+            "installed":self.installed,"auto":self.auto_updates,
+            "checking":self.checking_update,"downloading":self.downloading_update,
+            "latest":self.latest_update,"canInstall":self.installed && self.update_release.is_some()
+        }}));
+    }
+
+    fn check_updates(&mut self, automatic: bool) {
+        if self.checking_update || self.downloading_update {
+            return;
+        }
+        self.checking_update = true;
+        self.publish_update();
+        let sender = self.notices.clone();
+        thread::spawn(move || {
+            let manifest = format!("{SOURCE}version.json");
+            send_notice(&sender, Notice::UpdateChecked(automatic, updates::check(VERSION, &manifest)));
+        });
+    }
+
     fn receive(&mut self, event: Notice) {
         match event {
-            Notice::UpdateChecked(result) => {
-                let latest = match &result {
-                    Ok(updates::Status::Available(version)) => Some(format!("v{version}")),
-                    _ => None,
-                };
-                self.publish(json!({"type":"updateCheck","data":{"checking":false,"latest":latest}}));
+            Notice::AutoUpdateCheck => {
+                if self.auto_updates {
+                    self.check_updates(true);
+                }
+            }
+            Notice::UpdateChecked(automatic, result) => {
+                self.checking_update = false;
                 match result {
-                    Ok(updates::Status::Available(version)) => {
+                    Ok(updates::Status::Available(version, release)) => {
+                        self.update_release = release;
+                        self.latest_update = Some(format!("v{version}"));
                         log::info("update", format_args!("available version={version}"));
-                        self.status(&self.text("updateAvailable").replace("{version}", &format!("v{version}")));
+                        if !automatic || self.auto_updates {
+                            self.status(&self.text("updateAvailable").replace("{version}", &format!("v{version}")));
+                        }
                     }
                     Ok(updates::Status::Current) => {
-                        log::info("update", "current");
-                        self.status_text("updateCurrent");
+                        self.latest_update = None;
+                        self.update_release = None;
+                        if !automatic { self.status_text("updateCurrent"); }
                     }
                     Ok(updates::Status::Unpublished) => {
-                        log::info("update", "no_public_release");
-                        self.status_text("updateUnpublished");
+                        self.latest_update = None;
+                        self.update_release = None;
+                        if !automatic { self.status_text("updateUnpublished"); }
                     }
                     Err(_) => {
                         log::warn("update", "check_failed");
-                        self.status_text("updateCheckFailed");
+                        if !automatic { self.status_text("updateCheckFailed"); }
+                    }
+                }
+                self.publish_update();
+            }
+            Notice::UpdateDownloaded(result) => {
+                match result.and_then(|installer| installer.start(&self.paths.runtime)) {
+                    Ok(()) => unsafe { ns_quit() },
+                    Err(error) => {
+                        log::warn("update", format_args!("install_failed {error:#}"));
+                        self.downloading_update = false;
+                        self.publish_update();
+                        self.status_text("updateInstallFailed");
                     }
                 }
             }
@@ -589,7 +640,7 @@ impl App {
             }
             "openAboutLink" => {
                 if let Some(url) = argument.as_str().filter(|url| {
-                    [BILIBILI, REPOSITORY, LAB, SOURCE, APACHE_LICENSE].contains(url)
+                    [BILIBILI, REPOSITORY, LAB, SOURCE, UPDATE_HISTORY, APACHE_LICENSE].contains(url)
                         || (url.starts_with("https://")
                             && THIRD_PARTY.split("](").skip(1).any(|tail| {
                                 tail.split_once(')').is_some_and(|(link, _)| link == *url)
@@ -598,15 +649,21 @@ impl App {
                     action(mode, 3, url);
                 }
             }
-            "checkUpdates" => {
-                if self.snapshot.get("updateCheck").is_none_or(|item| item["data"]["checking"] != true) {
-                    self.publish(json!({"type":"updateCheck","data":{"checking":true}}));
-                    log::info("update", "check_started");
+            "checkUpdates" if mode == 1 => self.check_updates(false),
+            "setAutoUpdates" if mode == 1 && self.installed => {
+                let enabled = argument.as_bool().context("无效的更新设置")?;
+                save_setting(&self.paths.state, "auto-check-updates", &json!(enabled))?;
+                self.auto_updates = enabled;
+                self.publish_update();
+                if enabled { self.check_updates(true); }
+            }
+            "installUpdate" if mode == 1 && self.installed => {
+                if !self.checking_update && !self.downloading_update {
+                    let release = self.update_release.clone().context("没有可安装的更新")?;
+                    self.downloading_update = true;
+                    self.publish_update();
                     let sender = self.notices.clone();
-                    thread::spawn(move || {
-                        let manifest = format!("{SOURCE}version.json");
-                        send_notice(&sender, Notice::UpdateChecked(updates::check(VERSION, &manifest)));
-                    });
+                    thread::spawn(move || send_notice(&sender, Notice::UpdateDownloaded(updates::download(&release))));
                 }
             }
             "setCaptionGeometry" if mode == 0 => {
@@ -819,21 +876,6 @@ fn app_main(args: &[String], paths: Paths, language: &str) -> Result<i32> {
     } else {
         None
     };
-    if args.first().is_some_and(|arg| arg == "--check-skin") {
-        let input = Path::new(args.get(1).context("缺少 .skin.nowsub 文件")?);
-        let log = args.get(2).context("缺少校验报告路径")?;
-        return match skin::read(input) {
-            Ok(mut manifest) => {
-                manifest.as_object_mut().unwrap().remove("cover");
-                fs::write(log, serde_json::to_vec_pretty(&manifest)?)?;
-                Ok(0)
-            }
-            Err(error) => {
-                fs::write(log, format!("{error:#}"))?;
-                Ok(1)
-            }
-        };
-    }
     if args.iter().any(|arg| arg == "--download-models") {
         use std::io::Write;
         let destination = option(args, "--models-dir")?.map(PathBuf::from);
@@ -952,9 +994,14 @@ fn app_main(args: &[String], paths: Paths, language: &str) -> Result<i32> {
         .and_then(|value| parse_spout_size(&value))
         .unwrap_or(DEFAULT_SPOUT_SIZE);
     let mut skins = skin::Library::open(&paths.state);
+    if let Err(error) = skins.install_bundled(&paths.runtime.join("bundled-skins"), VERSION) {
+        log::warn("skins", format_args!("bundled_import_failed {error:#}"));
+    }
     if let Some(source) = &imported_skin {
         skins.import(source)?;
     }
+    let installed = !demo && paths.runtime.join(".nowsub-installed").is_file();
+    let auto_updates = installed && nowsub_state::get(&paths.state, "auto-check-updates") == Some(Value::Bool(true));
     let translation_installed = std::array::from_fn(|index| service.translation_installed(index));
     let locale = UiLocale::resolve(language);
     let mut app = App {
@@ -981,6 +1028,13 @@ fn app_main(args: &[String], paths: Paths, language: &str) -> Result<i32> {
         snapshot: Default::default(),
         startup_status: None,
         skins,
+        installed,
+        auto_updates,
+        update_scheduled: false,
+        checking_update: false,
+        downloading_update: false,
+        latest_update: None,
+        update_release: None,
     };
     let recent_changes: Vec<_> = CHANGELOG
         .lines()
@@ -993,10 +1047,11 @@ fn app_main(args: &[String], paths: Paths, language: &str) -> Result<i32> {
     app.publish(
         json!({"type":"desktop","hostInput":host_input,"demo":demo,"version":VERSION,
         "api":public_endpoint(&app.endpoint).as_str(),"source":address(&app.endpoint,false),
-        "bilibili":BILIBILI, "repository":REPOSITORY, "lab":LAB, "website":SOURCE,
+        "bilibili":BILIBILI, "repository":REPOSITORY, "lab":LAB, "updateHistory":UPDATE_HISTORY,
         "recentChanges":recent_changes,"thirdParty":THIRD_PARTY}),
     );
     app.publish(json!({"type":"window","data":app.window}));
+    app.publish_update();
     app.publish_spout("", false);
     app.publish(json!({"type":"spoutSize","data":{"width":spout_width,"height":spout_height}}));
     if imported_skin.is_some() {
@@ -1048,6 +1103,22 @@ fn app_main(args: &[String], paths: Paths, language: &str) -> Result<i32> {
 
 pub fn run() -> i32 {
     let args = env::args().skip(1).collect::<Vec<_>>();
+    if args.first().is_some_and(|arg| arg == "--check-skin") {
+        let [_, input, report, ..] = args.as_slice() else {
+            return 1;
+        };
+        let result = skin::read(Path::new(input)).and_then(|mut manifest| {
+            manifest.as_object_mut().unwrap().remove("cover");
+            Ok(serde_json::to_vec_pretty(&manifest)?)
+        });
+        return match result {
+            Ok(manifest) => i32::from(fs::write(report, manifest).is_err()),
+            Err(error) => {
+                let _ = fs::write(report, format!("{error:#}"));
+                1
+            }
+        };
+    }
     let paths = paths();
     if let Ok(paths) = &paths {
         log::init(&paths.state, "desktop");
@@ -1179,6 +1250,16 @@ unsafe extern "C" fn ns_editing(app: *mut c_void, settings: bool, hover: bool) {
     let previous = app.snapshot.get("editing").and_then(|value| value["data"]["settings"].as_bool());
     if previous.unwrap_or(false) != settings {
         log::info("desktop", format_args!("settings_visible={settings}"));
+    }
+    if settings && app.installed && !app.update_scheduled {
+        app.update_scheduled = true;
+        if app.auto_updates {
+            let sender = app.notices.clone();
+            thread::spawn(move || {
+                thread::sleep(std::time::Duration::from_secs(5));
+                send_notice(&sender, Notice::AutoUpdateCheck);
+            });
+        }
     }
     app.publish(json!({"type":"editing","data":{"settings":settings,"hover":hover}}));
 }

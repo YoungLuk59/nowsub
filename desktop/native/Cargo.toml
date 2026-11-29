@@ -1,6 +1,6 @@
 [package]
 name = "nowsub-desktop"
-version = "0.2.18"
+version = "0.2.19"
 edition = "2021"
 license = "Apache-2.0"
 
@@ -17,6 +17,7 @@ nowsub-core = { path = "../../core" }
 nowsub-state = { path = "../../state" }
 image-webp = "0.2.4"
 png = "0.18"
+ring = "0.17"
 serde_json = "1"
 sha2 = "0.10"
 tungstenite = { version = "0.24", default-features = false, features = ["handshake", "rustls-tls-webpki-roots"] }
