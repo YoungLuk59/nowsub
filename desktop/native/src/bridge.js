@@ -2,6 +2,15 @@
   if (window !== window.top || location.origin !== "https://app.nowsub.invalid") return;
   const pending = new Map();
   const listeners = new Set();
+  document.addEventListener("dragover", event => {
+    if (event.dataTransfer?.types.includes("Files")) event.preventDefault();
+  });
+  document.addEventListener("drop", event => {
+    if (!event.dataTransfer?.files.length) return;
+    event.preventDefault();
+    const skins = Array.from(event.dataTransfer.files).filter(file => file.name.toLowerCase().endsWith(".skin.nowsub"));
+    if (skins.length) chrome.webview.postMessageWithAdditionalObjects?.("NowSub.DropSkin", skins.slice(0, 32));
+  });
   let count = 0;
   chrome.webview.addEventListener("message", ({data: msg}) => {
     if (msg?.kind === "event") {
@@ -29,9 +38,11 @@
     setStyle: value => call("setStyle", value), setLanguage: value => call("setLanguage", value),
     getInputs: () => call("getInputs"), setInput: value => call("setInput", value),
     setTranslation: value => call("setTranslation", value), copySource: () => call("copySource"),
+    selectTranslation: direction => call("selectTranslation", direction),
     setWindow: value => call("setWindow", value),
     importSkin: () => call("importSkin"),
     selectSkin: id => call("selectSkin", id),
+    uninstallSkin: id => call("uninstallSkin", id),
     openSkinLink: id => call("openSkinLink", id),
     setSkinValues: values => call("setSkinValues", values),
     skin: Object.freeze({

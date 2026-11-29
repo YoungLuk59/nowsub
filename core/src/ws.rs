@@ -382,6 +382,7 @@ fn service_client(
                             Some("get_translation") => (
                                 Command::Translation(TranslationRequest {
                                     enabled: None,
+                                    direction: None,
                                     reply,
                                 }),
                                 "translation",
@@ -390,9 +391,13 @@ fn service_client(
                                 let Some(enabled) = message["enabled"].as_bool() else {
                                     continue;
                                 };
+                                let direction = message["direction"].as_str().filter(|route| {
+                                    matches!(*route, "auto" | "yue-zh" | "zh-ja" | "ja-zh")
+                                });
                                 (
                                     Command::Translation(TranslationRequest {
                                         enabled: Some(enabled),
+                                        direction: direction.map(str::to_owned),
                                         reply,
                                     }),
                                     "translation",
@@ -720,11 +725,21 @@ mod tests {
         });
         let mut client = connect(addr);
         let mut stage = None;
-        for (message, expected) in [
-            (json!({"type":"get_translation"}), false),
-            (json!({"type":"set_translation","enabled":true}), true),
-            (json!({"type":"get_translation"}), true),
-            (json!({"type":"set_translation","enabled":false}), false),
+        let mut direction = "auto".to_owned();
+        for (message, expected, selected) in [
+            (json!({"type":"get_translation"}), false, None),
+            (json!({"type":"set_translation","enabled":true}), true, None),
+            (
+                json!({"type":"set_translation","enabled":true,"direction":"yue-zh"}),
+                true,
+                Some("yue-zh"),
+            ),
+            (json!({"type":"get_translation"}), true, Some("yue-zh")),
+            (
+                json!({"type":"set_translation","enabled":false}),
+                false,
+                None,
+            ),
         ] {
             client.send(Message::Text(message.to_string())).unwrap();
             let Command::Translation(request) =
@@ -732,11 +747,12 @@ mod tests {
             else {
                 panic!("expected translation request");
             };
-            request.apply(&mut stage, || Ok(()));
-            assert_eq!(
-                receive(&mut client),
-                json!({"type":"translation","enabled":expected})
-            );
+            request.apply(&mut stage, &mut direction, |_| Ok(()));
+            let mut reply = json!({"type":"translation","enabled":expected});
+            if let Some(selected) = selected {
+                reply["direction"] = json!(selected);
+            }
+            assert_eq!(receive(&mut client), reply);
         }
         stop.store(true, Ordering::SeqCst);
         server.join().unwrap();

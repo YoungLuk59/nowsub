@@ -1,0 +1,11 @@
+.home { background: var(--page); font-size: 16px; }
+.home-content { width: min(100% - 40px, 740px); margin-inline: auto; padding-block: clamp(45px, 12vw, 118px); }
+.home-brand { color: var(--mint); font-weight: 700; }
+.home h1 { font-size: clamp(2rem, 7vw, 3.5rem); line-height: 1.16; }
+.home h2 { font-size: 1.25rem; }
+.home p, .home ol { color: var(--muted); line-height: 1.75; }
+.home .home-brand { color: var(--mint); }
+.home section { margin-top: 52px; }
+.home ol { padding-inline-start: 1.4em; }
+.home a { display: inline-block; margin: 6px 10px 0 0; padding: 8px 13px; border-radius: 6px; background: var(--raised); color: var(--text); text-decoration: none; }
+.home a:hover { background: var(--mint); color: var(--page); }

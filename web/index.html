@@ -3,148 +3,29 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="referrer" content="no-referrer">
-  <title>实时字幕 · NowSub</title>
+  <meta name="description" content="NowSub 是一款 Windows 实时字幕工具，支持本地语音识别、翻译和 OBS 网页源。">
+  <title>NowSub · 实时字幕</title>
   <link rel="stylesheet" href="/style.css">
-  <script type="module" src="/player.mjs"></script>
+  <link rel="stylesheet" href="/home.css">
+  <script type="module" src="/home.mjs"></script>
 </head>
-<body>
-  <div id="caption" class="caption" aria-label="实时字幕" hidden>
-    <canvas id="raster" aria-hidden="true"></canvas>
-    <canvas id="composite" aria-hidden="true" hidden></canvas>
-    <canvas id="caption-controls" aria-hidden="true" hidden></canvas>
-  </div>
-
-  <template id="settings">
-    <main class="settings">
-      <div class="settings-grid">
-        <nav class="settings-nav" aria-label="设置页面">
-          <div class="settings-brand"><img src="/nowsub-icon.png" alt="" width="22" height="22">NowSub</div>
-          <button type="button" data-page="general" data-title="识别与翻译" aria-controls="page-general" aria-current="page">设置</button>
-          <button type="button" data-page="captions" data-title="字幕外观" aria-controls="page-captions">字幕组件</button>
-          <button type="button" data-page="skins" data-title="字幕皮肤" aria-controls="page-skins">皮肤</button>
-          <button type="button" data-page="source" data-title="添加到 OBS" aria-controls="page-source">网页源</button>
-          <button type="button" data-page="api" data-title="开发接口" aria-controls="page-api">API</button>
-          <button type="button" data-page="support" data-title="支持开发" aria-controls="page-support">赞助</button>
-          <button type="button" data-page="about" data-title="NowSub" aria-controls="page-about">关于</button>
-        </nav>
-        <div class="settings-content">
-          <header class="settings-header">
-            <h1 id="settings-title">识别与翻译</h1>
-            <button type="button" data-action="hide" aria-label="关闭设置" title="关闭设置">×</button>
-          </header>
-        <section class="recognition" id="page-general" aria-label="识别与翻译">
-          <label id="input-row" class="setting-row" for="input-device">
-            <span>输入设备</span>
-            <select id="input-device" disabled><option value="">读取设备中…</option></select>
-          </label>
-          <fieldset id="languages">
-            <legend id="language-label">优先语言</legend>
-            <div class="languages">
-              <label><input type="radio" name="language" value="auto" checked><span>自动</span></label>
-              <label><input type="radio" name="language" value="zh"><span>中文</span></label>
-              <label><input type="radio" name="language" value="ja"><span>日语</span></label>
-              <label><input type="radio" name="language" value="yue"><span>粤语</span></label>
-              <label><input type="radio" name="language" value="en"><span>英语</span></label>
-              <label><input type="radio" name="language" value="ko"><span>韩语</span></label>
-            </div>
-            <select id="language-menu" aria-labelledby="language-label"></select>
-          </fieldset>
-          <label class="setting-row setting-switch" for="translation">
-            <span>实时翻译</span>
-            <input type="checkbox" id="translation">
-            <span class="switch-track" aria-hidden="true"></span>
-          </label>
-        </section>
-
-        <section class="component-page" id="page-captions" aria-label="字幕组件" hidden>
-          <div class="component-controls">
-          <section class="window-options" aria-labelledby="window-title">
-            <h2 id="window-title">窗体</h2>
-            <label class="setting-row setting-switch"><span>保持最前</span><input type="checkbox" data-window="topmost" checked><span class="switch-track" aria-hidden="true"></span></label>
-            <label class="setting-row setting-switch"><span>显示标准窗体</span><input type="checkbox" data-window="frame"><span class="switch-track" aria-hidden="true"></span></label>
-            <label class="setting-row setting-switch"><span>显示任务栏</span><input type="checkbox" data-window="taskbar" checked><span class="switch-track" aria-hidden="true"></span></label>
-            <label class="setting-row setting-switch"><span>锁定位置和尺寸</span><input type="checkbox" data-window="locked"><span class="switch-track" aria-hidden="true"></span></label>
-            <label class="setting-row setting-switch"><span>穿透点击</span><input type="checkbox" data-window="clickThrough"><span class="switch-track" aria-hidden="true"></span></label>
-            <fieldset class="backdrops">
-              <legend>窗体底色</legend>
-              <div class="languages background-tabs">
-                <label><input type="radio" name="window-background" data-window="background" value="transparent" checked><span>透明</span></label>
-                <label><input type="radio" name="window-background" data-window="background" value="green"><span>绿幕</span></label>
-                <label><input type="radio" name="window-background" data-window="background" value="blue"><span>蓝幕</span></label>
-                <label><input type="radio" name="window-background" data-window="background" value="black"><span>黑底</span></label>
-              </div>
-            </fieldset>
-          </section>
-          <section class="appearance" aria-labelledby="appearance-title">
-          <h2 id="appearance-title">字幕样式</h2>
-          <label class="font-row" for="font">
-            <span>字体</span>
-            <input id="font" list="font-list" data-style="font" placeholder="系统默认，或输入字体名称" autocomplete="off" maxlength="100">
-            <datalist id="font-list">
-              <option value="Segoe UI"></option><option value="Microsoft YaHei UI"></option>
-              <option value="Yu Gothic UI"></option><option value="Meiryo"></option>
-              <option value="Arial"></option><option value="SimHei"></option>
-            </datalist>
-          </label>
-          <div class="sliders">
-            <label>字号 <output for="size"></output><input id="size" data-style="size" type="range" min="12" max="150" step="1" data-unit="px"></label>
-            <label>截断时长 <output for="hold"></output><input id="hold" data-style="hold" type="range" min=".5" max="30" step=".1" data-unit="s"></label>
-            <label>描边 <output for="outline"></output><input id="outline" data-style="outline" type="range" min="0" max="24" step="1" data-unit="px"></label>
-            <label>投影 <output for="shadow"></output><input id="shadow" data-style="shadow" type="range" min="0" max="100" step="1" data-unit="%"></label>
-            <label>投影模糊 <output for="blur"></output><input id="blur" data-style="blur" type="range" min="0" max="16" step="1" data-unit="px"></label>
-            <label>投影距离 <output for="distance"></output><input id="distance" data-style="distance" type="range" min="0" max="32" step="1" data-unit="px"></label>
-            <label>字距 <output for="letter-spacing"></output><input id="letter-spacing" data-style="letterSpacing" type="range" min=".8" max="1.5" step=".01" data-unit="×"></label>
-          </div>
-          <div class="colors">
-            <label>文字颜色 <input data-style="textColor" type="color"></label>
-            <label>描边颜色 <input data-style="outlineColor" type="color"></label>
-          </div>
-          </section>
-          </div>
-        </section>
-        <section class="component-page" id="page-skins" aria-label="皮肤" hidden>
-          <div class="component-controls">
-            <div class="section-heading">
-              <h2>已安装</h2>
-              <button type="button" id="import-skin">导入皮肤</button>
-            </div>
-            <div id="skin-list" class="skin-list"></div>
-            <div id="skin-fields" class="skin-fields" hidden></div>
-          </div>
-        </section>
-        <section class="info-page" id="page-api" aria-label="API" hidden>
-          <h2>本机 WebSocket</h2>
-          <p>连接后接收实时字幕、译文和样式。浏览器源可直接添加到 OBS。</p>
-          <code id="settings-api-address" hidden></code>
-          <button type="button" data-action="docs">查看 API 文档</button>
-        </section>
-        <section class="info-page source-page" id="page-source" aria-label="网页源" hidden>
-          <h2>网页源地址</h2>
-          <code id="settings-source-address"></code>
-          <button type="button" class="primary" data-action="copy">复制网页源地址</button>
-          <dl><dt>推荐尺寸</dt><dd>900 × 300 px</dd></dl>
-          <p>在 OBS 添加「浏览器」来源，填入网页源地址和尺寸。</p>
-        </section>
-        <section class="info-page" id="page-support" aria-label="赞助" hidden>
-          <p>暂无赞助入口。</p>
-        </section>
-        <section class="info-page" id="page-about" aria-label="关于" hidden>
-          <p id="settings-version"></p>
-          <p>本地实时字幕与翻译。支持独立运行，也可接收声核通道音频。</p>
-          <details>
-            <summary>第三方许可</summary>
-            <pre id="third-party-notices"></pre>
-          </details>
-        </section>
-        </div>
-      </div>
-
-      <div class="settings-status">
-        <span id="language-status">优先语言　自动</span>
-        <output id="feedback" aria-live="polite"></output>
-      </div>
-    </main>
-  </template>
+<body class="home">
+  <main class="home-content">
+    <header>
+      <p class="home-brand">NowSub</p>
+      <h1>实时字幕，随声音出现。</h1>
+      <p>在 Windows 上为麦克风或声核通道生成实时字幕。识别和翻译在本机运行，可将原文和译文一起叠加到 OBS。</p>
+    </header>
+    <section>
+      <h2>添加到 OBS</h2>
+      <ol>
+        <li>运行 NowSub，选择音频输入设备。</li>
+        <li>在「网页源」页复制地址，添加为 OBS「浏览器」来源。</li>
+        <li>将宽高设为 <strong>900 × 300</strong>，底色默认透明。</li>
+      </ol>
+      <a href="/s/">打开网页源</a>
+      <a href="/api.html">API 文档</a>
+    </section>
+  </main>
 </body>
 </html>

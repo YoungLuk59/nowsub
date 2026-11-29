@@ -159,6 +159,27 @@ impl Library {
         anyhow::bail!("无法为皮肤分配文件名")
     }
 
+    pub fn uninstall(&mut self, id: &str) -> Result<()> {
+        ensure!(
+            id != "default" && id != self.active(),
+            "默认和当前皮肤无法卸载"
+        );
+        ensure!(self.items.contains_key(id), "找不到字幕皮肤");
+        let result = (|| {
+            for entry in fs::read_dir(self.root.join("skins"))? {
+                let entry = entry?;
+                if entry.file_type()?.is_file()
+                    && read(&entry.path()).is_ok_and(|skin| skin["id"] == id)
+                {
+                    fs::remove_file(entry.path()).context("无法移除皮肤库中的文件")?;
+                }
+            }
+            Ok(())
+        })();
+        self.scan();
+        result
+    }
+
     pub fn desktop_font(&self, style: &Value) -> Option<String> {
         let id = self.active();
         let resource = self.fonts.get(id)?;
@@ -273,6 +294,7 @@ impl Library {
             style.as_object_mut().unwrap().extend(base.clone());
         }
         style["backgroundImage"] = json!(self.backgrounds.get(self.active()));
+        style["backgroundFill"] = json!(skin["backgroundFill"].as_bool().unwrap_or(false));
         let values = self.values();
         if let Some(fields) = skin["settings"].as_array() {
             for field in fields {
@@ -351,6 +373,12 @@ fn read_package(file: &Path) -> Result<SkinPackage> {
         height > 0 && width > height && width <= 2048 && height <= 1536,
         "皮肤封面需为横向矩形"
     );
+    if let Some(fill) = skin.get("backgroundFill") {
+        ensure!(
+            fill.is_boolean() && skin["background"].is_string(),
+            "字幕背景铺满选项需要有效的包内背景"
+        );
+    }
     let background = if !skin["background"].is_null() {
         let path = skin["background"].as_str().context("字幕背景文件名无效")?;
         ensure!(path.ends_with(".png"), "字幕背景需为 PNG");

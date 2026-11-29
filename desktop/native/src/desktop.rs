@@ -52,6 +52,7 @@ extern "C" {
     fn ns_wake();
     fn ns_fonts() -> *const c_char;
     fn ns_error(message: *const c_char);
+    fn ns_import_running(path: *const c_char) -> i32;
 }
 
 enum Notice {
@@ -72,6 +73,7 @@ struct App {
     pending: mpsc::Receiver<Notice>,
     service: Arc<Services>,
     translation: Option<Arc<AtomicBool>>,
+    translation_direction: &'static str,
     engines: [bool; 3],
     language: String,
     recognized: Option<String>,
@@ -138,23 +140,31 @@ impl App {
         };
         self.publish(json!({"type":"caption","channel":"speech","data":{"text":text,"lang":self.language,"final":true,"demo":true}}));
     }
-    fn set_translation(&mut self, value: bool) -> Result<()> {
+    fn set_translation(&mut self, value: bool, direction: &'static str) -> Result<()> {
         if !value {
             if let Some(previous) = self.translation.take() {
                 previous.store(true, Ordering::Relaxed);
             }
             self.command(json!({"type":"set_translation","enabled":false}));
-        } else if self.translation.is_none() {
+        } else if self.translation.is_none() || self.translation_direction != direction {
             ensure!(
                 !self.demo && loopback(&self.endpoint),
                 "当前连接不支持本机翻译。"
             );
             services::ensure_module(&self.paths)?;
-            self.translation = Some(Arc::new(AtomicBool::new(false)));
+            if let Some(previous) = self.translation.replace(Arc::new(AtomicBool::new(false))) {
+                previous.store(true, Ordering::Relaxed);
+            }
+            self.translation_direction = direction;
             self.engines = [false; 3];
-            self.command(json!({"type":"set_translation","enabled":true}));
-            self.prepare(3);
-            if let Some(index) = route(self.recognized.as_deref()) {
+            self.command(json!({"type":"set_translation","enabled":true,"direction":direction}));
+            self.prepare(match direction {
+                "zh-ja" => 0,
+                "ja-zh" => 1,
+                "yue-zh" => 2,
+                _ => 3,
+            });
+            if let Some(index) = route(self.recognized.as_deref(), self.translation_direction) {
                 self.prepare(index);
             }
         }
@@ -214,14 +224,16 @@ impl App {
                         .is_none_or(|channel| channel == "speech") =>
                 {
                     self.recognized = message["data"]["lang"].as_str().map(str::to_owned);
-                    if let Some(index) = route(self.recognized.as_deref()) {
+                    if let Some(index) =
+                        route(self.recognized.as_deref(), self.translation_direction)
+                    {
                         self.prepare(index);
                     }
                     self.publish(message);
                 }
                 Some("translation") => {
                     if let Some(error) = message["error"].as_str() {
-                        let _ = self.set_translation(false);
+                        let _ = self.set_translation(false, "auto");
                         self.status(error);
                     }
                     self.publish(message);
@@ -300,14 +312,28 @@ impl App {
                 self.command(json!({"type":"set_input","id":input}));
             }
             "setTranslation" => {
-                self.set_translation(argument.as_bool().context("无效的翻译状态。")?)?
+                self.set_translation(argument.as_bool().context("无效的翻译状态。")?, "auto")?
             }
+            "selectTranslation" => match argument.as_str() {
+                Some("off") => self.set_translation(false, "auto")?,
+                Some("yue-zh") => self.set_translation(true, "yue-zh")?,
+                Some("zh-ja") => self.set_translation(true, "zh-ja")?,
+                Some("ja-zh") => self.set_translation(true, "ja-zh")?,
+                _ => return Err(anyhow!("无效的翻译方向。")),
+            },
             "getSkinState" => return Ok(self.skins.snapshot()),
             "importSkin" => action(mode, 5, ""),
             "selectSkin" => {
                 self.skins
                     .select(argument.as_str().context("无效的皮肤")?)?;
                 self.publish_skins(true);
+            }
+            "uninstallSkin" => {
+                let id = argument.as_str().context("无效的皮肤")?;
+                let result = self.skins.uninstall(id);
+                self.publish_skins(false);
+                result?;
+                self.status("已卸载字幕皮肤");
             }
             "setSkinValues" => {
                 self.skins.update(argument)?;
@@ -360,11 +386,11 @@ fn save_window(state: &Path, value: &Value) -> Result<()> {
     Ok(())
 }
 
-fn route(language: Option<&str>) -> Option<usize> {
-    match language? {
-        "zh" => Some(0),
-        "ja" => Some(1),
-        "yue" => Some(2),
+fn route(language: Option<&str>, direction: &str) -> Option<usize> {
+    match (direction, language?.split('-').next()?) {
+        ("auto" | "zh-ja", "zh") => Some(0),
+        ("auto" | "ja-zh", "ja") => Some(1),
+        ("auto" | "yue-zh", "yue") => Some(2),
         _ => None,
     }
 }
@@ -391,8 +417,9 @@ fn public_endpoint(endpoint: &Url) -> Url {
 
 fn address(endpoint: &Url, docs: bool) -> String {
     let mut public = Url::parse(SOURCE).unwrap();
-    if docs {
-        public.set_path("/api.html");
+    public.set_path(if docs { "/api.html" } else { "/s/" });
+    if !docs && public_endpoint(endpoint).port() == Some(45261) {
+        return public.to_string();
     }
     public
         .query_pairs_mut()
@@ -442,6 +469,22 @@ fn option<'a>(args: &'a [String], name: &str) -> Result<Option<&'a str>> {
 
 fn app_main(args: &[String], paths: Paths) -> Result<i32> {
     fs::create_dir_all(&paths.state)?;
+    let requested_skin = option(args, "--import-skin")?.or_else(|| {
+        args.first().map(String::as_str).filter(|arg| {
+            !arg.starts_with("--") && arg.to_ascii_lowercase().ends_with(".skin.nowsub")
+        })
+    });
+    let imported_skin = if let Some(requested_skin) = requested_skin {
+        let file = fs::canonicalize(requested_skin).context("找不到要导入的皮肤文件")?;
+        let path = CString::new(file.to_str().context("不支持的皮肤文件路径")?)?;
+        match unsafe { ns_import_running(path.as_ptr()) } {
+            1 => return Ok(0),
+            0 => Some(file),
+            _ => return Err(anyhow!("正在运行的 NowSub 未能接收皮肤，请重试。")),
+        }
+    } else {
+        None
+    };
     if args.first().is_some_and(|arg| arg == "--check-skin") {
         let input = Path::new(args.get(1).context("缺少 .skin.nowsub 文件")?);
         let log = args.get(2).context("缺少校验报告路径")?;
@@ -502,7 +545,12 @@ fn app_main(args: &[String], paths: Paths) -> Result<i32> {
                 asset("/index.html").is_some() && asset("/../index.html").is_none(),
                 "网页资源校验失败"
             );
-            ensure!(address(&endpoint, false) == "https://nowsub.magiconch.com/?api=ws%3A%2F%2F127.0.0.1%3A45261%2Fv1%2Fcaptions&port=45261", "网页源地址校验失败");
+            ensure!(
+                address(&endpoint, false) == "https://nowsub.magiconch.com/s/",
+                "默认网页源地址校验失败"
+            );
+            let custom = Url::parse("ws://127.0.0.1:45678/v1/captions")?;
+            ensure!(address(&custom, false) == "https://nowsub.magiconch.com/s/?api=ws%3A%2F%2F127.0.0.1%3A45678%2Fv1%2Fcaptions&port=45678", "自定义网页源地址校验失败");
             Ok("原生桌面资源和官网网页源地址验证通过。")
         };
         return match result {
@@ -550,7 +598,10 @@ fn app_main(args: &[String], paths: Paths) -> Result<i32> {
         .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok()).filter(Value::is_object)
         .unwrap_or_else(|| json!({"frame":false,"taskbar":true,"locked":false,"clickThrough":false,"background":"transparent"}));
     window["topmost"] = json!(window["topmost"].as_bool().unwrap_or(true));
-    let skins = skin::Library::open(&paths.state);
+    let mut skins = skin::Library::open(&paths.state);
+    if let Some(source) = &imported_skin {
+        skins.import(source)?;
+    }
     let mut app = App {
         paths,
         endpoint,
@@ -563,6 +614,7 @@ fn app_main(args: &[String], paths: Paths) -> Result<i32> {
         stop,
         service,
         translation: None,
+        translation_direction: "auto",
         engines: [false; 3],
         language: "auto".into(),
         recognized: None,
@@ -577,6 +629,9 @@ fn app_main(args: &[String], paths: Paths) -> Result<i32> {
         "thirdParty":include_str!("../../../THIRD-PARTY.md")}),
     );
     app.publish(json!({"type":"window","data":app.window}));
+    if imported_skin.is_some() {
+        app.status("已导入字幕皮肤");
+    }
     let apply_skin = app.skins.restore_style();
     app.publish_skins(apply_skin);
     app.publish(json!({"type":"language","lang":"auto"}));
@@ -630,7 +685,7 @@ pub fn run() -> i32 {
 fn asset(path: &str) -> Option<&'static [u8]> {
     Some(match path {
         "/desktop-bridge" => include_bytes!("bridge.js"),
-        "/index.html" => include_bytes!("../../../web/index.html"),
+        "/index.html" => include_bytes!("../../../web/s/index.html"),
         "/api.html" => include_bytes!("../../../web/api.html"),
         "/api.mjs" => include_bytes!("../../../web/api.mjs"),
         "/player.mjs" => include_bytes!("../../../web/player.mjs"),
@@ -755,15 +810,27 @@ unsafe extern "C" fn ns_menu_items(
         add(4, label, "selectSkin", json!(id), selected, true);
     }
     add(4, "导入皮肤…", "importSkin", Value::Null, false, true);
-    let translating = app.translation.is_some();
-    add(
-        0,
-        "实时翻译",
-        "setTranslation",
-        json!(!translating),
-        translating,
-        !app.demo && loopback(&app.endpoint),
-    );
+    let selected_direction = if app.translation.is_some() {
+        app.translation_direction
+    } else {
+        "off"
+    };
+    let translation_available = !app.demo && loopback(&app.endpoint);
+    for (direction, label) in [
+        ("off", "仅字幕"),
+        ("yue-zh", "粤语 → 中文"),
+        ("zh-ja", "中文 → 日语"),
+        ("ja-zh", "日语 → 中文"),
+    ] {
+        add(
+            5,
+            label,
+            "selectTranslation",
+            json!(direction),
+            direction == selected_direction,
+            direction == "off" || translation_available,
+        );
+    }
     add(0, "复制网页源地址", "copySource", Value::Null, false, true);
     add(0, "查看 API 文档", "openApiDocs", Value::Null, false, true);
 }
@@ -785,7 +852,7 @@ unsafe extern "C" fn ns_menu_command(app: *mut c_void, command: *const c_char) {
 unsafe extern "C" fn ns_restart(app: *mut c_void) {
     let app = &mut *app.cast::<App>();
     if app.local {
-        app.engines = [false; 3];
+        app.status("正在重启服务…");
         app.service.start_core(true);
     }
 }

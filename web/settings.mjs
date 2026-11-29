@@ -9,7 +9,6 @@ export function mountSettings(host) {
   const languages = document.querySelector('#languages');
   const languageMenu = languages.querySelector('select');
   const languageTabs = [...languages.querySelectorAll('input[name="language"]')];
-  const languageStatus = document.querySelector('#language-status');
   languageMenu.replaceChildren(...languageTabs.map(tab =>
     new Option(tab.labels[0].textContent.trim(), tab.value, tab.defaultChecked)));
   const translation = document.querySelector('#translation');
@@ -111,7 +110,6 @@ export function mountSettings(host) {
     if (!tab) return;
     tab.checked = true;
     languageMenu.value = value;
-    languageStatus.textContent = `优先语言　${languageMenu.selectedOptions[0].text}`;
   }
 
   languages.addEventListener('change', event => {
@@ -122,8 +120,8 @@ export function mountSettings(host) {
   device.addEventListener('change', () => {
     if (device.value) void call('setInput', device.value);
   });
-  translation.addEventListener('change', () => {
-    void call('setTranslation', translation.checked);
+  translation.addEventListener('change', event => {
+    void call('selectTranslation', event.target.value);
   });
 
   document.querySelector('[data-action="copy"]').addEventListener('click', async () => {
@@ -133,7 +131,7 @@ export function mountSettings(host) {
   document.querySelector('[data-action="hide"]').addEventListener('click', () => void call('hideWindow'));
   if (typeof host.moveWindow === 'function') {
     document.querySelector('.settings').addEventListener('pointerdown', event => {
-      if (event.button !== 0 || event.target.closest('button, a, input, select, textarea, label, code, pre, summary, [contenteditable]')) return;
+      if (event.button !== 0 || event.target.closest('button, a, input, select, textarea, label, code, pre, summary, .skin-card:not([data-active]), [contenteditable]')) return;
       if (event.target === panel && event.offsetX >= panel.clientWidth) return;
       event.preventDefault();
       void call('moveWindow');
@@ -215,10 +213,13 @@ export function mountSettings(host) {
         selectDevice(item);
         if (item.error) inform(item.error);
         break;
-      case 'translation':
-        if (typeof item.enabled === 'boolean') translation.checked = item.enabled;
+      case 'translation': {
+        const direction = item.enabled === false ? 'off' : item.direction;
+        const selected = [...translation.querySelectorAll('input')].find(input => input.value === direction);
+        if (selected) selected.checked = true;
         if (item.error) inform(item.error);
         break;
+      }
     }
   };
 }

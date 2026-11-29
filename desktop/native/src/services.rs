@@ -38,6 +38,7 @@ pub struct Services {
     closing: AtomicBool,
     core: Mutex<Option<Child>>,
     core_starting: AtomicBool,
+    restart_pending: AtomicBool,
     engines: [Mutex<Option<Child>>; 3],
 }
 
@@ -94,15 +95,20 @@ impl Services {
             closing: AtomicBool::new(false),
             core: Mutex::new(None),
             core_starting: AtomicBool::new(false),
+            restart_pending: AtomicBool::new(false),
             engines: std::array::from_fn(|_| Mutex::new(None)),
         })
     }
     pub fn start_core(self: &Arc<Self>, restart: bool) {
+        if restart {
+            self.restart_pending.store(true, Ordering::Release);
+        }
         if self.core_starting.swap(true, Ordering::AcqRel) {
             return;
         }
         let service = Arc::clone(self);
-        thread::spawn(move || {
+        thread::spawn(move || loop {
+            let restart = service.restart_pending.swap(false, Ordering::AcqRel);
             let result = service.launch_core(restart);
             service.core_starting.store(false, Ordering::Release);
             if let Err(error) = result {
@@ -110,15 +116,18 @@ impl Services {
                     (service.report)(error.to_string());
                 }
             }
+            if service.closing.load(Ordering::Relaxed)
+                || !service.restart_pending.load(Ordering::Acquire)
+                || service.core_starting.swap(true, Ordering::AcqRel)
+            {
+                break;
+            }
         });
     }
     fn launch_core(&self, restart: bool) -> Result<()> {
         if restart {
             (self.report)("正在重启服务…".into());
             stop(&mut self.core.lock().unwrap());
-            for engine in &self.engines {
-                stop(&mut engine.lock().unwrap());
-            }
         }
         let program = self.paths.runtime.join("nowsub-core.exe");
         ensure!(

@@ -32,12 +32,13 @@ extern "C" void ns_menu_command(void*, const char*);
 extern "C" const unsigned char* ns_asset(void*, const char*, size_t*);
 
 namespace {
-constexpr UINT Wake = WM_APP + 1, Tray = WM_APP + 2, ImportSkin = WM_APP + 3, Editing = WM_APP + 4;
+constexpr UINT Wake = WM_APP + 1, Tray = WM_APP + 2, ImportSkin = WM_APP + 3, Editing = WM_APP + 4, RestartCore = WM_APP + 5;
 constexpr wchar_t Origin[] = L"https://app.nowsub.invalid";
 constexpr wchar_t ClassName[] = L"NowSub.ChromeCaption";
 std::atomic<HWND> wake_window;
 constexpr UINT ZOrderOnly = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
 constexpr UINT FirstDynamicMenuItem = 16;
+constexpr ULONG_PTR SkinImportMessage = 0x4e53534b;
 
 void set_topmost(HWND hwnd, bool enabled) {
     const bool topmost = (GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
@@ -46,6 +47,7 @@ void set_topmost(HWND hwnd, bool enabled) {
 }
 
 constexpr int SettingsEdge = 4;
+constexpr int SettingsMinWidth = 640, SettingsMinHeight = 500;
 
 RECT settings_extent(UINT dpi, int width, int height) {
     const int edge = MulDiv(SettingsEdge, dpi, 96);
@@ -71,6 +73,16 @@ LRESULT settings_hit_test(HWND hwnd, LPARAM point) {
         return top ? HTTOP : HTBOTTOM;
     }
     return HTCLIENT;
+}
+
+LPCWSTR resize_cursor(UINT edge) {
+    switch (edge) {
+    case HTLEFT: case HTRIGHT: return IDC_SIZEWE;
+    case HTTOP: case HTBOTTOM: return IDC_SIZENS;
+    case HTTOPLEFT: case HTBOTTOMRIGHT: return IDC_SIZENWSE;
+    case HTTOPRIGHT: case HTBOTTOMLEFT: return IDC_SIZENESW;
+    default: return nullptr;
+    }
 }
 
 std::wstring wide(const char* value) {
@@ -101,7 +113,8 @@ struct View {
     unsigned generation{};
     bool wanted{}, ready{}, pending{};
     bool locked{}, through{}, settings_clip{};
-    bool drag_pending{}, resizing{};
+    bool drag_pending{}, moving_window{};
+    UINT resize_edge{};
     POINT pressed{};
     RECT initial_bounds{};
     SIZE settings_region_size{};
@@ -217,18 +230,9 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpar
         if (view->mode) {
             PAINTSTRUCT paint{};
             HDC dc = BeginPaint(hwnd, &paint);
-            RECT bounds{};
-            GetClientRect(hwnd, &bounds);
-            const int edge = MulDiv(SettingsEdge, GetDpiForWindow(hwnd), 96);
             SetDCBrushColor(dc, RGB(21, 22, 22));
             auto brush = static_cast<HBRUSH>(GetStockObject(DC_BRUSH));
             FillRect(dc, &paint.rcPaint, brush);
-            for (int i = 0; i < edge; ++i) {
-                const int shade = 25 + 28 * i / edge;
-                SetDCBrushColor(dc, RGB(shade, shade + 2, shade + 2));
-                FrameRect(dc, &bounds, brush);
-                InflateRect(&bounds, -1, -1);
-            }
             EndPaint(hwnd, &paint);
             return 0;
         }
@@ -239,7 +243,7 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpar
         return 0;
     case WM_GETMINMAXINFO:
         if (view->mode) {
-            const auto rect = settings_extent(GetDpiForWindow(hwnd), 360, 400);
+            const auto rect = settings_extent(GetDpiForWindow(hwnd), SettingsMinWidth, SettingsMinHeight);
             auto info = reinterpret_cast<MINMAXINFO*>(lparam);
             info->ptMinTrackSize = {rect.right-rect.left, rect.bottom-rect.top};
             return 0;
@@ -265,7 +269,7 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpar
                 GetClientRect(hwnd, &client);
                 POINT corner{client.right, client.bottom};
                 ClientToScreen(hwnd, &corner);
-                const int handle = MulDiv(26, GetDpiForWindow(hwnd), 96);
+                const int handle = MulDiv(30, GetDpiForWindow(hwnd), 96);
                 const int x = GET_X_LPARAM(lparam), y = GET_Y_LPARAM(lparam);
                 if (x >= corner.x-handle && x < corner.x && y >= corner.y-handle && y < corner.y)
                     return HTBOTTOMRIGHT;
@@ -284,8 +288,12 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpar
         }
         break;
     case WM_SETCURSOR:
+        if (auto cursor = resize_cursor(view->resize_edge ? view->resize_edge : LOWORD(lparam))) {
+            SetCursor(LoadCursorW(nullptr, cursor));
+            return TRUE;
+        }
         if (!view->mode && !view->locked && !view->through && LOWORD(lparam) == HTCLIENT) {
-            SetCursor(LoadCursorW(nullptr, view->resizing ? IDC_SIZENWSE : IDC_SIZEALL));
+            SetCursor(LoadCursorW(nullptr, IDC_SIZEALL));
             return TRUE;
         }
         break;
@@ -296,12 +304,35 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpar
     case WM_RBUTTONUP:
     case WM_NCRBUTTONUP:
     case WM_CONTEXTMENU: host.menu(); return 0;
+    case WM_DROPFILES: {
+        const auto drop = reinterpret_cast<HDROP>(wparam);
+        const UINT count = std::min<UINT>(32, DragQueryFileW(drop, 0xffffffff, nullptr, 0));
+        for (UINT i = 0; i < count; ++i) {
+            const auto size = DragQueryFileW(drop, i, nullptr, 0);
+            if (!size) continue;
+            std::wstring path(size + 1, L'\0');
+            if (DragQueryFileW(drop, i, path.data(), size + 1))
+                ns_import(host.app, utf8(path.c_str()).c_str());
+        }
+        DragFinish(drop);
+        return 0;
+    }
     case WM_NCLBUTTONDOWN:
-        if (!view->mode && !view->locked && wparam == HTBOTTOMRIGHT
-            && !(GetWindowLongPtrW(hwnd, GWL_STYLE) & WS_CAPTION)) {
+        if (view->mode && wparam == HTCAPTION) {
+            if (GetAsyncKeyState(VK_LBUTTON) & 0x8000) {
+                GetCursorPos(&view->pressed);
+                GetWindowRect(hwnd, &view->initial_bounds);
+                view->moving_window = true;
+                SetCapture(hwnd);
+            }
+            return 0;
+        }
+        if ((view->mode && resize_cursor(static_cast<UINT>(wparam))) ||
+            (!view->mode && !view->locked && wparam == HTBOTTOMRIGHT
+             && !(GetWindowLongPtrW(hwnd, GWL_STYLE) & WS_CAPTION))) {
             GetCursorPos(&view->pressed);
             GetWindowRect(hwnd, &view->initial_bounds);
-            view->resizing = true;
+            view->resize_edge = static_cast<UINT>(wparam);
             SetCapture(hwnd);
             return 0;
         }
@@ -322,15 +353,28 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpar
             TrackMouseEvent(&track);
             host.hover(true);
         }
-        if (view->resizing || view->drag_pending) {
+        if (view->resize_edge || view->drag_pending || view->moving_window) {
             POINT p{};
             GetCursorPos(&p);
             const int dx = p.x-view->pressed.x, dy = p.y-view->pressed.y;
-            if (view->resizing) {
-                const auto& r = view->initial_bounds;
+            if (view->moving_window) {
+                SetWindowPos(hwnd, nullptr, view->initial_bounds.left+dx, view->initial_bounds.top+dy,
+                    0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+            } else if (view->resize_edge) {
+                auto r = view->initial_bounds;
                 const UINT dpi = GetDpiForWindow(hwnd);
-                SetWindowPos(hwnd, nullptr, 0, 0, std::max<int>(MulDiv(220, dpi, 96), r.right-r.left+dx),
-                    std::max<int>(MulDiv(72, dpi, 96), r.bottom-r.top+dy), SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+                const UINT edge = view->resize_edge;
+                const auto min = view->mode ? settings_extent(dpi, SettingsMinWidth, SettingsMinHeight)
+                    : RECT{0, 0, MulDiv(220, dpi, 96), MulDiv(72, dpi, 96)};
+                if (edge == HTLEFT || edge == HTTOPLEFT || edge == HTBOTTOMLEFT)
+                    r.left = std::min<LONG>(r.left + dx, r.right - min.right);
+                if (edge == HTRIGHT || edge == HTTOPRIGHT || edge == HTBOTTOMRIGHT)
+                    r.right = std::max<LONG>(r.right + dx, r.left + min.right);
+                if (edge == HTTOP || edge == HTTOPLEFT || edge == HTTOPRIGHT)
+                    r.top = std::min<LONG>(r.top + dy, r.bottom - min.bottom);
+                if (edge == HTBOTTOM || edge == HTBOTTOMLEFT || edge == HTBOTTOMRIGHT)
+                    r.bottom = std::max<LONG>(r.bottom + dy, r.top + min.bottom);
+                SetWindowPos(hwnd, nullptr, r.left, r.top, r.right-r.left, r.bottom-r.top, SWP_NOZORDER | SWP_NOACTIVATE);
             } else if (abs(dx) >= GetSystemMetrics(SM_CXDRAG) || abs(dy) >= GetSystemMetrics(SM_CYDRAG)) {
                 ReleaseCapture();
                 SendMessageW(hwnd, WM_NCLBUTTONDOWN, HTCAPTION, MAKELPARAM(p.x, p.y));
@@ -347,13 +391,15 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpar
         }
         break;
     case WM_LBUTTONUP:
-        if (view->drag_pending || view->resizing) {
+        if (view->drag_pending || view->resize_edge || view->moving_window) {
             ReleaseCapture();
             return 0;
         }
         break;
     case WM_CAPTURECHANGED:
-        view->resizing = view->drag_pending = false;
+        view->drag_pending = false;
+        view->moving_window = false;
+        view->resize_edge = 0;
         break;
     case WM_LBUTTONDBLCLK:
         if (!view->mode && !view->through) {
@@ -373,6 +419,18 @@ LRESULT CALLBACK dispatch_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lp
     if (!host) return DefWindowProcW(hwnd, message, wparam, lparam);
     switch (message) {
     case Wake: ns_drain(host->app); return 0;
+    case RestartCore:
+        if (host->owns_service) ns_restart(host->app);
+        return 0;
+    case WM_COPYDATA: {
+        const auto data = reinterpret_cast<const COPYDATASTRUCT*>(lparam);
+        if (!data || data->dwData != SkinImportMessage || !data->lpData ||
+            data->cbData < 2 || data->cbData > 65536) return FALSE;
+        const auto path = static_cast<const char*>(data->lpData);
+        if (path[data->cbData - 1] != '\0') return FALSE;
+        ns_import(host->app, path);
+        return TRUE;
+    }
     case Editing: if (!host->exiting) ns_editing(host->app, host->settings.wanted, host->hovering_caption); return 0;
     case ImportSkin: {
         wchar_t file[32768]{};
@@ -400,14 +458,17 @@ void Host::menu() {
     AppendMenuW(items, MF_STRING, 2, L"设置");
     AppendMenuW(items, MF_SEPARATOR, 0, nullptr);
     struct MenuItems {
-        HMENU groups[5];
+        HMENU groups[6];
         std::vector<std::string> commands;
-    } rows{{items, CreatePopupMenu(), CreatePopupMenu(), CreatePopupMenu(), CreatePopupMenu()}, {}};
-    const wchar_t* groups[] = {nullptr, L"字幕窗体", L"窗体底色", L"优先语言", L"皮肤"};
-    for (int i = 1; i < 5; ++i)
-        AppendMenuW(items, MF_POPUP, reinterpret_cast<UINT_PTR>(rows.groups[i]), groups[i]);
+    } rows{{items, items, nullptr, nullptr, nullptr, nullptr}, {}};
     ns_menu_items(app, &rows, [](void* context, int group, const char* label, const char* command, bool checked, bool enabled) {
         auto& rows = *static_cast<MenuItems*>(context);
+        if (!rows.groups[group]) {
+            const wchar_t* labels[] = {nullptr, nullptr, L"窗体底色", L"优先语言", L"皮肤", L"实时翻译"};
+            if (group == 3) AppendMenuW(rows.groups[0], MF_SEPARATOR, 0, nullptr);
+            rows.groups[group] = CreatePopupMenu();
+            AppendMenuW(rows.groups[0], MF_POPUP, reinterpret_cast<UINT_PTR>(rows.groups[group]), labels[group]);
+        }
         auto text = wide(label);
         for (size_t pos = 0; (pos = text.find(L'&', pos)) != std::wstring::npos; pos += 2)
             text.insert(pos, 1, L'&');
@@ -431,7 +492,7 @@ void Host::menu() {
     if (command >= FirstDynamicMenuItem && command - FirstDynamicMenuItem < rows.commands.size())
         ns_menu_command(app, rows.commands[command - FirstDynamicMenuItem].c_str());
     if (command == 2) open(settings, true);
-    if (command == 3 && owns_service) ns_restart(app);
+    if (command == 3 && owns_service) PostMessageW(dispatch, RestartCore, 0, 0);
     if (command == 4 || command == 5)
         ShellExecuteW(owner, L"open", (command == 4 ? runtime : state).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
     if (command == 6) exit();
@@ -593,8 +654,29 @@ HRESULT Host::init(View& view, unsigned serial, ICoreWebView2Controller* control
         [this, &view, document](ICoreWebView2*, ICoreWebView2WebMessageReceivedEventArgs* args) {
             LPWSTR source{}, message{};
             if (SUCCEEDED(args->get_Source(&source)) && source && document == source
-                && SUCCEEDED(args->get_WebMessageAsJson(&message)) && message && wcslen(message) <= 16384)
-                ns_message(app, view.mode, utf8(message).c_str());
+                && SUCCEEDED(args->get_WebMessageAsJson(&message)) && message && wcslen(message) <= 16384) {
+                if (wcscmp(message, L"\"NowSub.DropSkin\"") == 0) {
+                    ComPtr<ICoreWebView2WebMessageReceivedEventArgs2> event;
+                    ComPtr<ICoreWebView2ObjectCollectionView> files;
+                    UINT32 count{};
+                    if (SUCCEEDED(args->QueryInterface(IID_PPV_ARGS(&event))) &&
+                        SUCCEEDED(event->get_AdditionalObjects(&files)) && files &&
+                        SUCCEEDED(files->get_Count(&count))) {
+                        for (UINT32 i = 0; i < std::min<UINT32>(count, 32); ++i) {
+                            ComPtr<IUnknown> item;
+                            ComPtr<ICoreWebView2File> file;
+                            LPWSTR path{};
+                            if (SUCCEEDED(files->GetValueAtIndex(i, &item)) && item &&
+                                SUCCEEDED(item.As(&file)) && SUCCEEDED(file->get_Path(&path)) && path) {
+                                ns_import(app, utf8(path).c_str());
+                                CoTaskMemFree(path);
+                            }
+                        }
+                    }
+                } else {
+                    ns_message(app, view.mode, utf8(message).c_str());
+                }
+            }
             CoTaskMemFree(source);
             CoTaskMemFree(message);
             return S_OK;
@@ -627,6 +709,34 @@ void center(HWND hwnd, int logical_width, int logical_height, bool settings = fa
 static Host* running{};
 extern "C" void ns_wake() { if (auto hwnd = wake_window.load()) PostMessageW(hwnd, Wake, 0, 0); }
 
+extern "C" int ns_import_running(const char* path) {
+    wchar_t own_path[32768]{};
+    const auto length = GetModuleFileNameW(nullptr, own_path, _countof(own_path));
+    if (!length || length >= _countof(own_path)) return -1;
+    struct Request { const wchar_t* executable; const char* file; int result; } request{own_path, path, 0};
+    EnumWindows([](HWND hwnd, LPARAM context) -> BOOL {
+        auto& request = *reinterpret_cast<Request*>(context);
+        wchar_t name[32]{};
+        if (!GetClassNameW(hwnd, name, _countof(name)) || wcscmp(name, L"NowSub.Tray") != 0) return TRUE;
+        DWORD pid{};
+        GetWindowThreadProcessId(hwnd, &pid);
+        const auto process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+        if (!process) return TRUE;
+        wchar_t executable[32768]{};
+        DWORD size = _countof(executable);
+        const bool same = QueryFullProcessImageNameW(process, 0, executable, &size) &&
+            _wcsicmp(executable, request.executable) == 0;
+        CloseHandle(process);
+        if (!same) return TRUE;
+        COPYDATASTRUCT data{SkinImportMessage, static_cast<DWORD>(strlen(request.file) + 1), const_cast<char*>(request.file)};
+        DWORD_PTR accepted{};
+        request.result = SendMessageTimeoutW(hwnd, WM_COPYDATA, 0, reinterpret_cast<LPARAM>(&data),
+            SMTO_ABORTIFHUNG, 8000, &accepted) && accepted ? 1 : -1;
+        return FALSE;
+    }, reinterpret_cast<LPARAM>(&request));
+    return request.result;
+}
+
 extern "C" int ns_run(void* app, const char* runtime, const char* state, bool standalone, bool owns) {
     if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED))) return 1;
     {
@@ -654,7 +764,7 @@ extern "C" int ns_run(void* app, const char* runtime, const char* state, bool st
         host.caption.hwnd = CreateWindowExW(WS_EX_NOREDIRECTIONBITMAP | WS_EX_APPWINDOW, ClassName,
             L"NowSub 实时字幕", WS_POPUP, 0, 0, 900, 300, nullptr, nullptr, module, &host.caption);
         host.settings.hwnd = CreateWindowExW(WS_EX_TOOLWINDOW, ClassName,
-            L"实时字幕设置", WS_POPUP | WS_THICKFRAME, 0, 0, 900, 300, nullptr, nullptr, module, &host.settings);
+            L"实时字幕设置", WS_POPUP, 0, 0, 900, 300, nullptr, nullptr, module, &host.settings);
         if (!host.dispatch || !host.caption.hwnd || !host.settings.hwnd) {
             CoUninitialize();
             return 1;
@@ -664,8 +774,8 @@ extern "C" int ns_run(void* app, const char* runtime, const char* state, bool st
             host.settings.hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &corners, sizeof(corners)));
         const COLORREF no_system_border = DWMWA_COLOR_NONE;
         DwmSetWindowAttribute(host.settings.hwnd, DWMWA_BORDER_COLOR, &no_system_border, sizeof(no_system_border));
-        const MARGINS shadow{1, 1, 1, 1};
-        DwmExtendFrameIntoClientArea(host.settings.hwnd, &shadow);
+        DragAcceptFiles(host.caption.hwnd, TRUE);
+        DragAcceptFiles(host.settings.hwnd, TRUE);
         center(host.caption.hwnd, 900, 300);
         center(host.settings.hwnd, 860, 720, true);
         running = &host;

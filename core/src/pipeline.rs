@@ -57,20 +57,28 @@ pub fn run(
     let vad = vad::create(args);
     let recognizer = RecognizerModule::load(args)?;
     let mut translator = Translator::load(args)?;
-    let load_translator = || {
-        Translator::open(
-            args,
-            args.translator.as_deref().unwrap_or("local"),
-            args.target_language.as_deref().unwrap_or("auto"),
-        )
+    let mut translation_target = args
+        .target_language
+        .clone()
+        .unwrap_or_else(|| "auto".into());
+    let load_translator = |target: &str| {
+        Translator::open(args, args.translator.as_deref().unwrap_or("local"), target)
     };
-    let send = |mut caption: Broadcast, language, translator: Option<&Translator>| {
-        if caption.final_ || args.translator.is_some() {
-            caption.translation = translator
-                .and_then(|stage| stage.translate(&caption.text, caption.lang.as_deref()));
-        }
-        ws.send(caption, language);
-    };
+    let send =
+        |mut caption: Broadcast, language, translator: Option<&Translator>, direction: &str| {
+            let source_matches = direction.split_once('-').is_none_or(|(source, _)| {
+                caption
+                    .lang
+                    .as_deref()
+                    .and_then(|lang| lang.split('-').next())
+                    == Some(source)
+            });
+            if source_matches && (caption.final_ || args.translator.is_some()) {
+                caption.translation = translator
+                    .and_then(|stage| stage.translate(&caption.text, caption.lang.as_deref()));
+            }
+            ws.send(caption, language);
+        };
     let profiles = if language.is_some() {
         LIVE_LANGUAGES
             .iter()
@@ -146,7 +154,9 @@ pub fn run(
                         vad.reset();
                     }
                 }
-                Command::Translation(request) => request.apply(&mut translator, load_translator),
+                Command::Translation(request) => {
+                    request.apply(&mut translator, &mut translation_target, load_translator)
+                }
             }
         }
         let Some(stream) = input.as_ref() else {
@@ -269,6 +279,7 @@ pub fn run(
                         },
                         decoded_language,
                         translator.as_ref(),
+                        &translation_target,
                     );
                     forced_text_cut = Some(retained_audio);
                 } else {
@@ -285,6 +296,7 @@ pub fn run(
                         },
                         decoded_language,
                         translator.as_ref(),
+                        &translation_target,
                     );
                 }
             }
@@ -324,6 +336,7 @@ pub fn run(
                             },
                             decoded_language,
                             translator.as_ref(),
+                            &translation_target,
                         );
                     }
                 }

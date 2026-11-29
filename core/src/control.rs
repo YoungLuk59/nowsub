@@ -11,20 +11,43 @@ pub enum Command {
 
 pub struct TranslationRequest {
     pub enabled: Option<bool>,
+    pub direction: Option<String>,
     pub reply: SyncSender<Value>,
 }
 
 impl TranslationRequest {
-    pub fn apply<T>(self, stage: &mut Option<T>, load: impl FnOnce() -> anyhow::Result<T>) {
+    pub fn apply<T>(
+        self,
+        stage: &mut Option<T>,
+        current_direction: &mut String,
+        load: impl FnOnce(&str) -> anyhow::Result<T>,
+    ) {
+        let target = self
+            .direction
+            .as_deref()
+            .unwrap_or(current_direction.as_str());
         let result = match self.enabled {
             Some(false) => {
                 *stage = None;
                 Ok(())
             }
-            Some(true) if stage.is_none() => load().map(|next| *stage = Some(next)),
+            Some(true) if stage.is_none() || target != current_direction.as_str() => load(
+                target
+                    .split_once('-')
+                    .map_or(target, |(_, destination)| destination),
+            )
+            .map(|next| {
+                *stage = Some(next);
+                if let Some(target) = self.direction {
+                    *current_direction = target;
+                }
+            }),
             _ => Ok(()),
         };
         let mut response = json!({"type":"translation","enabled":stage.is_some()});
+        if stage.is_some() && current_direction.contains('-') {
+            response["direction"] = json!(current_direction);
+        }
         if let Err(error) = result {
             response["error"] = json!(error.to_string());
         }
@@ -40,23 +63,37 @@ mod tests {
     #[test]
     fn unavailable_translator_remains_off_and_enable_is_idempotent() {
         let mut stage = None;
-        let mut request = |enabled, failure| {
+        let mut target = "auto".to_owned();
+        let mut request = |enabled, next_target: Option<&str>, failure| {
             let (reply, response) = mpsc::sync_channel(1);
-            TranslationRequest { enabled, reply }.apply(&mut stage, || {
+            TranslationRequest {
+                enabled,
+                direction: next_target.map(str::to_owned),
+                reply,
+            }
+            .apply(&mut stage, &mut target, |language| {
                 if failure {
                     anyhow::bail!("模型未就绪");
                 }
-                Ok(())
+                Ok(language.to_owned())
             });
             response.recv().unwrap()
         };
         assert_eq!(
-            request(Some(true), true),
+            request(Some(true), None, true),
             json!({"type":"translation","enabled":false,"error":"模型未就绪"})
         );
-        assert_eq!(request(Some(true), false)["enabled"], true);
-        assert_eq!(request(Some(true), true)["enabled"], true);
-        assert_eq!(request(None, true)["enabled"], true);
-        assert_eq!(request(Some(false), true)["enabled"], false);
+        assert_eq!(request(Some(true), None, false)["enabled"], true);
+        assert_eq!(request(Some(true), None, true)["enabled"], true);
+        assert_eq!(
+            request(Some(true), Some("zh-ja"), false)["direction"],
+            "zh-ja"
+        );
+        assert_eq!(
+            request(Some(true), Some("ja-zh"), true)["direction"],
+            "zh-ja"
+        );
+        assert_eq!(request(None, None, true)["direction"], "zh-ja");
+        assert_eq!(request(Some(false), None, true)["enabled"], false);
     }
 }

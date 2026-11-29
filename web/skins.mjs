@@ -63,24 +63,34 @@ export function mountSkins(host, call) {
           cover.alt = '';
         } else cover.textContent = '实时字幕';
         const meta = document.createElement('div');
-        const name = document.createElement('strong');
+        meta.className = 'skin-meta';
+        const isActive = skin.id === active.id;
+        const name = document.createElement(isActive ? 'strong' : 'button');
         name.textContent = skin.name;
+        if (!isActive) {
+          name.type = 'button';
+          name.className = 'skin-name';
+          name.addEventListener('click', () => void call('selectSkin', skin.id));
+          card.addEventListener('click', event => {
+            if (!event.target.closest('button, a')) void call('selectSkin', skin.id);
+          });
+        }
         const detail = document.createElement('small');
-        detail.textContent = `${skin.author?.name || 'NowSub'} · v${skin.version}`;
-        meta.append(name, detail);
+        const subtitle = `${skin.author?.name || 'NowSub'} · v${skin.version}`;
         if (skin.link && typeof host.openSkinLink === 'function') {
           const link = document.createElement('a');
           link.href = skin.link;
-          link.textContent = '链接';
+          link.textContent = subtitle;
           link.addEventListener('click', event => { event.preventDefault(); void call('openSkinLink', skin.id); });
-          meta.append(link);
-        }
-        const choose = document.createElement('button');
-        choose.type = 'button';
-        choose.textContent = skin.id === active.id ? '使用中' : '使用';
-        choose.disabled = skin.id === active.id;
-        choose.addEventListener('click', () => void call('selectSkin', skin.id));
-        card.append(cover, meta, choose);
+          detail.append(link);
+        } else detail.textContent = subtitle;
+        meta.append(name, detail);
+        const remove = document.createElement('button');
+        remove.type = 'button';
+        remove.textContent = '卸载';
+        remove.disabled = isActive || skin.id === 'default' || typeof host.uninstallSkin !== 'function';
+        remove.addEventListener('click', () => void call('uninstallSkin', skin.id));
+        card.append(cover, meta, remove);
         list.append(card);
       }
       fields.replaceChildren(...(active.settings || []).map(field =>

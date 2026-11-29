@@ -26,6 +26,7 @@ DisableDirPage=yes
 DisableProgramGroupPage=yes
 CloseApplications=no
 RestartApplications=no
+ChangesAssociations=yes
 WizardStyle=modern
 Compression=lzma2/fast
 CompressionThreads=1
@@ -39,3 +40,9 @@ Source: "{#PayloadDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
 
 [Icons]
 Name: "{group}\NowSub"; Filename: "{app}\nowsub.exe"; WorkingDir: "{app}"
+
+[Registry]
+Root: HKCU; Subkey: "Software\Classes\.nowsub"; ValueType: string; ValueName: ""; ValueData: "NowSub.Skin"; Flags: createvalueifdoesntexist uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\.nowsub\OpenWithProgids"; ValueType: string; ValueName: "NowSub.Skin"; ValueData: ""; Flags: uninsdeletevalue uninsdeletekeyifempty
+Root: HKCU; Subkey: "Software\Classes\NowSub.Skin"; ValueType: string; ValueName: ""; ValueData: "NowSub 字幕皮肤"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\NowSub.Skin\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\nowsub.exe"" --import-skin ""%1"""

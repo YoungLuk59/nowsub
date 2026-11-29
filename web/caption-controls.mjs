@@ -3,7 +3,7 @@ export function drawCaptionControls(canvas, visible, locked) {
   if (!visible) return;
 
   const { width, height } = canvas.getBoundingClientRect();
-  const inset = 10;
+  const inset = 13;
   const radius = 6;
   if (width <= 2 * (inset + radius) || height <= 2 * (inset + radius)) return;
 
@@ -34,7 +34,7 @@ export function drawCaptionControls(canvas, visible, locked) {
   const corner = inset + radius * (1 - Math.SQRT1_2);
   context.setLineDash([]);
   context.beginPath();
-  context.arc(width - corner, height - corner, 7.5, 0, Math.PI * 2);
+  context.arc(width - corner, height - corner, 11, 0, Math.PI * 2);
   context.fillStyle = '#3687ff';
   context.fill();
   context.strokeStyle = '#191721';
