@@ -3,9 +3,82 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>实时字幕 · Audcore</title>
-  <link rel="stylesheet" href="style.css">
-  <script type="module" src="player.mjs"></script>
+  <meta name="referrer" content="no-referrer">
+  <title>实时字幕 · NowSub</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/player.mjs"></script>
 </head>
-<body><canvas aria-label="实时字幕"></canvas></body>
+<body>
+  <div id="caption" class="caption" aria-label="实时字幕" hidden>
+    <canvas id="raster" aria-hidden="true"></canvas>
+    <canvas id="composite" aria-hidden="true" hidden></canvas>
+  </div>
+
+  <template id="settings">
+    <main class="settings">
+      <header class="settings-header">
+        <h1>实时字幕</h1>
+        <span id="status" class="status" role="status"></span>
+        <button type="button" data-action="hide" aria-label="关闭设置" title="关闭设置">×</button>
+      </header>
+
+      <div class="settings-grid">
+        <section class="card recognition" aria-labelledby="recognition-title">
+          <h2 id="recognition-title">识别与翻译</h2>
+          <fieldset id="languages">
+            <legend>优先语言</legend>
+            <div class="languages">
+              <label><input type="radio" name="language" value="auto" checked><span>自动</span></label>
+              <label><input type="radio" name="language" value="zh"><span>中文</span></label>
+              <label><input type="radio" name="language" value="ja"><span>日语</span></label>
+              <label><input type="radio" name="language" value="yue"><span>粤语</span></label>
+              <label><input type="radio" name="language" value="en"><span>英语</span></label>
+              <label><input type="radio" name="language" value="ko"><span>韩语</span></label>
+            </div>
+          </fieldset>
+          <label id="input-row" class="setting-row" for="input-device">
+            <span>输入设备</span>
+            <select id="input-device" disabled><option value="">读取设备中…</option></select>
+          </label>
+          <label class="setting-row setting-switch" for="translation">
+            <span>实时翻译</span>
+            <input type="checkbox" id="translation">
+            <span class="switch-track" aria-hidden="true"></span>
+          </label>
+        </section>
+
+        <section class="card appearance" aria-labelledby="appearance-title">
+          <h2 id="appearance-title">字幕样式</h2>
+          <label class="font-row" for="font">
+            <span>字体</span>
+            <input id="font" list="font-list" data-style="font" placeholder="系统默认，或输入字体名称" autocomplete="off" maxlength="100">
+            <datalist id="font-list">
+              <option value="Segoe UI"></option><option value="Microsoft YaHei UI"></option>
+              <option value="Yu Gothic UI"></option><option value="Meiryo"></option>
+              <option value="Arial"></option><option value="SimHei"></option>
+            </datalist>
+          </label>
+          <div class="sliders">
+            <label>字号 <output for="size"></output><input id="size" data-style="size" type="range" min="12" max="150" step="1" data-unit="px"></label>
+            <label>截断时长 <output for="hold"></output><input id="hold" data-style="hold" type="range" min=".5" max="30" step=".1" data-unit="s"></label>
+            <label>描边 <output for="outline"></output><input id="outline" data-style="outline" type="range" min="0" max="24" step="1" data-unit="px"></label>
+            <label>投影 <output for="shadow"></output><input id="shadow" data-style="shadow" type="range" min="0" max="100" step="1" data-unit="%"></label>
+            <label>投影模糊 <output for="blur"></output><input id="blur" data-style="blur" type="range" min="0" max="16" step="1" data-unit="px"></label>
+            <label>投影距离 <output for="distance"></output><input id="distance" data-style="distance" type="range" min="0" max="32" step="1" data-unit="px"></label>
+          </div>
+          <div class="colors">
+            <label>文字颜色 <input data-style="textColor" type="color"></label>
+            <label>描边颜色 <input data-style="outlineColor" type="color"></label>
+          </div>
+        </section>
+      </div>
+
+      <footer class="settings-footer" aria-label="网页源">
+        <button type="button" data-action="docs">查看 API 文档</button>
+        <output id="feedback" aria-live="polite"></output>
+        <button type="button" class="primary" data-action="copy">复制网页源地址</button>
+      </footer>
+    </main>
+  </template>
+</body>
 </html>

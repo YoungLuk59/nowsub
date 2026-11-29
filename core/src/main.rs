@@ -1,6 +1,7 @@
 //! 本机语音识别服务。
 
 mod audio;
+mod caption_style;
 mod cli;
 mod control;
 mod input_control;

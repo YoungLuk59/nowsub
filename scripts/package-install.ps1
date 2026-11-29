@@ -31,7 +31,7 @@ foreach ($file in Get-ChildItem -LiteralPath (Join-Path $RuntimeDirectory 'modul
         $files['modules/' + $file.Name] = $file.FullName
     }
 }
-foreach ($file in @('onnxruntime.dll', 'onnxruntime_providers_shared.dll')) {
+foreach ($file in @('onnxruntime.dll', 'onnxruntime_providers_shared.dll', 'WebView2Loader.dll')) {
     foreach ($relative in @($file, ('modules/' + $file))) {
         $source = Join-Path $RuntimeDirectory $relative
         if (Test-Path -LiteralPath $source -PathType Leaf) { $files[$relative] = $source }

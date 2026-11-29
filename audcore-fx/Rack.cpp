@@ -114,7 +114,7 @@ struct Effect {
     Handle mapping, job, preview;
     Header* header = nullptr;
     float* samples = nullptr;
-    uint16_t apiPort = 0, sourcePort = 0;
+    uint16_t apiPort = 0;
     std::atomic<bool> starting{false}, ending{false};
     std::atomic<uint32_t> launchStatus{0};
     std::thread worker;
@@ -157,14 +157,13 @@ struct Effect {
         WSADATA ws{};
         if (WSAStartup(MAKEWORD(2, 2), &ws)) return false;
         {
-            PortReservation api, source;
+            PortReservation api;
             apiPort = api.reserve();
-            sourcePort = source.reserve();
         }
         WSACleanup();
-        if (!apiPort || !sourcePort || ending.load()) return false;
+        if (!apiPort || ending.load()) return false;
         return startChild(desktop, directory, L"--host-input --api-port " + std::to_wstring(apiPort)
-            + L" --source-port " + std::to_wstring(sourcePort) + L" --pcm-shared \"" + mappingName + L"\"", job.value, preview);
+            + L" --pcm-shared \"" + mappingName + L"\"", job.value, preview);
     }
 
     void open() {

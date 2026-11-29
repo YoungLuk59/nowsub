@@ -1,11 +1,13 @@
+use std::cell::Cell;
 use std::collections::VecDeque;
 use std::io::ErrorKind;
 use std::net::{TcpListener, TcpStream};
+use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{sync_channel, Receiver, SyncSender, TrySendError};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::json;
 use tungstenite::handshake::server::{Callback, ErrorResponse, Request, Response, ServerHandshake};
@@ -13,6 +15,7 @@ use tungstenite::handshake::{HandshakeError, MidHandshake};
 use tungstenite::protocol::WebSocketConfig;
 use tungstenite::{Error, Message, WebSocket};
 
+use crate::caption_style::StyleState;
 use crate::cli::LIVE_LANGUAGES;
 use crate::control::{self, Command, TranslationRequest};
 use crate::input_control::Request as InputRequest;
@@ -117,6 +120,11 @@ impl WsHandle {
 
 fn to_json(channel: &str, b: &Broadcast) -> String {
     let mut data = serde_json::Map::new();
+    let at = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64;
+    data.insert("at".into(), json!(at));
     data.insert("text".into(), json!(b.text));
     data.insert("final".into(), json!(b.final_));
     data.insert("lang".into(), json!(b.lang));
@@ -180,21 +188,54 @@ pub fn serve(
                 &stop,
                 language.as_deref(),
                 commands.as_ref(),
+                StyleState::load(),
             )
         })?;
     Ok(make_handle(tx))
 }
 
-struct CaptionEndpoint;
+struct CaptionEndpoint {
+    port: u16,
+    writable: Rc<Cell<bool>>,
+}
 
 impl Callback for CaptionEndpoint {
     fn on_request(self, request: &Request, response: Response) -> Result<Response, ErrorResponse> {
-        if request.uri().path() != "/v1/captions" || request.headers().contains_key("origin") {
+        let headers = request.headers();
+        let mut hosts = headers.get_all("host").iter();
+        let local_host = hosts
+            .next()
+            .and_then(|host| host.to_str().ok())
+            .is_some_and(|host| {
+                let (name, port) = host
+                    .split_once(':')
+                    .map_or((host, Some(80)), |(name, port)| {
+                        (
+                            name,
+                            port.bytes()
+                                .all(|byte| byte.is_ascii_digit())
+                                .then(|| port.parse::<u16>().ok())
+                                .flatten(),
+                        )
+                    });
+                port == Some(self.port)
+                    && (name == "127.0.0.1" || name.eq_ignore_ascii_case("localhost"))
+            })
+            && hosts.next().is_none();
+        let mut origins = headers.get_all("origin").iter();
+        let origin = origins.next();
+        let allowed_origin = origins.next().is_none()
+            && origin.is_none_or(|value| {
+                value.as_bytes() == b"https://nowsub.magiconch.com"
+                    || value.as_bytes() == b"https://app.nowsub.invalid"
+            });
+        if request.uri().path() != "/v1/captions" || !local_host || !allowed_origin {
             return Err(tungstenite::http::Response::builder()
                 .status(tungstenite::http::StatusCode::FORBIDDEN)
                 .body(None)
                 .unwrap());
         }
+        self.writable.set(origin.is_none());
         Ok(response)
     }
 }
@@ -204,16 +245,60 @@ type PendingHandshake = MidHandshake<ServerHandshake<TcpStream, CaptionEndpoint>
 
 type CommandReplies = VecDeque<Receiver<serde_json::Value>>;
 
+struct Client {
+    socket: ServerSocket,
+    writable: bool,
+    pending: CommandReplies,
+}
+
+struct LatestCaption {
+    payload: String,
+    received: Instant,
+    language: Option<LanguageState>,
+}
+
+impl Client {
+    fn subscribe(
+        mut socket: ServerSocket,
+        writable: bool,
+        styles: &StyleState,
+        latest: Option<&LatestCaption>,
+        language: Option<LanguageState>,
+    ) -> Option<Self> {
+        if !keep_socket(socket.send(Message::Text(styles.snapshot()))) {
+            return None;
+        }
+        if let Some(latest) = latest.filter(|latest| {
+            latest.language == language && latest.received.elapsed() < styles.hold()
+        }) {
+            if !keep_socket(socket.send(Message::Text(latest.payload.clone()))) {
+                return None;
+            }
+        }
+        Some(Self {
+            socket,
+            writable,
+            pending: CommandReplies::default(),
+        })
+    }
+}
+
 fn keep_socket(result: tungstenite::Result<()>) -> bool {
     result.is_ok() || matches!(result, Err(Error::Io(err)) if err.kind() == ErrorKind::WouldBlock)
 }
 
 fn service_client(
-    socket: &mut ServerSocket,
+    client: &mut Client,
     language: Option<&LanguageSelection>,
     commands: Option<&SyncSender<Command>>,
-    pending: &mut CommandReplies,
+    styles: &mut StyleState,
+    style_changed: &mut bool,
 ) -> bool {
+    let Client {
+        socket,
+        pending,
+        writable,
+    } = client;
     while let Some(reply) = pending.front() {
         match reply.try_recv() {
             Ok(snapshot) => {
@@ -231,11 +316,29 @@ fn service_client(
     for _ in 0..8 {
         match socket.read() {
             Ok(Message::Text(text)) => {
+                let message: serde_json::Value = match serde_json::from_str(&text) {
+                    Ok(message) => message,
+                    Err(_) => continue,
+                };
+                if message["type"] == "get_style" {
+                    if !keep_socket(socket.write(Message::Text(styles.snapshot()))) {
+                        return false;
+                    }
+                    continue;
+                }
+                // 网页源和框内页面只订阅；宿主用无 Origin 的本机客户端发送控制命令。
+                if !*writable {
+                    continue;
+                }
+                if message["type"] == "set_style" {
+                    if styles.apply(&message["data"]) {
+                        *style_changed = true;
+                    } else if !keep_socket(socket.write(Message::Text(styles.snapshot()))) {
+                        return false;
+                    }
+                    continue;
+                }
                 if language.is_some() || commands.is_some() {
-                    let message: serde_json::Value = match serde_json::from_str(&text) {
-                        Ok(message) => message,
-                        Err(_) => continue,
-                    };
                     if let Some(language) = language.filter(|_| message["type"] == "set_language") {
                         if let Some(index) =
                             message["lang"].as_str().and_then(LanguageSelection::index)
@@ -325,9 +428,15 @@ fn run_standalone_server(
     stop: &AtomicBool,
     language: Option<&LanguageSelection>,
     commands: Option<&SyncSender<Command>>,
+    mut styles: StyleState,
 ) {
+    let port = listener
+        .local_addr()
+        .expect("local WS listener address")
+        .port();
     let mut clients = Vec::new();
-    let mut pending: VecDeque<(PendingHandshake, Instant)> = VecDeque::new();
+    let mut pending: VecDeque<(PendingHandshake, Instant, Rc<Cell<bool>>)> = VecDeque::new();
+    let mut latest = None;
     let config = WebSocketConfig {
         max_write_buffer_size: 256 * 1024,
         max_message_size: Some(4096),
@@ -343,14 +452,24 @@ fn run_standalone_server(
                     {
                         continue;
                     }
-                    match tungstenite::accept_hdr_with_config(stream, CaptionEndpoint, Some(config))
-                    {
+                    let writable = Rc::new(Cell::new(false));
+                    let callback = CaptionEndpoint {
+                        port,
+                        writable: writable.clone(),
+                    };
+                    match tungstenite::accept_hdr_with_config(stream, callback, Some(config)) {
                         Ok(socket) => {
                             eprintln!("[ws] standalone client connected: {peer}");
-                            clients.push((socket, CommandReplies::default()));
+                            clients.extend(Client::subscribe(
+                                socket,
+                                writable.get(),
+                                &styles,
+                                latest.as_ref(),
+                                language.map(LanguageSelection::get),
+                            ));
                         }
                         Err(HandshakeError::Interrupted(handshake)) => {
-                            pending.push_back((handshake, Instant::now()))
+                            pending.push_back((handshake, Instant::now(), writable))
                         }
                         Err(HandshakeError::Failure(e)) => {
                             eprintln!("[ws] standalone handshake failed ({peer}): {e}")
@@ -366,41 +485,63 @@ fn run_standalone_server(
         }
 
         for _ in 0..pending.len() {
-            let (handshake, started) = pending.pop_front().unwrap();
+            let (handshake, started, writable) = pending.pop_front().unwrap();
             if started.elapsed() >= IO_TIMEOUT {
                 continue;
             }
             match handshake.handshake() {
-                Ok(socket) => clients.push((socket, CommandReplies::default())),
+                Ok(socket) => clients.extend(Client::subscribe(
+                    socket,
+                    writable.get(),
+                    &styles,
+                    latest.as_ref(),
+                    language.map(LanguageSelection::get),
+                )),
                 Err(HandshakeError::Interrupted(handshake)) => {
-                    pending.push_back((handshake, started));
+                    pending.push_back((handshake, started, writable));
                 }
                 Err(HandshakeError::Failure(_)) => {}
             }
         }
-        clients.retain_mut(|(socket, pending)| service_client(socket, language, commands, pending));
+        let mut style_changed = false;
+        clients.retain_mut(|client| {
+            service_client(client, language, commands, &mut styles, &mut style_changed)
+        });
+        if style_changed {
+            broadcast(&mut clients, &styles.snapshot());
+        }
+        styles.save_pending(false);
 
         match rx.recv_timeout(Duration::from_millis(15)) {
             Ok(message) if message.language == language.map(LanguageSelection::get) => {
                 let payload = to_json(channel, &message.caption);
-                clients.retain_mut(|(socket, _)| {
-                    keep_socket(socket.send(Message::Text(payload.clone())))
+                broadcast(&mut clients, &payload);
+                latest = Some(LatestCaption {
+                    payload,
+                    received: Instant::now(),
+                    language: message.language,
                 });
             }
             Ok(_) => {}
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
-            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
         }
     }
 
-    for (socket, _) in &mut clients {
-        let _ = socket.close(None);
+    styles.save_pending(true);
+    for client in &mut clients {
+        let _ = client.socket.close(None);
     }
+}
+
+fn broadcast(clients: &mut Vec<Client>, payload: &str) {
+    clients.retain_mut(|client| keep_socket(client.socket.send(Message::Text(payload.into()))));
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tungstenite::client::IntoClientRequest;
 
     fn caption(text: &str) -> Broadcast {
         Broadcast {
@@ -416,12 +557,37 @@ mod tests {
     }
 
     fn connect(addr: std::net::SocketAddr) -> ServerSocket {
+        let mut client = connect_request(addr, None, None).unwrap();
+        assert_eq!(receive(&mut client)["type"], "style");
+        client
+    }
+
+    fn connect_request(
+        addr: std::net::SocketAddr,
+        origin: Option<&str>,
+        host: Option<&str>,
+    ) -> tungstenite::Result<ServerSocket> {
         let stream = TcpStream::connect(addr).unwrap();
         stream
             .set_read_timeout(Some(Duration::from_secs(2)))
             .unwrap();
-        let url = format!("ws://{addr}/v1/captions");
-        tungstenite::client(url, stream).unwrap().0
+        let mut request = format!("ws://{addr}/v1/captions")
+            .into_client_request()
+            .unwrap();
+        if let Some(origin) = origin {
+            request
+                .headers_mut()
+                .insert("origin", origin.parse().unwrap());
+        }
+        if let Some(host) = host {
+            request.headers_mut().insert("host", host.parse().unwrap());
+        }
+        tungstenite::client(request, stream)
+            .map(|(socket, _)| socket)
+            .map_err(|error| match error {
+                HandshakeError::Failure(error) => error,
+                HandshakeError::Interrupted(_) => unreachable!("blocking test client"),
+            })
     }
 
     fn receive(client: &mut ServerSocket) -> serde_json::Value {
@@ -437,7 +603,15 @@ mod tests {
         let stop = Arc::new(AtomicBool::new(false));
         let server_stop = stop.clone();
         let server = thread::spawn(move || {
-            run_standalone_server(listener, "speech", &rx, &server_stop, None, None)
+            run_standalone_server(
+                listener,
+                "speech",
+                &rx,
+                &server_stop,
+                None,
+                None,
+                StyleState::default(),
+            )
         });
 
         let mut client = connect(addr);
@@ -450,6 +624,7 @@ mod tests {
         assert_eq!(value["data"]["final"], true);
         assert_eq!(value["data"]["t0"], 123);
         assert_eq!(value["data"]["dur"], 456);
+        assert!(value["data"]["at"].as_u64().unwrap() > 0);
 
         stop.store(true, Ordering::SeqCst);
         server.join().unwrap();
@@ -474,6 +649,7 @@ mod tests {
                 &server_stop,
                 Some(&server_language),
                 Some(&input_tx),
+                StyleState::default(),
             )
         });
         let mut client = connect(addr);
@@ -533,6 +709,7 @@ mod tests {
                 &server_stop,
                 None,
                 Some(&command_tx),
+                StyleState::default(),
             )
         });
         let mut client = connect(addr);
@@ -555,6 +732,78 @@ mod tests {
                 json!({"type":"translation","enabled":expected})
             );
         }
+        stop.store(true, Ordering::SeqCst);
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn browser_sources_can_read_styles_and_captions_but_cannot_control_the_core() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let (tx, rx) = sync_channel(4);
+        let stop = Arc::new(AtomicBool::new(false));
+        let server_stop = stop.clone();
+        let server = thread::spawn(move || {
+            run_standalone_server(
+                listener,
+                "speech",
+                &rx,
+                &server_stop,
+                None,
+                None,
+                StyleState::default(),
+            )
+        });
+        let browser_source = "https://nowsub.magiconch.com";
+        let mut native = connect(addr);
+        let mut web = connect_request(addr, Some(browser_source), None).unwrap();
+        assert_eq!(receive(&mut web)["data"]["size"], 50.0);
+        for (origin, host) in [
+            (Some("https://nowsub.magiconch.com.evil.test"), None),
+            (None, Some("not-loopback.test")),
+        ] {
+            let error = connect_request(addr, origin, host).unwrap_err();
+            assert!(matches!(error, Error::Http(response) if response.status().as_u16() == 403));
+        }
+        for request in [
+            r#"{"type":"set_style","data":{"size":90}}"#,
+            r#"{"type":"get_style"}"#,
+        ] {
+            web.send(Message::Text(request.into())).unwrap();
+        }
+        assert_eq!(receive(&mut web)["data"]["size"], 50.0);
+
+        native
+            .send(Message::Text(
+                r#"{"type":"set_style","data":{"size":80}}"#.into(),
+            ))
+            .unwrap();
+        assert_eq!(receive(&mut native)["data"]["size"], 80.0);
+        assert_eq!(receive(&mut web)["data"]["size"], 80.0);
+
+        let handle = make_handle(tx);
+        handle.send(caption("字幕"), None);
+        let active = receive(&mut web);
+        assert_eq!(active["data"]["text"], "字幕");
+        let mut embedded = connect_request(addr, Some("https://app.nowsub.invalid"), None).unwrap();
+        assert_eq!(receive(&mut embedded)["data"]["size"], 80.0);
+        assert_eq!(receive(&mut embedded), active);
+
+        assert_eq!(receive(&mut native), active);
+        native
+            .send(Message::Text(
+                r#"{"type":"set_style","data":{"hold":0.5}}"#.into(),
+            ))
+            .unwrap();
+        assert_eq!(receive(&mut native)["data"]["hold"], 0.5);
+        thread::sleep(Duration::from_millis(550));
+        let mut reopened = connect(addr);
+        reopened
+            .send(Message::Text(r#"{"type":"get_style"}"#.into()))
+            .unwrap();
+        assert_eq!(receive(&mut reopened)["type"], "style");
+
         stop.store(true, Ordering::SeqCst);
         server.join().unwrap();
     }

@@ -1,90 +1,138 @@
-const canvas = document.querySelector('canvas');
-const context = canvas.getContext('2d', { alpha: true });
-const token = new URLSearchParams(location.hash.slice(1)).get('token');
-const port = new URLSearchParams(location.search).get('port') || '45262';
-const valid = /^[a-f\d]{32}$/i.test(token || '') && /^\d{1,5}$/.test(port) && Number(port) >= 1 && Number(port) <= 65535;
-const endpoint = `127.0.0.1:${Number(port)}`;
-const shadowTravel = 32; // Extra bottom padding reserved in each native caption frame.
-let image, socket, retry, permission;
-let revision = 0;
-let starting = false;
-let closed = false;
+import { captionEndpoint, captionText, defaultStyle, mergeStyle } from './protocol.mjs';
 
-function draw() {
-  const scale = window.devicePixelRatio || 1;
-  const width = Math.round(canvas.clientWidth * scale);
-  const height = Math.round(canvas.clientHeight * scale);
-  if (canvas.width !== width) canvas.width = width;
-  if (canvas.height !== height) canvas.height = height;
-  context.clearRect(0, 0, width, height);
-  if (!image || !width || !height) return;
+const host = location.origin === 'https://app.nowsub.invalid' ? window.nowsub : null;
+const settings = Boolean(host && new URLSearchParams(location.search).get('view') === 'settings');
+document.body.dataset.view = settings ? 'settings' : 'caption';
 
-  const fit = Math.min(scale, width * .92 / image.width, height * .93 / image.height);
-  const imageWidth = Math.round(image.width * fit);
-  const imageHeight = Math.round(image.height * fit);
-  const x = Math.round((width - imageWidth) / 2);
-  const y = Math.round(height * .93) - imageHeight + Math.round(shadowTravel * fit);
-  context.drawImage(image, x, y, imageWidth, imageHeight);
-}
+if (settings) {
+  const { mountSettings } = await import('./settings.mjs');
+  subscribeHost(mountSettings(host));
+} else {
+  const { createRenderer } = await import('./renderer.mjs');
+  const caption = document.querySelector('#caption');
+  caption.hidden = false;
+  const draw = createRenderer(caption);
+  let style = { ...defaultStyle };
+  let text = '';
+  let arrived = 0;
+  let expiry = 0;
+  let persistent = false;
 
-function show(next) {
-  image?.close();
-  image = next;
-  draw();
-}
+  function redraw() {
+    clearTimeout(expiry);
+    const remaining = style.hold * 1000 - (Date.now() - arrived);
+    if (!persistent && remaining <= 0) text = '';
+    draw(text, style);
+    if (text && !persistent) expiry = setTimeout(redraw, Math.max(1, remaining));
+  }
 
-async function receive(event) {
-  const version = ++revision;
-  if (!event.data.size) { show(null); return; }
-  try {
-    const frame = await createImageBitmap(new Blob([event.data], { type: 'image/png' }));
-    if (version === revision) show(frame);
-    else frame.close();
-  } catch {
-    if (version === revision) show(null);
+  function receive(message) {
+    const data = message?.data;
+    if (message?.type === 'style') {
+      style = mergeStyle(style, data);
+      redraw();
+    } else if (message?.type === 'caption') {
+      text = captionText(data);
+      persistent = Boolean(host && data?.demo === true);
+      const timestamp = data?.at ?? message.at;
+      const now = Date.now();
+      arrived = Number.isFinite(timestamp) && timestamp > 0 ? Math.min(now, timestamp) : now;
+      redraw();
+    }
+  }
+
+  new ResizeObserver(redraw).observe(caption);
+  window.addEventListener('resize', redraw);
+  redraw();
+  if (host) {
+    subscribeHost(receive);
+    caption.addEventListener('dblclick', () => host.showSettings?.());
+    window.addEventListener('keydown', event => {
+      if (event.ctrlKey && event.key === ',') {
+        event.preventDefault();
+        void host.showSettings?.();
+      }
+    });
+    if (typeof host.moveWindow === 'function') {
+      caption.addEventListener('pointerdown', event => {
+        if (event.button === 0 && !event.altKey) void host.moveWindow();
+      });
+    }
+  } else {
+    connectSource(receive);
   }
 }
 
-async function start(gesture = false) {
-  if (!valid || closed || socket || starting) return;
-  starting = true;
-  clearTimeout(retry);
-  try {
-    if (permission === undefined) {
-      try {
-        permission = await navigator.permissions.query({ name: 'loopback-network' });
-        permission.addEventListener('change', () => { if (permission.state === 'granted') start(); });
-      } catch { permission = null; }
+function subscribeHost(receive) {
+  const live = new Set();
+  host.subscribe(message => {
+    if (message?.type) live.add(message.type);
+    receive(message);
+  });
+  Promise.resolve(host.getState()).then(snapshot => {
+    if (!Array.isArray(snapshot)) return;
+    for (const message of snapshot) {
+      if (!live.has(message?.type)) receive(message);
     }
-    if (permission && permission.state !== 'granted') {
-      if (!gesture || permission.state === 'denied') return;
-      const response = await fetch(`http://${endpoint}/ready`, { mode: 'cors', targetAddressSpace: 'loopback' });
-      if (!response.ok) return;
-    }
-    if (closed) return;
-    socket = new WebSocket(`ws://${endpoint}/frames?token=${token}`);
-    socket.binaryType = 'blob';
-    socket.addEventListener('message', receive);
-    socket.addEventListener('close', () => {
-      socket = null;
-      ++revision;
-      show(null);
-      if (!closed) retry = setTimeout(start, 1500);
-    });
-  } catch {
-    if (!closed && (!permission || permission.state === 'granted')) retry = setTimeout(start, 1500);
-  } finally { starting = false; }
+  }).catch(error => console.warn('NowSub bridge state:', error));
 }
 
-window.addEventListener('resize', draw);
-window.addEventListener('pointerdown', () => start(true));
-window.addEventListener('keydown', () => start(true));
-window.addEventListener('pagehide', () => {
-  closed = true;
-  clearTimeout(retry);
-  ++revision;
-  socket?.close();
-  show(null);
-});
-draw();
-start();
+function connectSource(receive) {
+  const url = captionEndpoint(location.search);
+  let socket;
+  let timer;
+  let wait = 350;
+  let closed = false;
+  let permission;
+  let permissionChecked = false;
+
+  function start() {
+    clearTimeout(timer);
+    if (closed || socket || permission?.state === 'denied') return;
+    try {
+      socket = new WebSocket(url);
+    } catch {
+      schedule();
+      return;
+    }
+    socket.addEventListener('open', () => { wait = 350; });
+    socket.addEventListener('message', event => {
+      if (typeof event.data !== 'string') return;
+      try { receive(JSON.parse(event.data)); } catch { /* 忽略非字幕协议消息。 */ }
+    });
+    socket.addEventListener('close', () => {
+      socket = null;
+      receive({ type: 'caption', data: { text: '' } });
+      schedule();
+    });
+  }
+
+  function schedule() {
+    if (closed || permission?.state === 'denied') return;
+    timer = setTimeout(start, wait);
+    wait = Math.min(wait * 2, 2500);
+    if (permissionChecked || !navigator.permissions) return;
+    permissionChecked = true;
+    void navigator.permissions.query({ name: 'loopback-network' }).then(state => {
+      if (closed) return;
+      permission = state;
+      permission.addEventListener('change', () => {
+        if (permission.state === 'granted') start();
+      });
+    }).catch(() => {});
+  }
+
+  window.addEventListener('pointerdown', start);
+  window.addEventListener('keydown', start);
+  window.addEventListener('pagehide', () => {
+    closed = true;
+    clearTimeout(timer);
+    socket?.close();
+  });
+  window.addEventListener('pageshow', event => {
+    if (!event.persisted) return;
+    closed = false;
+    start();
+  });
+  start();
+}

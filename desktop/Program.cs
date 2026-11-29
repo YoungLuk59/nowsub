@@ -7,16 +7,11 @@ using System.Net;
 using System.Net.Http;
 using System.Net.Sockets;
 using System.Net.WebSockets;
-using System.Reflection;
 using System.Text;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
-using System.Windows.Markup;
-using System.Windows.Media;
-using System.Windows.Media.Imaging;
 
 namespace NowSub.Desktop
 {
@@ -30,16 +25,13 @@ namespace NowSub.Desktop
             {
                 try
                 {
-                    CheckFrames();
-                    CheckTheme();
-                    CheckPanelLayout();
+                    CheckWebAssets();
                     CheckStatePaths();
                     using (var trayIcon = DesktopTray.LoadIcon())
                         if (trayIcon.Width != 16 || trayIcon.Height != 16)
                             throw new InvalidOperationException("Incorrect tray icon size.");
-                    CheckSource().GetAwaiter().GetResult();
                     CheckConnection().GetAwaiter().GetResult();
-                    File.WriteAllText(args[1], "原生控件模板、字幕渲染、PNG Alpha、官网网页源及识别语言 WebSocket 验证通过。");
+                    File.WriteAllText(args[1], "WebView2 页面资源、像素托盘图标、官网网页源地址和 WebSocket 转发验证通过。");
                     return 0;
                 }
                 catch (Exception error)
@@ -62,22 +54,14 @@ namespace NowSub.Desktop
                     ShowError("请在 --ws 后填写有效的 WebSocket 地址。");
                     return 1;
                 }
-                int sourceOption = Array.IndexOf(args, "--source-port");
-                ushort sourcePort = 45262;
-                if (sourceOption >= 0 && (!UInt16.TryParse(args.Skip(sourceOption + 1).FirstOrDefault(), out sourcePort) || sourcePort == 0))
-                {
-                    ShowError("请在 --source-port 后填写有效的端口。");
-                    return 1;
-                }
                 bool demo = args.Contains("--demo");
-                using var server = new SourceServer(sourcePort, SourceServer.LoadToken());
                 string pcm = ReadOption(args, "--pcm-shared");
                 Func<Action<string>, CancellationToken, Task<Process>> worker = wsOption < 0 && !demo
                     ? (report, stop) => StartLocalCore(api.Port, pcm, report, stop) : null;
                 var app = new Application();
                 bool hostInput = args.Contains("--host-input");
                 bool standalone = !demo && !hostInput;
-                var preview = new PreviewWindow(server, api, demo, hostInput, worker, standalone);
+                var preview = new PreviewWindow(api, demo, hostInput, worker, standalone);
                 if (!standalone) return app.Run(preview);
 
                 app.MainWindow = preview;
@@ -88,7 +72,7 @@ namespace NowSub.Desktop
             }
             catch (HttpListenerException error)
             {
-                ShowError("无法启动字幕网页源。\n" + error.Message);
+                ShowError("无法初始化 NowSub。\n" + error.Message);
                 return 1;
             }
             catch (FileNotFoundException error)
@@ -185,88 +169,16 @@ namespace NowSub.Desktop
             return Process.Start(info);
         }
 
-        private static void CheckFrames()
+        private static void CheckWebAssets()
         {
-            const string line = "声音所至，字幕即现。";
-            var settings = new CaptionSettings();
-            RenderTargetBitmap preview = CaptionFrame.Draw(line, settings);
-            byte[] png = CaptionFrame.EncodePng(preview);
-
-            CheckAlpha(preview, png, Colors.White, Colors.Black);
-            settings.TextColor = Color.FromRgb(250, 201, 80);
-            settings.OutlineColor = Color.FromRgb(30, 64, 120);
-            var coloured = CaptionFrame.Draw(line, settings);
-            CheckAlpha(coloured, CaptionFrame.EncodePng(coloured), settings.TextColor, settings.OutlineColor);
-
-            settings.TextColor = Colors.White;
-            settings.OutlineColor = Colors.Black;
-            settings.ShadowDistance = CaptionFrame.ShadowTravel;
-            RenderTargetBitmap distantShadow = CaptionFrame.Draw(line, settings);
-            if (distantShadow.PixelWidth != preview.PixelWidth || distantShadow.PixelHeight != preview.PixelHeight
-                || png.SequenceEqual(CaptionFrame.EncodePng(distantShadow)))
-                throw new InvalidOperationException("Shadow distance moved the caption frame or failed to change the shadow.");
-            settings.Outline = 1;
-            if (png.SequenceEqual(CaptionFrame.EncodePng(CaptionFrame.Draw(line, settings))))
-                throw new InvalidOperationException("The outline setting did not change the frame.");
-            settings.Size = 80;
-            if (CaptionFrame.Draw(line, settings).Height <= preview.Height)
-                throw new InvalidOperationException("The font size setting did not change the frame dimensions.");
-
-            settings.Shadow = 0;
-            settings.Size = 50;
-            settings.Outline = 8;
-            if (png.SequenceEqual(CaptionFrame.EncodePng(CaptionFrame.Draw(line, settings))))
-                throw new InvalidOperationException("The shadow setting did not change the frame.");
-        }
-
-        private static void CheckAlpha(RenderTargetBitmap preview, byte[] png, Color fill, Color stroke)
-        {
-            using var stream = new MemoryStream(png);
-            BitmapFrame decoded = BitmapFrame.Create(stream);
-            var straight = new FormatConvertedBitmap(decoded, PixelFormats.Bgra32, null, 0);
-            byte[] pixels = new byte[straight.PixelWidth * straight.PixelHeight * 4];
-            straight.CopyPixels(pixels, straight.PixelWidth * 4, 0);
-            bool clear = false;
-            bool semi = false;
-            bool opaqueFill = false;
-            bool opaqueStroke = false;
-            for (int i = 0; i < pixels.Length; i += 4)
-            {
-                int alpha = pixels[i + 3];
-                clear |= alpha == 0;
-                opaqueFill |= alpha == 255 && pixels[i] == fill.B && pixels[i + 1] == fill.G && pixels[i + 2] == fill.R;
-                opaqueStroke |= alpha == 255 && pixels[i] == stroke.B && pixels[i + 1] == stroke.G && pixels[i + 2] == stroke.R;
-                semi |= alpha > 0 && alpha < 255;
-            }
-            if (!clear || !semi || !opaqueFill || !opaqueStroke) throw new InvalidOperationException("Missing transparent, antialiased, text or outline pixels.");
-
-            var premultiplied = new FormatConvertedBitmap(decoded, PixelFormats.Pbgra32, null, 0);
-            var original = new byte[pixels.Length];
-            var roundTrip = new byte[pixels.Length];
-            preview.CopyPixels(original, preview.PixelWidth * 4, 0);
-            premultiplied.CopyPixels(roundTrip, preview.PixelWidth * 4, 0);
-            for (int i = 0; i < original.Length; i++)
-            {
-                int difference = Math.Abs(original[i] - roundTrip[i]);
-                if (difference > (i % 4 == 3 ? 0 : 1)) throw new InvalidOperationException("The canvas frame differs from the native pixel encoding.");
-            }
-
-        }
-
-        private static void CheckTheme()
-        {
-            using Stream theme = Assembly.GetExecutingAssembly().GetManifestResourceStream("SubtitleTheme");
-            var styles = (ResourceDictionary)XamlReader.Load(theme);
-            var slider = new Slider { Style = (Style)styles["PanelRange"], Minimum = 12, Maximum = 150, Value = 50 };
-            var button = new Button { Style = (Style)styles["PanelButton"] };
-            slider.ApplyTemplate();
-            button.ApplyTemplate();
-            slider.Measure(new Size(240, 36));
-            slider.Arrange(new Rect(0, 0, 240, 36));
-            if (!(slider.Template.FindName("PART_Track", slider) is Track track) || track.Value != 50 || track.Minimum != 12)
-                throw new InvalidOperationException("The native range theme did not bind its track to the Slider.");
-            if (!(button.Template.FindName("Face", button) is Border))
-                throw new InvalidOperationException("The panel action did not load its theme.");
+            using var html = DesktopWeb.OpenAsset("/index.html");
+            if (html == null || DesktopWeb.OpenAsset("/../index.html") != null)
+                throw new InvalidOperationException("Incorrect bundled WebView2 resources.");
+            var api = new Uri("ws://127.0.0.1:45261/v1/captions?secret=local-only");
+            const string query = "?api=ws%3A%2F%2F127.0.0.1%3A45261%2Fv1%2Fcaptions&port=45261";
+            if (DesktopWeb.PublicAddress(api) != DesktopWeb.SourceOrigin + "/" + query ||
+                DesktopWeb.PublicAddress(api, docs: true) != DesktopWeb.SourceOrigin + "/api.html" + query)
+                throw new InvalidOperationException("Incorrect subtitle website links.");
         }
 
         private static int FreePort()
@@ -276,15 +188,6 @@ namespace NowSub.Desktop
             return ((IPEndPoint)reservation.LocalEndpoint).Port;
         }
 
-        private static void CheckPanelLayout()
-        {
-            using var server = new SourceServer(FreePort());
-            var preview = new PreviewWindow(server, new Uri("ws://127.0.0.1:45261/v1/captions"), true);
-            Size settings = preview.MeasureSettings();
-            if (preview.Width != 900 || preview.Height != 300 || settings.Width > preview.Width || settings.Height + 10 > preview.Height)
-                throw new InvalidOperationException("Settings do not fit the 900 × 300 preview: " + settings);
-        }
-
         private static void CheckStatePaths()
         {
             string runtime = Path.Combine(Path.GetTempPath(), "portable");
@@ -292,57 +195,6 @@ namespace NowSub.Desktop
             if (AppPaths.StateFor(Path.Combine(runtime, "nowsub.exe"), runtime, user) != Path.Combine(user, "NowSub") ||
                 AppPaths.StateFor(Path.Combine(runtime, "NowSub-v0.1.2-portable.exe"), runtime, user) != Path.Combine(runtime, "nowsub-data"))
                 throw new InvalidOperationException("Incorrect installed or portable state directory.");
-        }
-
-        private static async Task CheckSource()
-        {
-            int port = FreePort();
-            using var server = new SourceServer(port);
-            using var client = new HttpClient { BaseAddress = new Uri(server.Address) };
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(8));
-            using var ready = new HttpRequestMessage(HttpMethod.Options, "ready");
-            ready.Headers.Add("Origin", SourceServer.OfficialOrigin);
-            using HttpResponseMessage response = await client.SendAsync(ready, timeout.Token);
-            if (response.StatusCode != HttpStatusCode.NoContent || response.Headers.GetValues("Access-Control-Allow-Origin").Single() != SourceServer.OfficialOrigin)
-                throw new InvalidOperationException("Missing official-origin loopback permission response.");
-
-            var api = new Uri("ws://127.0.0.1:24680/speech?secret=local-only");
-            string query = "?api=" + Uri.EscapeDataString("ws://127.0.0.1:24680/speech") + "&apiPort=24680&port=" + port;
-            var address = new Uri(server.SourceAddress(api));
-            var help = new Uri(server.ApiDocumentationAddress(api));
-            if (address.GetLeftPart(UriPartial.Path) != SourceServer.OfficialOrigin + "/source/subtitle/" || address.Query != query
-                || help.GetLeftPart(UriPartial.Path) != SourceServer.OfficialOrigin + "/source/subtitle/help/" || help.Query != query || help.Fragment.Length != 0)
-                throw new InvalidOperationException("Incorrect subtitle browser-source URL.");
-            var frames = new Uri("ws://127.0.0.1:" + port + "/frames?" + address.Fragment.Substring(1));
-            await CheckRejectedSource(frames, "https://example.org", timeout.Token);
-            await CheckRejectedSource(new Uri("ws://127.0.0.1:" + port + "/frames?token=wrong"), SourceServer.OfficialOrigin, timeout.Token);
-
-            server.Publish(new byte[] { 0, 25, 255 });
-            using var source = new ClientWebSocket();
-            source.Options.SetRequestHeader("Origin", SourceServer.OfficialOrigin);
-            await source.ConnectAsync(frames, timeout.Token);
-            await CheckSourceFrame(source, new byte[] { 0, 25, 255 }, timeout.Token);
-            server.Publish(new byte[] { 128 });
-            await CheckSourceFrame(source, new byte[] { 128 }, timeout.Token);
-            server.Publish(null);
-            await CheckSourceFrame(source, Array.Empty<byte>(), timeout.Token);
-        }
-
-        private static async Task CheckRejectedSource(Uri frames, string origin, CancellationToken stop)
-        {
-            using var source = new ClientWebSocket();
-            source.Options.SetRequestHeader("Origin", origin);
-            try { await source.ConnectAsync(frames, stop); }
-            catch (WebSocketException) { return; }
-            throw new InvalidOperationException("Unauthorized subtitle source connected.");
-        }
-
-        private static async Task CheckSourceFrame(WebSocket socket, byte[] expected, CancellationToken stop)
-        {
-            var bytes = new byte[32];
-            WebSocketReceiveResult frame = await socket.ReceiveAsync(new ArraySegment<byte>(bytes), stop);
-            if (frame.MessageType != WebSocketMessageType.Binary || !frame.EndOfMessage || !bytes.AsSpan(0, frame.Count).SequenceEqual(expected))
-                throw new InvalidOperationException("Incorrect subtitle browser-source frame.");
         }
 
         private static async Task CheckConnection()
@@ -355,8 +207,10 @@ namespace NowSub.Desktop
             var received = new TaskCompletionSource<CaptionData>(TaskCreationOptions.RunContinuationsAsynchronously);
             var applied = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
             var devices = new TaskCompletionSource<CaptionMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var style = new TaskCompletionSource<JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);
             using var connection = new CaptionConnection(new Uri("ws://127.0.0.1:" + port + "/"), "auto",
-                _ => { }, data => received.TrySetResult(data), language => applied.TrySetResult(language), inputs => devices.TrySetResult(inputs));
+                _ => { }, data => received.TrySetResult(data), language => applied.TrySetResult(language), inputs => devices.TrySetResult(inputs),
+                envelope: message => { if (message.GetProperty("type").GetString() == "style") style.TrySetResult(message); });
             connection.RequestInputs("1:0");
             connection.RequestInputs();
             HttpListenerContext context = await listener.GetContextAsync().WaitAsync(timeout.Token);
@@ -376,6 +230,12 @@ namespace NowSub.Desktop
             await socket.SendAsync(new ArraySegment<byte>(inputs), WebSocketMessageType.Text, true, timeout.Token);
             if ((await devices.Task.WaitAsync(timeout.Token)).devices.Single().name != "Test mic")
                 throw new InvalidOperationException("The input device list was not received.");
+            connection.SetStyle(JsonSerializer.SerializeToElement(new { outline = 12 }));
+            await CheckRequest(socket, "{\"type\":\"set_style\",\"data\":{\"outline\":12}}", timeout.Token);
+            byte[] styleAck = Encoding.UTF8.GetBytes("{\"type\":\"style\",\"data\":{\"outline\":12,\"font\":null}}");
+            await socket.SendAsync(new ArraySegment<byte>(styleAck), WebSocketMessageType.Text, true, timeout.Token);
+            if ((await style.Task.WaitAsync(timeout.Token)).GetProperty("data").GetProperty("outline").GetInt32() != 12)
+                throw new InvalidOperationException("The WebSocket style was not forwarded.");
             string payload = "{\"type\":\"caption\",\"channel\":\"speech\",\"data\":{\"text\":\"字幕测试\",\"lang\":\"zh\"}}";
             byte[] data = Encoding.UTF8.GetBytes(payload);
             await socket.SendAsync(new ArraySegment<byte>(data, 0, 35), WebSocketMessageType.Text, false, timeout.Token);

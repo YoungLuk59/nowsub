@@ -1,10 +1,10 @@
 # NowSub
 
-NowSub 是 Windows 本机实时字幕工具。桌面版可选择系统输入设备，声核 FX 可从宿主通道接收音频，两者调用同一套识别核心和模型文件。字幕可显示在桌面透明窗口，也可通过网页源放入 OBS。
+NowSub 是 Windows 本机实时字幕工具。桌面版可选择系统输入设备，声核 FX 可从宿主通道接收音频，两者调用同一套识别核心和模型文件。桌面透明窗口与 OBS 网页源共用一份字幕画布，设置会实时同步。
 
 ## 从源码开始
 
-需要 Windows x64、MSVC、Rust、.NET 8 SDK 和 CMake。默认构建桌面端、核心和模块。加 `-Fx` 时同时构建声核适配器。
+需要 Windows x64、MSVC、Rust、.NET 8 SDK 和 CMake。桌面界面使用系统的 Microsoft Edge WebView2 Runtime。默认构建桌面端、核心和模块。加 `-Fx` 时同时构建声核适配器。
 
 ```powershell
 pwsh -File scripts/build.ps1
@@ -17,7 +17,7 @@ pwsh -File scripts/build.ps1 -Fx -Volcengine -Models '模型目录'
 
 独立版默认驻留托盘。左键切换字幕窗，右键可以打开独立设置窗或退出。隐藏字幕窗时仍可使用网页源。
 
-声核 FX 默认从 `%LOCALAPPDATA%\NowSub\runtime` 查找安装版。也可以在启动声核前用 `NOWSUB_HOME` 指定便携版所在目录。将 `dist/NowSub-v0.1.5.fx.audcore` 加入声核通道，再点「打开实时字幕」。FX 原样传递宿主音频。
+声核 FX 默认从 `%LOCALAPPDATA%\NowSub\runtime` 查找安装版。也可以在启动声核前用 `NOWSUB_HOME` 指定便携版所在目录。将 `dist/NowSub-v0.1.6.fx.audcore` 加入声核通道，再点「打开实时字幕」。FX 原样传递宿主音频。
 
 开启「实时翻译」后，按实际识别语言启用中→日、日→中或粤→普通话。部署本机翻译运行组件和配置模型下载镜像的方法见[本地模型](docs/models.md)。
 
@@ -43,9 +43,9 @@ pwsh -File scripts/build.ps1 -Fx -Volcengine -Models '模型目录'
 | `recognizers/sensevoice` | `sensevoice.asr.nowsub` 识别实现 |
 | `recognizers/volcengine` | `volcengine.asr.nowsub` 云端识别实现 |
 | `translations/local` | `local.tr.nowsub` 本机翻译适配器 |
-| `desktop` | 原生字幕、设备选择和设置 |
+| `desktop` | 托盘、窗口、WebView2 宿主和系统操作 |
 | `audcore-fx` | 声核通道适配器与运行时发现 |
-| `web` | 透明字幕网页源 |
+| `web` | 桌面设置、透明字幕画布和网页源 |
 
 `.in.nowsub`、`.asr.nowsub`、`.tr.nowsub` 是 NowSub 原生模块。第一版提供翻译接口，具体翻译引擎可单独接入。每个取音会话独立运行，模型文件可以由多个会话复用。
 

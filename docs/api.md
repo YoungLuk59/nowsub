@@ -1,12 +1,21 @@
 # 字幕 WebSocket API v1
 
-默认端点为 `ws://127.0.0.1:45261/v1/captions`。核心仅监听本机回环。用 `--port` 指定端口。该端点供本机原生程序、脚本和其他客户端连接，网页捕获通过独立的透明字幕网页源。
+默认端点为 `ws://127.0.0.1:45261/v1/captions`，核心启动后即可连接。用 `--port` 指定端口。监听范围为本机回环，连接无需 Token。网页源与本机客户端使用同一个端点。浏览器来源 `https://nowsub.magiconch.com` 可读取字幕和样式。本机程序可以发控制消息。
 
 连接后接收 UTF-8 JSON 文本帧。`channel` 默认是 `speech`。`final` 为 `false` 时，字幕会在后续帧中更新。正式结果可携带 Unix 毫秒时间 `t0` 和时长 `dur`。
 
 ```json
-{"type":"caption","channel":"speech","data":{"text":"你好","lang":"zh","final":false}}
+{"type":"caption","channel":"speech","data":{"text":"你好","lang":"zh","final":false,"at":1795913095000}}
 ```
+
+`at` 是发布字幕时的 Unix 毫秒时间，可用于同步停留时长。连接建立时先推送样式快照，然后在有未过期字幕时补发该字幕。样式变化会主动推送。
+
+```json
+{"type":"style","data":{"font":null,"size":50,"hold":4,"outline":8,"shadow":55,"blur":5,"distance":3,"textColor":"#ffffff","outlineColor":"#000000"}}
+{"type":"set_style","data":{"size":64,"textColor":"#fff0cf"}}
+```
+
+字号、描边、模糊和投影距离使用像素。停留使用秒，投影浓度使用百分比。发送 `{"type":"get_style"}` 可以读取当前样式。
 
 以 `--live-language` 启动时，可以发送语言设置。支持 `auto`、`zh`、`ja`、`yue`、`en`、`ko`。返回同一语言表示已经应用。启用翻译模块时，字幕数据额外包含 `translation`，其中有 `text` 和翻译后的 `lang`。
 
@@ -29,3 +38,17 @@
 {"type":"set_translation","enabled":true}
 {"type":"translation","enabled":true}
 ```
+
+## 框内 API
+
+内置页面可从 `window.nowsub.getState()` 取得消息数组，再用 `window.nowsub.subscribe(callback)` 接收变化。订阅函数返回取消订阅的方法。网页源直接连接 WebSocket。
+
+```js
+const state = await window.nowsub.getState();
+const unsubscribe = window.nowsub.subscribe(message => console.log(message.type));
+await window.nowsub.setStyle({ size: 64 });
+// 窗体卸载时结束订阅。
+unsubscribe();
+```
+
+设置页使用 `setLanguage(lang)`、`getInputs()`、`setInput(id)` 和 `setTranslation(enabled)` 管理识别与翻译。窗口与网页源操作使用 `showSettings()`、`hideWindow()`、`copySource()` 和 `openApiDocs()`。

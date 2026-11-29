@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Net.WebSockets;
 using System.Text.Json;
@@ -44,12 +45,14 @@ namespace NowSub.Desktop
         private int listInputs;
         private int disposed;
         private int requestedTranslation = -1;
+        private readonly object styleLock = new();
+        private readonly Dictionary<string, JsonElement> style = new();
 
         public CaptionConnection(Uri address, string language, Action<string> status, Action<CaptionData> caption, Action<string> applied,
-            Action<CaptionMessage> inputs = null, Action<CaptionMessage> translation = null)
+            Action<CaptionMessage> inputs = null, Action<CaptionMessage> translation = null, Action<JsonElement> envelope = null)
         {
             requestedLanguage = language;
-            running = Task.Run(() => Listen(address, status, caption, applied, inputs, translation, stop.Token));
+            running = Task.Run(() => Listen(address, status, caption, applied, inputs, translation, envelope, stop.Token));
         }
 
         public void RequestInputs(string id = null)
@@ -68,6 +71,15 @@ namespace NowSub.Desktop
         public void SetTranslation(bool enabled)
         {
             Volatile.Write(ref requestedTranslation, enabled ? 1 : 0);
+            changed.Writer.TryWrite(true);
+        }
+
+        public void SetStyle(JsonElement patch)
+        {
+            lock (styleLock)
+            {
+                foreach (JsonProperty property in patch.EnumerateObject()) style[property.Name] = property.Value.Clone();
+            }
             changed.Writer.TryWrite(true);
         }
 
@@ -99,11 +111,31 @@ namespace NowSub.Desktop
                     await socket.SendAsync(new ArraySegment<byte>(command), WebSocketMessageType.Text, true, session);
                     translationSent = translate;
                 }
+                Dictionary<string, JsonElement> pendingStyle = null;
+                lock (styleLock)
+                {
+                    if (style.Count != 0)
+                    {
+                        pendingStyle = new(style);
+                        style.Clear();
+                    }
+                }
+                if (pendingStyle != null)
+                {
+                    byte[] styleCommand = JsonSerializer.SerializeToUtf8Bytes(new { type = "set_style", data = pendingStyle });
+                    try { await socket.SendAsync(new ArraySegment<byte>(styleCommand), WebSocketMessageType.Text, true, session); }
+                    catch
+                    {
+                        lock (styleLock)
+                            foreach (var item in pendingStyle) style.TryAdd(item.Key, item.Value);
+                        throw;
+                    }
+                }
             } while (await changed.Reader.ReadAsync(session));
         }
 
         private async Task Listen(Uri address, Action<string> status, Action<CaptionData> caption, Action<string> applied,
-            Action<CaptionMessage> inputs, Action<CaptionMessage> translation, CancellationToken stop)
+            Action<CaptionMessage> inputs, Action<CaptionMessage> translation, Action<JsonElement> envelope, CancellationToken stop)
         {
             try
             {
@@ -119,7 +151,7 @@ namespace NowSub.Desktop
                             await socket.ConnectAsync(address, connecting.Token);
                             status("已连接");
                             using var session = CancellationTokenSource.CreateLinkedTokenSource(stop);
-                            Task read = ReadFrames(socket, caption, applied, inputs, translation, session.Token);
+                            Task read = ReadFrames(socket, caption, applied, inputs, translation, envelope, session.Token);
                             Task write = WriteCommands(socket, session.Token);
                             await Task.WhenAny(read, write);
                             session.Cancel();
@@ -138,7 +170,7 @@ namespace NowSub.Desktop
         }
 
         private static async Task ReadFrames(ClientWebSocket socket, Action<CaptionData> caption, Action<string> applied,
-            Action<CaptionMessage> inputs, Action<CaptionMessage> translation, CancellationToken stop)
+            Action<CaptionMessage> inputs, Action<CaptionMessage> translation, Action<JsonElement> envelope, CancellationToken stop)
         {
             var bytes = new byte[4096];
             var options = new JsonSerializerOptions { MaxDepth = 16 };
@@ -153,12 +185,24 @@ namespace NowSub.Desktop
                     message.Write(bytes, 0, frame.Count);
                     if (!frame.EndOfMessage) continue;
                     CaptionMessage item = null;
-                    try { item = JsonSerializer.Deserialize<CaptionMessage>(message.GetBuffer().AsSpan(0, (int)message.Length), options); }
+                    try
+                    {
+                        using var json = JsonDocument.Parse(message.GetBuffer().AsMemory(0, (int)message.Length),
+                            new JsonDocumentOptions { MaxDepth = 16 });
+                        if (json.RootElement.ValueKind == JsonValueKind.Object &&
+                            json.RootElement.TryGetProperty("type", out var type) && type.ValueKind == JsonValueKind.String)
+                        {
+                            envelope?.Invoke(json.RootElement.Clone());
+                            // 样式的 data 是开放对象，及早跳过字幕消息的旧类型投影。
+                            if (type.GetString() is "caption" or "language" or "inputs" or "translation")
+                                item = json.RootElement.Deserialize<CaptionMessage>(options);
+                        }
+                    }
                     catch (JsonException) { }
                     message.SetLength(0);
                     if (item != null && item.type == "caption" && item.channel == "speech" && item.data != null
-                        && !String.IsNullOrWhiteSpace(item.data.text)) caption(item.data);
-                    if (item?.type == "language") applied(item.lang);
+                        && !String.IsNullOrWhiteSpace(item.data.text)) caption?.Invoke(item.data);
+                    if (item?.type == "language") applied?.Invoke(item.lang);
                     if (item?.type == "inputs") inputs?.Invoke(item);
                     if (item?.type == "translation") translation?.Invoke(item);
                 }

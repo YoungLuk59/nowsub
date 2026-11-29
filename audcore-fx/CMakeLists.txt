@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(NowSubAudcoreFX VERSION 0.1.5 LANGUAGES CXX)
+project(NowSubAudcoreFX VERSION 0.1.6 LANGUAGES CXX)
 
 add_library(NowSubFx SHARED Rack.cpp)
 target_compile_features(NowSubFx PRIVATE cxx_std_17)
