@@ -3,7 +3,7 @@ name = "nowsub-core"
 version = "0.1.0"
 edition = "2021"
 description = "NowSub local caption service"
-license = "MIT"
+license = "Apache-2.0"
 
 [[bin]]
 name = "nowsub-core"

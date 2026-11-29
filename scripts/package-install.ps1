@@ -24,6 +24,7 @@ $files = [ordered]@{
     'modules/pcm.in.nowsub' = Join-Path $RuntimeDirectory 'modules/pcm.in.nowsub'
     'modules/sensevoice.asr.nowsub' = Join-Path $RuntimeDirectory 'modules/sensevoice.asr.nowsub'
     'LICENSE' = Join-Path $root 'LICENSE'
+    'NOTICE' = Join-Path $root 'NOTICE'
 }
 foreach ($file in Get-ChildItem -LiteralPath (Join-Path $RuntimeDirectory 'modules') -File) {
     if ($file.Name -match '^[a-z0-9][a-z0-9_-]*\.(in|asr|tr)\.nowsub$') {

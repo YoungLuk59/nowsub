@@ -51,4 +51,4 @@ pwsh -File scripts/build.ps1 -Fx -Volcengine -Models '模型目录'
 
 `.in.nowsub`、`.asr.nowsub`、`.tr.nowsub` 是 NowSub 原生模块。第一版提供翻译接口，具体翻译引擎可单独接入。每个取音会话独立运行，模型文件可以由多个会话复用。
 
-[字幕 API](docs/api.md) · [模块开发](docs/modules.md) · [贡献指南](CONTRIBUTING.md) · [MIT 许可](LICENSE) · [第三方来源与模型](THIRD-PARTY.md)
+[字幕 API](docs/api.md) · [模块开发](docs/modules.md) · [贡献指南](CONTRIBUTING.md) · [Apache-2.0 许可](LICENSE) · [第三方来源与模型](THIRD-PARTY.md)
