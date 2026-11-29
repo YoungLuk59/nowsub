@@ -1,8 +1,16 @@
 use crate::{cli::Args, modules};
 use anyhow::{ensure, Result};
 use libloading::Library;
-use nowsub_module_api::{AudioChunk, Block, Bytes, Handle, InputApi};
-use std::{mem::MaybeUninit, slice, sync::mpsc::RecvTimeoutError, time::Duration};
+use nowsub_module_api::{AudioChunk, Block, Bytes, Handle, InputApi, InputWatchApi, ABI};
+use std::{
+    mem::{size_of, MaybeUninit},
+    slice,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc::RecvTimeoutError,
+    },
+    time::Duration,
+};
 
 pub struct InputModule {
     _library: Library,
@@ -15,6 +23,25 @@ pub struct AudioStream<'a> {
     pub name: String,
 }
 
+pub struct InputWatch<'a> {
+    _module: &'a InputModule,
+    api: &'a InputWatchApi,
+    raw: Handle,
+    changed: Box<AtomicBool>,
+}
+
+impl InputWatch<'_> {
+    pub fn take_changed(&self) -> bool {
+        self.changed.swap(false, Ordering::AcqRel)
+    }
+}
+
+impl Drop for InputWatch<'_> {
+    fn drop(&mut self) {
+        unsafe { (self.api.close)(self.raw) }
+    }
+}
+
 impl InputModule {
     pub fn load(args: &Args) -> Result<Self> {
         let name = args
@@ -25,8 +52,39 @@ impl InputModule {
             } else {
                 "device"
             });
+        Self::load_named(args, name)
+    }
+
+    pub fn load_named(args: &Args, name: &str) -> Result<Self> {
         let (_library, api) = unsafe { modules::load(args, name, "in", b"nowsub_input_v1\0") }?;
         Ok(Self { _library, api })
+    }
+
+    pub fn watch(&self) -> Option<InputWatch<'_>> {
+        unsafe extern "C" fn notify(context: Handle) {
+            (&*context.cast::<AtomicBool>()).store(true, Ordering::Release);
+        }
+        unsafe {
+            let entry = self
+                ._library
+                .get::<unsafe extern "C" fn() -> *const InputWatchApi>(b"nowsub_input_watch_v1\0")
+                .ok()?;
+            let api = entry().as_ref()?;
+            if api.size < size_of::<InputWatchApi>() || api.abi != ABI {
+                return None;
+            }
+            let mut changed = Box::new(AtomicBool::new(false));
+            let raw = (api.open)(notify, (&mut *changed as *mut AtomicBool).cast());
+            if raw.is_null() {
+                return None;
+            }
+            Some(InputWatch {
+                _module: self,
+                api,
+                raw,
+                changed,
+            })
+        }
     }
 
     pub fn selectable(&self) -> bool {

@@ -11,6 +11,7 @@ pub type Emit = unsafe extern "C" fn(Handle, Bytes);
 pub type Device = unsafe extern "C" fn(Handle, Bytes, Bytes);
 pub type Open = unsafe extern "C" fn(Bytes) -> Handle;
 pub type Close = unsafe extern "C" fn(Handle);
+pub type Changed = unsafe extern "C" fn(Handle);
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -53,6 +54,15 @@ pub struct InputApi {
     pub close: Close,
     pub name: unsafe extern "C" fn(Handle, Emit, Handle),
     pub read: unsafe extern "C" fn(Handle, u32, *mut Block) -> i32,
+}
+
+/// 可选发现接口，由 nowsub_input_watch_v1 返回，关闭时等待最后一个回调结束。
+#[repr(C)]
+pub struct InputWatchApi {
+    pub size: usize,
+    pub abi: u32,
+    pub open: unsafe extern "C" fn(Changed, Handle) -> Handle,
+    pub close: Close,
 }
 
 #[repr(C)]

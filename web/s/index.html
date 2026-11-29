@@ -56,10 +56,10 @@
         <section class="recognition" id="page-translation" aria-label="实时翻译" hidden>
           <fieldset id="translation" aria-label="翻译方向">
             <div class="languages">
-              <label><input type="radio" name="translation" value="off" checked><span>不翻译</span></label>
-              <label><input type="radio" name="translation" value="yue-zh"><span>粤语 → 中文</span></label>
-              <label><input type="radio" name="translation" value="zh-ja"><span>中文 → 日语</span></label>
-              <label><input type="radio" name="translation" value="ja-zh"><span>日语 → 中文</span></label>
+              <label><input type="checkbox" name="translation" value="off" checked><span>不翻译</span></label>
+              <label><input type="checkbox" name="translation" value="yue-zh"><span>粤语 → 中文</span></label>
+              <label><input type="checkbox" name="translation" value="zh-ja"><span>中文 → 日语</span></label>
+              <label><input type="checkbox" name="translation" value="ja-zh"><span>日语 → 中文</span></label>
             </div>
           </fieldset>
         </section>
@@ -83,6 +83,16 @@
               </div>
             </fieldset>
           </section>
+          </div>
+        </section>
+        <section class="component-page" id="page-skins" aria-label="皮肤" hidden>
+          <div class="component-controls">
+            <div class="section-heading">
+              <h2>已安装</h2>
+              <button type="button" id="import-skin">导入皮肤</button>
+            </div>
+            <div id="skin-list" class="skin-list"></div>
+            <div id="skin-fields" class="skin-fields" hidden></div>
           <section class="appearance" aria-labelledby="appearance-title">
           <h2 id="appearance-title">字幕样式</h2>
           <label class="font-row" for="font">
@@ -108,16 +118,6 @@
             <label>描边颜色 <input data-style="outlineColor" type="color"></label>
           </div>
           </section>
-          </div>
-        </section>
-        <section class="component-page" id="page-skins" aria-label="皮肤" hidden>
-          <div class="component-controls">
-            <div class="section-heading">
-              <h2>已安装</h2>
-              <button type="button" id="import-skin">导入皮肤</button>
-            </div>
-            <div id="skin-list" class="skin-list"></div>
-            <div id="skin-fields" class="skin-fields" hidden></div>
           </div>
         </section>
         <section class="info-page" id="page-api" aria-label="API" hidden>

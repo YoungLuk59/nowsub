@@ -212,6 +212,7 @@ impl Library {
         self.settings["active"]
             .as_str()
             .is_some_and(|id| id != "default")
+            || self.settings["styles"]["default"].is_object()
     }
 
     fn active(&self) -> &str {
@@ -271,11 +272,49 @@ impl Library {
                 .context("未知的皮肤设置项")?;
             ensure!(valid_value(field, value), "无效的设置值：{key}");
             values.insert(key.clone(), value.clone());
+            if let (Some(target), Some(overrides)) = (
+                field["styleKey"].as_str(),
+                next["styles"][&id].as_object_mut(),
+            ) {
+                overrides.remove(target);
+            }
         }
         if !next["values"].is_object() {
             next["values"] = json!({});
         }
         next["values"][id] = Value::Object(values);
+        self.store(next)
+    }
+
+    pub fn remember_default_style(&mut self, style: &Value) -> Result<()> {
+        if self.active() != "default" || self.settings["styles"]["default"].is_object() {
+            return Ok(());
+        }
+        let Some(values) = style.as_object() else {
+            return Ok(());
+        };
+        let values: Map<String, Value> = values
+            .iter()
+            .filter(|(key, value)| valid_style(key, value))
+            .map(|(key, value)| (key.clone(), value.clone()))
+            .collect();
+        self.update_style(&Value::Object(values))
+    }
+
+    pub fn update_style(&mut self, patch: &Value) -> Result<()> {
+        let changes = patch.as_object().context("无效的字幕样式")?;
+        ensure!(
+            changes.iter().all(|(key, value)| valid_style(key, value)),
+            "无效的字幕样式值"
+        );
+        let id = self.active();
+        let mut next = self.settings.clone();
+        if !next["styles"].is_object() {
+            next["styles"] = json!({});
+        }
+        let mut overrides = next["styles"][id].as_object().cloned().unwrap_or_default();
+        overrides.extend(changes.clone());
+        next["styles"][id] = Value::Object(overrides);
         self.store(next)
     }
     fn store(&mut self, next: Value) -> Result<()> {
@@ -310,6 +349,14 @@ impl Library {
                         style[target] = value.clone();
                     }
                 }
+            }
+        }
+        if let Some(overrides) = self.settings["styles"][self.active()].as_object() {
+            for (key, value) in overrides
+                .iter()
+                .filter(|(key, value)| valid_style(key, value))
+            {
+                style[key] = value.clone();
             }
         }
         style["fontFile"] = if style["font"] == skin["style"]["font"] {
@@ -621,8 +668,11 @@ mod tests {
         let mut imports = fs::read_dir(state.join("skins"))?.collect::<io::Result<Vec<_>>>()?;
         assert_eq!(imports.len(), 2);
         let id = "nowsub.strawberry-milk";
+        library.remember_default_style(&json!({"size":47,"shadow":40}))?;
         library.select(id)?;
+        library.update_style(&json!({"size":63}))?;
         let style = library.style();
+        assert_eq!(style["size"], 63);
         assert!(style["backgroundImage"]
             .as_str()
             .unwrap()
@@ -635,10 +685,13 @@ mod tests {
         let route = font_url.strip_prefix("https://app.nowsub.invalid").unwrap();
         assert_eq!(library.font_bytes(route), Some(assets[3].1));
         library.select("default")?;
+        assert_eq!(library.style()["size"], 47);
         assert_eq!(library.style()["backgroundImage"], Value::Null);
         assert_eq!(library.style()["fontFile"], Value::Null);
         assert!(library.desktop_font(&style).is_none());
         assert!(library.font_bytes(route).is_none());
+        library.select(id)?;
+        assert_eq!(Library::open(&state).style()["size"], 63);
         for file in imports.drain(..) {
             fs::remove_file(file.path())?;
         }

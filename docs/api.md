@@ -26,7 +26,7 @@ OBS 网页源使用 `https://nowsub.magiconch.com/s/`。默认端口直接使用
 {"type":"language","lang":"ja"}
 ```
 
-系统音频输入可查询并切换设备。`get_inputs` 返回 `type` 为 `inputs` 的列表，在 `set_input` 中传入本次列表的 `id`。`default` 表示系统默认设备。共享 PCM 输入返回 `selectable: false`。
+本机可查询并切换系统设备及 Aud-IO 音源。`get_inputs` 返回 `type` 为 `inputs` 的快照，此后 Aud-IO 音源变化会推送更新。在 `set_input` 中传入列表中的 `id`。`default` 表示系统默认设备，Aud-IO 音源使用 `aud-io:共享名`。由宿主提供的 PCM 输入返回 `selectable: false`。
 
 ```json
 {"type":"get_inputs"}
@@ -39,6 +39,12 @@ OBS 网页源使用 `https://nowsub.magiconch.com/s/`。默认端口直接使用
 {"type":"get_translation"}
 {"type":"set_translation","enabled":true}
 {"type":"translation","enabled":true}
+```
+
+也可用 `directions` 指定多条方向。支持 `yue-zh`、`zh-ja` 和 `ja-zh`。
+
+```json
+{"type":"set_translation","enabled":true,"directions":["zh-ja","ja-zh"]}
 ```
 
 ## 框内 API

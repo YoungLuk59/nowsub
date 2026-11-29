@@ -51,6 +51,7 @@ try {
     Copy-Item -LiteralPath (Join-Path $rust 'nowsub-core.exe') -Destination $runtime
     Copy-Item -LiteralPath (Join-Path $rust 'nowsub_input_device.dll') -Destination (Join-Path $modules 'device.in.nowsub')
     Copy-Item -LiteralPath (Join-Path $rust 'nowsub_input_pcm.dll') -Destination (Join-Path $modules 'pcm.in.nowsub')
+    Copy-Item -LiteralPath (Join-Path $rust 'nowsub_input_aud_io.dll') -Destination (Join-Path $modules 'aud-io.in.nowsub')
     Copy-Item -LiteralPath (Join-Path $rust 'nowsub_asr_sensevoice.dll') -Destination (Join-Path $modules 'sensevoice.asr.nowsub')
     $translation = Join-Path $runtime 'components/translation'
     New-Item -ItemType Directory -Force $translation | Out-Null

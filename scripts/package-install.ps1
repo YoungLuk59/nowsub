@@ -31,6 +31,9 @@ foreach ($file in Get-ChildItem -LiteralPath (Join-Path $RuntimeDirectory 'modul
         $files['modules/' + $file.Name] = $file.FullName
     }
 }
+if ($files.Contains('modules/aud-io.in.nowsub')) {
+    $files['licenses/aud-io.txt'] = Join-Path $root 'inputs/aud-io/vendor/LICENSE'
+}
 foreach ($file in @('onnxruntime.dll', 'onnxruntime_providers_shared.dll')) {
     foreach ($relative in @($file, ('modules/' + $file))) {
         $source = Join-Path $RuntimeDirectory $relative

@@ -56,7 +56,7 @@ h1, h2, fieldset { margin: 0; }
 .source-page dd { margin: 0; font-variant-numeric: tabular-nums; }
 #third-party-notices { white-space: pre-wrap; overflow-wrap: anywhere; }
 .component-controls { min-width: 0; padding-bottom: 16px; }
-.component-controls > section + section { margin-top: 22px; }
+.component-controls .appearance { margin-top: 22px; }
 .component-controls h2 { margin-bottom: 12px; }
 .component-controls .setting-row { min-height: 35px; margin-top: 6px; }
 .window-options .setting-switch { justify-content: flex-start; }

@@ -24,6 +24,14 @@ typedef struct {
     int32_t (*read)(void *, uint32_t timeout_ms, NowSubBlock *);
 } NowSubInputV1;
 
+/* 可选音源发现接口。关闭后，回调不再访问 context。 */
+typedef struct {
+    size_t size;
+    uint32_t abi;
+    void *(*open)(void (*changed)(void *), void *context);
+    void (*close)(void *);
+} NowSubInputWatchV1;
+
 typedef struct {
     size_t size;
     uint32_t abi;
@@ -41,6 +49,7 @@ typedef struct {
 } NowSubTranslateV1;
 
 const NowSubInputV1 *nowsub_input_v1(void);
+const NowSubInputWatchV1 *nowsub_input_watch_v1(void);
 const NowSubAsrV1 *nowsub_asr_v1(void);
 const NowSubTranslateV1 *nowsub_translate_v1(void);
 

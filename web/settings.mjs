@@ -12,6 +12,8 @@ export function mountSettings(host) {
   languageMenu.replaceChildren(...languageTabs.map(tab =>
     new Option(tab.labels[0].textContent.trim(), tab.value, tab.defaultChecked)));
   const translation = document.querySelector('#translation');
+  const translationChoices = [...translation.querySelectorAll('input')];
+  const translationOff = translationChoices.shift();
   const controls = [...document.querySelectorAll('[data-style]')];
   const navigation = document.querySelector('.settings-nav');
   const title = document.querySelector('#settings-title');
@@ -21,7 +23,13 @@ export function mountSettings(host) {
   const thirdParty = document.querySelector('#third-party-notices');
   const version = document.querySelector('#settings-version');
   const windowInputs = document.querySelectorAll('[data-window]');
-  const updateSkins = mountSkins(host, (method, argument) => call(method, argument));
+  const updateSkins = mountSkins(host, (method, argument) => {
+    if (method === 'selectSkin' && frame) {
+      cancelAnimationFrame(frame);
+      flush();
+    }
+    return call(method, argument);
+  });
   let style = { ...defaultStyle };
   let patch = {};
   let frame = 0;
@@ -121,7 +129,12 @@ export function mountSettings(host) {
     if (device.value) void call('setInput', device.value);
   });
   translation.addEventListener('change', event => {
-    void call('selectTranslation', event.target.value);
+    if (event.target === translationOff) {
+      for (const choice of translationChoices) choice.checked = false;
+    }
+    const directions = translationChoices.filter(choice => choice.checked).map(choice => choice.value);
+    translationOff.checked = directions.length === 0;
+    void call('selectTranslation', directions);
   });
 
   document.querySelector('[data-action="copy"]').addEventListener('click', async () => {
@@ -214,9 +227,12 @@ export function mountSettings(host) {
         if (item.error) inform(item.error);
         break;
       case 'translation': {
-        const direction = item.enabled === false ? 'off' : item.direction;
-        const selected = [...translation.querySelectorAll('input')].find(input => input.value === direction);
-        if (selected) selected.checked = true;
+        if (typeof item.enabled === 'boolean') {
+          const selected = item.enabled ? item.directions ?? (item.direction
+            ? [item.direction] : translationChoices.map(choice => choice.value)) : [];
+          translationOff.checked = selected.length === 0;
+          for (const choice of translationChoices) choice.checked = selected.includes(choice.value);
+        }
         if (item.error) inform(item.error);
         break;
       }

@@ -78,6 +78,11 @@ struct QueuedCaption {
     language: Option<LanguageState>,
 }
 
+enum Outbound {
+    Caption(QueuedCaption),
+    Inputs(serde_json::Value),
+}
+
 /// 丢弃 final 的限流计数：避免连续丢弃时逐条刷屏，按时间窗汇总成一行。
 struct DropWarn {
     last: Instant,
@@ -87,7 +92,7 @@ struct DropWarn {
 /// 发送端句柄。pipeline 持有它往外发。
 #[derive(Clone)]
 pub struct WsHandle {
-    tx: SyncSender<QueuedCaption>,
+    tx: SyncSender<Outbound>,
     warn: Arc<Mutex<DropWarn>>,
 }
 
@@ -95,7 +100,10 @@ impl WsHandle {
     /// 非阻塞发送：队列满时丢弃。final 丢弃累计计数，最多每 WARN_EVERY 汇总打一行。
     pub fn send(&self, caption: Broadcast, language: Option<LanguageState>) {
         let is_final = caption.final_;
-        match self.tx.try_send(QueuedCaption { caption, language }) {
+        match self
+            .tx
+            .try_send(Outbound::Caption(QueuedCaption { caption, language }))
+        {
             Ok(()) => {}
             Err(TrySendError::Full(_)) => {
                 if is_final {
@@ -115,6 +123,13 @@ impl WsHandle {
             }
             Err(TrySendError::Disconnected(_)) => {}
         }
+    }
+
+    pub fn send_inputs(&self, snapshot: serde_json::Value) -> bool {
+        !matches!(
+            self.tx.try_send(Outbound::Inputs(snapshot)),
+            Err(TrySendError::Full(_))
+        )
     }
 }
 
@@ -155,7 +170,7 @@ fn to_json(channel: &str, b: &Broadcast) -> String {
 }
 
 /// 构造发送句柄（客户端 / 独立服务共用）。
-fn make_handle(tx: SyncSender<QueuedCaption>) -> WsHandle {
+fn make_handle(tx: SyncSender<Outbound>) -> WsHandle {
     WsHandle {
         tx,
         warn: Arc::new(Mutex::new(DropWarn {
@@ -248,6 +263,7 @@ type CommandReplies = VecDeque<Receiver<serde_json::Value>>;
 struct Client {
     socket: ServerSocket,
     writable: bool,
+    inputs_subscribed: bool,
     pending: CommandReplies,
 }
 
@@ -284,6 +300,7 @@ impl Client {
         Some(Self {
             socket,
             writable,
+            inputs_subscribed: false,
             pending: CommandReplies::default(),
         })
     }
@@ -304,6 +321,7 @@ fn service_client(
         socket,
         pending,
         writable,
+        inputs_subscribed,
     } = client;
     while let Some(reply) = pending.front() {
         match reply.try_recv() {
@@ -360,13 +378,16 @@ fn service_client(
                     if let Some(commands) = commands {
                         let (reply, response) = sync_channel(1);
                         let (command, response_type) = match message["type"].as_str() {
-                            Some("get_inputs") => (
-                                Command::Input(InputRequest {
-                                    selection: None,
-                                    reply,
-                                }),
-                                "inputs",
-                            ),
+                            Some("get_inputs") => {
+                                *inputs_subscribed = true;
+                                (
+                                    Command::Input(InputRequest {
+                                        selection: None,
+                                        reply,
+                                    }),
+                                    "inputs",
+                                )
+                            }
                             Some("set_input") => {
                                 let Some(id) = message["id"].as_str() else {
                                     continue;
@@ -391,13 +412,36 @@ fn service_client(
                                 let Some(enabled) = message["enabled"].as_bool() else {
                                     continue;
                                 };
-                                let direction = message["direction"].as_str().filter(|route| {
-                                    matches!(*route, "auto" | "yue-zh" | "zh-ja" | "ja-zh")
-                                });
+                                let direction = if let Some(requested) = message.get("directions") {
+                                    let Some(requested) = requested.as_array().filter(|list| {
+                                        !list.is_empty()
+                                            && list.iter().all(|item| {
+                                                item.as_str().is_some_and(|mode| {
+                                                    control::TRANSLATION_DIRECTIONS.contains(&mode)
+                                                })
+                                            })
+                                    }) else {
+                                        continue;
+                                    };
+                                    let selected = control::TRANSLATION_DIRECTIONS
+                                        .iter()
+                                        .copied()
+                                        .filter(|mode| requested.iter().any(|item| item == *mode))
+                                        .collect::<Vec<_>>();
+                                    Some(selected.join(","))
+                                } else {
+                                    message["direction"]
+                                        .as_str()
+                                        .filter(|mode| {
+                                            *mode == "auto"
+                                                || control::TRANSLATION_DIRECTIONS.contains(mode)
+                                        })
+                                        .map(str::to_owned)
+                                };
                                 (
                                     Command::Translation(TranslationRequest {
                                         enabled: Some(enabled),
-                                        direction: direction.map(str::to_owned),
+                                        direction,
                                         reply,
                                     }),
                                     "translation",
@@ -435,7 +479,7 @@ fn service_client(
 fn run_standalone_server(
     listener: TcpListener,
     channel: &str,
-    rx: &Receiver<QueuedCaption>,
+    rx: &Receiver<Outbound>,
     stop: &AtomicBool,
     language: Option<&LanguageSelection>,
     commands: Option<&SyncSender<Command>>,
@@ -524,13 +568,23 @@ fn run_standalone_server(
         styles.save_pending(false);
 
         match rx.recv_timeout(Duration::from_millis(15)) {
-            Ok(message) if message.language == language.map(LanguageSelection::get) => {
+            Ok(Outbound::Caption(message))
+                if message.language == language.map(LanguageSelection::get) =>
+            {
                 let payload = to_json(channel, &message.caption);
                 broadcast(&mut clients, &payload);
                 latest = Some(LatestCaption {
                     payload,
                     received: Instant::now(),
                     language: message.language,
+                });
+            }
+            Ok(Outbound::Inputs(snapshot)) => {
+                let message = snapshot.to_string();
+                clients.retain_mut(|client| {
+                    !client.inputs_subscribed
+                        || !client.writable
+                        || keep_socket(client.socket.send(Message::Text(message.clone())))
                 });
             }
             Ok(_) => {}

@@ -10,6 +10,8 @@ pub struct Request {
 #[derive(Default)]
 pub struct Inputs {
     devices: Vec<(String, String)>,
+    shared: Vec<(String, String)>,
+    active_shared: Option<String>,
 }
 
 impl Inputs {
@@ -17,6 +19,7 @@ impl Inputs {
         &mut self,
         request: Request,
         source: &'a InputModule,
+        aud_io: Option<&'a InputModule>,
         input: &mut Option<AudioStream<'a>>,
     ) -> bool {
         if !source.selectable() {
@@ -27,27 +30,64 @@ impl Inputs {
         }
         let mut changed = false;
         let result = match request.selection.as_deref() {
-            None => source.list().map(|devices| self.devices = devices),
+            None => {
+                let result = source.list().map(|devices| self.devices = devices);
+                self.refresh_shared(aud_io);
+                result
+            }
+            Some(key) if key.starts_with("aud-io:") => {
+                let name = &key["aud-io:".len()..];
+                let opened = aud_io
+                    .ok_or_else(|| anyhow::anyhow!("Aud-IO 输入模块不可用"))
+                    .and_then(|module| module.open(name));
+                opened.map(|next| {
+                    *input = Some(next);
+                    self.active_shared = Some(name.into());
+                    changed = true;
+                })
+            }
             Some(id) if id == "default" || self.devices.iter().any(|(key, _)| key == id) => {
                 source.open(id).map(|next| {
                     *input = Some(next);
+                    self.active_shared = None;
                     changed = true;
                 })
             }
             Some(_) => Err(anyhow::anyhow!("设备列表已变化")),
         };
-        let active = input.as_ref().map(|stream| stream.name.as_str());
+        let _ = request
+            .reply
+            .try_send(self.snapshot(input, result.err().map(|error| error.to_string())));
+        changed
+    }
+
+    pub fn refresh_shared(&mut self, aud_io: Option<&InputModule>) -> bool {
+        let Some(devices) = aud_io.and_then(|module| module.list().ok()) else {
+            return false;
+        };
+        if self.shared == devices {
+            return false;
+        }
+        self.shared = devices;
+        true
+    }
+
+    pub fn snapshot(&self, input: &Option<AudioStream<'_>>, error: Option<String>) -> Value {
+        let active = self
+            .active_shared
+            .as_ref()
+            .map(|id| format!("aud-io:{id}"))
+            .or_else(|| input.as_ref().map(|stream| stream.name.clone()));
         let devices = std::iter::once(json!({"id":"default","name":null}))
             .chain(
                 self.devices
                     .iter()
                     .map(|(id, name)| json!({"id":id,"name":name})),
             )
+            .chain(self.shared.iter().map(|(id, label)| json!({"id":format!("aud-io:{id}"),"name":label})))
+            .chain(self.active_shared.iter().filter(|id| !self.shared.iter().any(|(key, _)| key == *id))
+                .map(|id| json!({"id":format!("aud-io:{id}"),"name":format!("Aud-IO · {id}（等待音源）")})))
             .collect::<Vec<_>>();
-        let _ = request.reply.try_send(
-            json!({"type":"inputs","selectable":true,"devices":devices,"active":active,
-            "error":result.err().map(|error| error.to_string())}),
-        );
-        changed
+        json!({"type":"inputs","selectable":true,"devices":devices,"active":active,"error":error})
     }
 }

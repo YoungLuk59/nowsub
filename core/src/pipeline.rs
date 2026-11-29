@@ -66,12 +66,13 @@ pub fn run(
     };
     let send =
         |mut caption: Broadcast, language, translator: Option<&Translator>, direction: &str| {
-            let source_matches = direction.split_once('-').is_none_or(|(source, _)| {
-                caption
-                    .lang
-                    .as_deref()
-                    .and_then(|lang| lang.split('-').next())
-                    == Some(source)
+            let language_code = caption
+                .lang
+                .as_deref()
+                .and_then(|lang| lang.split('-').next());
+            let source_matches = direction.split(',').any(|mode| {
+                mode.split_once('-')
+                    .is_none_or(|(source, _)| language_code == Some(source))
             });
             if source_matches && (caption.final_ || args.translator.is_some()) {
                 caption.translation = translator
@@ -102,6 +103,23 @@ pub fn run(
     };
 
     let source = InputModule::load(args)?;
+    let aud_io = if args.pcm_shared.is_none()
+        && args.input.as_deref().is_none_or(|name| name == "device")
+        && crate::modules::folder(args)?
+            .join("modules/aud-io.in.nowsub")
+            .is_file()
+    {
+        match InputModule::load_named(args, "aud-io") {
+            Ok(module) => Some(module),
+            Err(error) => {
+                eprintln!("[audio] {error:#}");
+                None
+            }
+        }
+    } else {
+        None
+    };
+    let watch = aud_io.as_ref().and_then(InputModule::watch);
     let initial = args
         .input_config
         .clone()
@@ -122,6 +140,7 @@ pub fn run(
         Err(error) => return Err(error),
     };
     let mut inputs = Inputs::default();
+    let mut inputs_changed = false;
     let mut input_sample_rate = 0;
     let mut resampler: Option<LinearResampler> = None;
 
@@ -142,11 +161,17 @@ pub fn run(
         if stop.load(Ordering::SeqCst) {
             break;
         }
+        if watch.as_ref().is_some_and(|watch| watch.take_changed()) {
+            inputs_changed |= inputs.refresh_shared(aud_io.as_ref());
+        }
+        if inputs_changed && ws.send_inputs(inputs.snapshot(&input, None)) {
+            inputs_changed = false;
+        }
 
         if let Some(request) = commands.as_ref().and_then(|queue| queue.try_recv().ok()) {
             match request {
                 Command::Input(request) => {
-                    if inputs.apply(request, &source, &mut input) {
+                    if inputs.apply(request, &source, aud_io.as_ref(), &mut input) {
                         input_sample_rate = 0;
                         buffer.clear();
                         offset = 0;

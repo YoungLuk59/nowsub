@@ -21,6 +21,7 @@ use crate::{
     skin,
 };
 
+const TRANSLATION_MODES: [&str; 3] = ["zh-ja", "ja-zh", "yue-zh"];
 const LANGUAGES: &[&str] = &["auto", "zh", "ja", "yue", "en", "ko"];
 const STYLE_KEYS: &[&str] = &[
     "font",
@@ -72,13 +73,11 @@ struct App {
     notices: mpsc::Sender<Notice>,
     pending: mpsc::Receiver<Notice>,
     service: Arc<Services>,
-    translation: Option<Arc<AtomicBool>>,
-    translation_direction: &'static str,
-    engines: [bool; 3],
+    translation_directions: Vec<&'static str>,
+    translation_tasks: [Option<Arc<AtomicBool>>; 4],
     language: String,
     recognized: Option<String>,
     window: Value,
-    demo_style: serde_json::Map<String, Value>,
     snapshot: HashMap<String, Value>,
     skins: skin::Library,
 }
@@ -122,13 +121,19 @@ impl App {
     fn publish_skins(&mut self, apply: bool) {
         self.publish(json!({"type":"skins","data":self.skins.snapshot()}));
         if apply {
-            let style = self.skins.style();
-            if self.demo {
-                self.demo_style = style.as_object().cloned().unwrap_or_default();
-            }
-            self.command(json!({"type":"set_style","data":style}));
-            self.publish(json!({"type":"style","data":style}));
+            self.publish_skin_style();
         }
+    }
+    fn publish_skin_style(&mut self) {
+        let style = self.skins.style();
+        self.command(json!({"type":"set_style","data":style}));
+        self.publish(json!({"type":"style","data":style}));
+    }
+    fn remember_default_skin_style(&mut self) -> Result<()> {
+        if let Some(current) = self.snapshot.get("style") {
+            self.skins.remember_default_style(&current["data"])?;
+        }
+        Ok(())
     }
     fn caption_demo(&mut self) {
         let text = match self.language.as_str() {
@@ -140,46 +145,57 @@ impl App {
         };
         self.publish(json!({"type":"caption","channel":"speech","data":{"text":text,"lang":self.language,"final":true,"demo":true}}));
     }
-    fn set_translation(&mut self, value: bool, direction: &'static str) -> Result<()> {
-        if !value {
-            if let Some(previous) = self.translation.take() {
-                previous.store(true, Ordering::Relaxed);
-            }
-            self.command(json!({"type":"set_translation","enabled":false}));
-        } else if self.translation.is_none() || self.translation_direction != direction {
+    fn set_translation(&mut self, directions: Vec<&'static str>) -> Result<()> {
+        if self.translation_directions == directions {
+            return Ok(());
+        }
+        if !directions.is_empty() {
             ensure!(
                 !self.demo && loopback(&self.endpoint),
                 "当前连接不支持本机翻译。"
             );
             services::ensure_module(&self.paths)?;
-            if let Some(previous) = self.translation.replace(Arc::new(AtomicBool::new(false))) {
-                previous.store(true, Ordering::Relaxed);
+        }
+        let automatic = directions == ["auto"];
+        for (index, task) in self.translation_tasks.iter_mut().enumerate() {
+            let keep = if index == 3 {
+                automatic
+            } else {
+                automatic || directions.contains(&TRANSLATION_MODES[index])
+            };
+            if !keep {
+                if let Some(cancel) = task.take() {
+                    cancel.store(true, Ordering::Relaxed);
+                }
             }
-            self.translation_direction = direction;
-            self.engines = [false; 3];
-            self.command(json!({"type":"set_translation","enabled":true,"direction":direction}));
-            self.prepare(match direction {
-                "zh-ja" => 0,
-                "ja-zh" => 1,
-                "yue-zh" => 2,
-                _ => 3,
-            });
-            if let Some(index) = route(self.recognized.as_deref(), self.translation_direction) {
+        }
+        self.translation_directions = directions;
+        let message = match self.translation_directions.as_slice() {
+            [] => json!({"type":"set_translation","enabled":false}),
+            [direction] => json!({"type":"set_translation","enabled":true,"direction":direction}),
+            directions => json!({"type":"set_translation","enabled":true,"directions":directions}),
+        };
+        self.command(message);
+        if automatic {
+            self.prepare(3);
+            if let Some(index) = route(self.recognized.as_deref(), &self.translation_directions) {
                 self.prepare(index);
+            }
+        } else {
+            for (index, mode) in TRANSLATION_MODES.iter().enumerate() {
+                if self.translation_directions.contains(mode) {
+                    self.prepare(index);
+                }
             }
         }
         Ok(())
     }
     fn prepare(&mut self, index: usize) {
-        let Some(cancel) = self.translation.clone() else {
+        if self.translation_tasks[index].is_some() {
             return;
-        };
-        if index < 3 {
-            if self.engines[index] {
-                return;
-            }
-            self.engines[index] = true;
         }
+        let cancel = Arc::new(AtomicBool::new(false));
+        self.translation_tasks[index] = Some(cancel.clone());
         self.status("正在准备翻译模型…");
         let service = self.service.clone();
         let sender = self.notices.clone();
@@ -196,8 +212,7 @@ impl App {
         match event {
             Notice::Service(text) => self.status(&text),
             Notice::Download(index, ticket, result) => {
-                if !self
-                    .translation
+                if !self.translation_tasks[index]
                     .as_ref()
                     .is_some_and(|current| Arc::ptr_eq(current, &ticket))
                 {
@@ -210,9 +225,7 @@ impl App {
                         "翻译已就绪"
                     }),
                     Err(e) => {
-                        if index < 3 {
-                            self.engines[index] = false;
-                        }
+                        self.translation_tasks[index] = None;
                         self.status(&e.to_string());
                     }
                 }
@@ -225,7 +238,7 @@ impl App {
                 {
                     self.recognized = message["data"]["lang"].as_str().map(str::to_owned);
                     if let Some(index) =
-                        route(self.recognized.as_deref(), self.translation_direction)
+                        route(self.recognized.as_deref(), &self.translation_directions)
                     {
                         self.prepare(index);
                     }
@@ -233,7 +246,7 @@ impl App {
                 }
                 Some("translation") => {
                     if let Some(error) = message["error"].as_str() {
-                        let _ = self.set_translation(false, "auto");
+                        let _ = self.set_translation(Vec::new());
                         self.status(error);
                     }
                     self.publish(message);
@@ -275,15 +288,9 @@ impl App {
                     object.keys().all(|key| STYLE_KEYS.contains(&key.as_str())),
                     "无效的字幕样式。"
                 );
-                if self.demo {
-                    self.demo_style.extend(object.clone());
-                    if object.contains_key("font") {
-                        self.demo_style.insert("fontFile".into(), Value::Null);
-                    }
-                    self.publish(json!({"type":"style","data":self.demo_style}));
-                } else {
-                    self.command(json!({"type":"set_style","data":argument}));
-                }
+                self.remember_default_skin_style()?;
+                self.skins.update_style(argument)?;
+                self.publish_skin_style();
             }
             "setLanguage" => {
                 let language = argument
@@ -312,18 +319,34 @@ impl App {
                 self.command(json!({"type":"set_input","id":input}));
             }
             "setTranslation" => {
-                self.set_translation(argument.as_bool().context("无效的翻译状态。")?, "auto")?
+                let enabled = argument.as_bool().context("无效的翻译状态。")?;
+                self.set_translation(if enabled { vec!["auto"] } else { Vec::new() })?;
             }
-            "selectTranslation" => match argument.as_str() {
-                Some("off") => self.set_translation(false, "auto")?,
-                Some("yue-zh") => self.set_translation(true, "yue-zh")?,
-                Some("zh-ja") => self.set_translation(true, "zh-ja")?,
-                Some("ja-zh") => self.set_translation(true, "ja-zh")?,
-                _ => return Err(anyhow!("无效的翻译方向。")),
-            },
+            "selectTranslation" => {
+                let mut directions = Vec::new();
+                if argument != "off" {
+                    let requested = argument
+                        .as_array()
+                        .cloned()
+                        .unwrap_or_else(|| vec![argument.clone()]);
+                    ensure!(
+                        requested.iter().all(|item| item
+                            .as_str()
+                            .is_some_and(|mode| TRANSLATION_MODES.contains(&mode))),
+                        "无效的翻译方向。"
+                    );
+                    directions.extend(
+                        TRANSLATION_MODES
+                            .into_iter()
+                            .filter(|mode| requested.iter().any(|item| item == *mode)),
+                    );
+                }
+                self.set_translation(directions)?;
+            }
             "getSkinState" => return Ok(self.skins.snapshot()),
             "importSkin" => action(mode, 5, ""),
             "selectSkin" => {
+                self.remember_default_skin_style()?;
                 self.skins
                     .select(argument.as_str().context("无效的皮肤")?)?;
                 self.publish_skins(true);
@@ -386,13 +409,13 @@ fn save_window(state: &Path, value: &Value) -> Result<()> {
     Ok(())
 }
 
-fn route(language: Option<&str>, direction: &str) -> Option<usize> {
-    match (direction, language?.split('-').next()?) {
-        ("auto" | "zh-ja", "zh") => Some(0),
-        ("auto" | "ja-zh", "ja") => Some(1),
-        ("auto" | "yue-zh", "yue") => Some(2),
-        _ => None,
-    }
+fn route(language: Option<&str>, directions: &[&str]) -> Option<usize> {
+    let code = language?.split('-').next()?;
+    TRANSLATION_MODES.iter().position(|mode| {
+        mode.split_once('-')
+            .is_some_and(|(source, _)| source == code)
+            && (directions.contains(&"auto") || directions.contains(mode))
+    })
 }
 
 fn action(mode: i32, command: i32, text: &str) {
@@ -613,13 +636,11 @@ fn app_main(args: &[String], paths: Paths) -> Result<i32> {
         pending,
         stop,
         service,
-        translation: None,
-        translation_direction: "auto",
-        engines: [false; 3],
+        translation_directions: Vec::new(),
+        translation_tasks: std::array::from_fn(|_| None),
         language: "auto".into(),
         recognized: None,
         window,
-        demo_style: Default::default(),
         snapshot: Default::default(),
         skins,
     };
@@ -662,7 +683,7 @@ fn app_main(args: &[String], paths: Paths) -> Result<i32> {
         )
     };
     app.stop.store(true, Ordering::Relaxed);
-    if let Some(cancel) = app.translation.take() {
+    for cancel in app.translation_tasks.iter().flatten() {
         cancel.store(true, Ordering::Relaxed);
     }
     app.service.shutdown();
@@ -810,25 +831,37 @@ unsafe extern "C" fn ns_menu_items(
         add(4, label, "selectSkin", json!(id), selected, true);
     }
     add(4, "导入皮肤…", "importSkin", Value::Null, false, true);
-    let selected_direction = if app.translation.is_some() {
-        app.translation_direction
-    } else {
-        "off"
-    };
     let translation_available = !app.demo && loopback(&app.endpoint);
+    add(
+        5,
+        "仅字幕",
+        "selectTranslation",
+        json!([]),
+        app.translation_directions.is_empty(),
+        true,
+    );
     for (direction, label) in [
-        ("off", "仅字幕"),
         ("yue-zh", "粤语 → 中文"),
         ("zh-ja", "中文 → 日语"),
         ("ja-zh", "日语 → 中文"),
     ] {
+        let mut next = app.translation_directions.clone();
+        if next == ["auto"] {
+            next = TRANSLATION_MODES.to_vec();
+        }
+        let selected = next.contains(&direction);
+        if selected {
+            next.retain(|mode| *mode != direction);
+        } else {
+            next.push(direction);
+        }
         add(
             5,
             label,
             "selectTranslation",
-            json!(direction),
-            direction == selected_direction,
-            direction == "off" || translation_available,
+            json!(next),
+            selected,
+            translation_available,
         );
     }
     add(0, "复制网页源地址", "copySource", Value::Null, false, true);

@@ -32,7 +32,7 @@ $download.ExitCode
 
 ## 实时翻译
 
-打开开关时从程序组件目录装入翻译模块，并检查、下载中日双向所需模型。识别出对应语言时启动该方向的引擎。翻译模型与识别模型使用同一个下载器。发布包不携带模型。
+启用翻译方向时，从程序组件目录装入翻译模块，按需下载所选方向的模型。可同时启用多个方向，识别结果按原文语种选择翻译器。翻译模型与识别模型使用同一个下载器。发布包不携带模型。
 
 - 粤语转普通话使用腾讯 HY-MT1.5 Q4_K_M 和 CPU 版 llama.cpp。首次使用时从 [llama.cpp 官方发行页](https://github.com/ggml-org/llama.cpp/releases/tag/b12843) 自动下载并校验引擎，再准备模型。模型来源包括 [Hugging Face](https://huggingface.co/tencent/HY-MT1.5-1.8B-GGUF)、[HF Mirror](https://hf-mirror.com/tencent/HY-MT1.5-1.8B-GGUF)、[ModelScope](https://modelscope.cn/models/Tencent-Hunyuan/HY-MT1.5-1.8B-GGUF)、[备用 Hugging Face 仓库](https://huggingface.co/zanish-labs/HY-MT1.5-1.8B-GGUF)及其 HF Mirror、[Ollama Registry](https://registry.ollama.ai/v2/Dreagonmon/hy-mt1.5/manifests/1.8b)。遵守[腾讯模型许可](https://huggingface.co/tencent/HY-MT1.5-1.8B-GGUF/blob/0d49e6cb9e01f6c0896186fc3c6f261cac94f9dd/License.txt)。
 - 中日双向为 Marian INT8。两套词表各有八个内置直链。现用词表经 SHA-256 核对，来源包括 Hugging Face、[HF-Mirror](https://hf-mirror.com/)、[hf-mirror.net](https://hf-mirror.net/) 和 [AI 快站](https://aifasthub.com/)。

@@ -3,6 +3,7 @@ use serde_json::{json, Value};
 use std::sync::mpsc::SyncSender;
 
 pub const QUEUE_CAP: usize = 8;
+pub const TRANSLATION_DIRECTIONS: [&str; 3] = ["yue-zh", "zh-ja", "ja-zh"];
 
 pub enum Command {
     Input(input_control::Request),
@@ -31,22 +32,30 @@ impl TranslationRequest {
                 *stage = None;
                 Ok(())
             }
-            Some(true) if stage.is_none() || target != current_direction.as_str() => load(
-                target
-                    .split_once('-')
-                    .map_or(target, |(_, destination)| destination),
-            )
-            .map(|next| {
-                *stage = Some(next);
-                if let Some(target) = self.direction {
-                    *current_direction = target;
-                }
-            }),
+            Some(true) if stage.is_none() || target != current_direction.as_str() => {
+                load(if target.contains(',') {
+                    "auto"
+                } else {
+                    target
+                        .split_once('-')
+                        .map_or(target, |(_, destination)| destination)
+                })
+                .map(|next| {
+                    *stage = Some(next);
+                    if let Some(target) = self.direction {
+                        *current_direction = target;
+                    }
+                })
+            }
             _ => Ok(()),
         };
         let mut response = json!({"type":"translation","enabled":stage.is_some()});
         if stage.is_some() && current_direction.contains('-') {
-            response["direction"] = json!(current_direction);
+            if current_direction.contains(',') {
+                response["directions"] = json!(current_direction.split(',').collect::<Vec<_>>());
+            } else {
+                response["direction"] = json!(current_direction);
+            }
         }
         if let Err(error) = result {
             response["error"] = json!(error.to_string());
@@ -94,6 +103,10 @@ mod tests {
             "zh-ja"
         );
         assert_eq!(request(None, None, true)["direction"], "zh-ja");
+        assert_eq!(
+            request(Some(true), Some("zh-ja,ja-zh"), false)["directions"],
+            json!(["zh-ja", "ja-zh"])
+        );
         assert_eq!(request(Some(false), None, true)["enabled"], false);
     }
 }

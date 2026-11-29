@@ -12,6 +12,8 @@
 
 输入模块接收 UTF-8 配置。可用 `--input 名称 --input-config '配置'` 指定。`read` 返回 `1` 表示数据可用，`0` 表示超时，`-1` 表示断开。输入源格式或连续性变化时设置 `discontinuity`。
 
+`aud-io.in.nowsub` 提供 Windows 上的 Aud-IO 共享音源。可选发现接口 `nowsub_input_watch_v1` 在列表变化时通知核心，列表仍由原有 `list` 接口读取。结束订阅后，模块须停止使用回调和调用方传入的上下文。
+
 识别模块的初始化 JSON 包含 `language`、`threads`、`model`、`tokens`、`use_itn` 和 `debug`。输出 JSON 包含 `text`、可选的 `lang`、`emotion`、`event`，以及布尔值 `ends_sentence`。模块按自身能力使用配置字段。
 
 翻译模块由 `--translator 名称 --target-language en` 启用。初始化 JSON 含 `target`，单次请求含 `text` 和 `lang`。结果含 `text` 和 `lang`。译文作为字幕消息的 `translation` 字段输出。翻译未产生结果时原文仍然发出。
