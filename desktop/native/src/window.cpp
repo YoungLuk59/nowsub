@@ -143,6 +143,7 @@ struct View {
     bool locked{}, through{}, settings_clip{};
     bool drag_pending{}, moving_window{};
     UINT resize_edge{};
+    double content_top{}, content_bottom{1}, handle_x{1}, handle_y{1};
     POINT pressed{};
     RECT initial_bounds{};
     SIZE settings_region_size{};
@@ -404,12 +405,15 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpar
             if (!view->locked && host.hovering_caption) {
                 RECT client{};
                 GetClientRect(hwnd, &client);
-                POINT corner{client.right, client.bottom};
-                ClientToScreen(hwnd, &corner);
-                const int handle = MulDiv(38, GetDpiForWindow(hwnd), 96);
-                const int x = GET_X_LPARAM(lparam), y = GET_Y_LPARAM(lparam);
-                if (x >= corner.x-handle && x < corner.x && y >= corner.y-handle && y < corner.y)
+                POINT point{GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam)};
+                ScreenToClient(hwnd, &point);
+                const int handle = MulDiv(19, GetDpiForWindow(hwnd), 96);
+                const auto x = client.right * view->handle_x;
+                const auto y = client.bottom * view->handle_y;
+                if (std::abs(point.x - x) <= handle && std::abs(point.y - y) <= handle)
                     return HTBOTTOMRIGHT;
+                if (point.y < client.bottom * view->content_top) return HTTOP;
+                if (point.y >= client.bottom * view->content_bottom) return HTBOTTOM;
             }
             if (!view->locked && !(GetWindowLongPtrW(hwnd, GWL_STYLE) & WS_CAPTION)) {
                 RECT r{};
@@ -1184,6 +1188,15 @@ void Host::update_tray() {
         Shell_NotifyIconW(NIM_DELETE, &tray);
         tray_visible = false;
     }
+}
+
+extern "C" void ns_caption_geometry(double top, double bottom, double x, double y) {
+    if (!running) return;
+    auto& view = running->caption;
+    view.content_top = top;
+    view.content_bottom = bottom;
+    view.handle_x = x;
+    view.handle_y = y;
 }
 
 extern "C" void ns_caption_options(bool visible, bool frame, bool taskbar, bool locked, bool through, bool topmost, UINT opacity) {

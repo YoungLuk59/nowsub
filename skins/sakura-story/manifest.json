@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "nowsub.sakura-story",
   "name": "樱雨物语",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "author": {
     "name": "NowSub"
   },
@@ -22,7 +22,8 @@
     "outlineColor": "#662847",
     "hue": 240
   },
-  "backgroundFill": true,
+  "backgroundFill": false,
+  "backgroundSlices": [0.25, 0, 0.15, 0],
   "names": {
     "en": "Sakura Story",
     "ja": "桜雨物語",

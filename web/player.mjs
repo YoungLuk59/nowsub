@@ -22,7 +22,12 @@ if (settings) {
   caption.hidden = false;
   const raster = caption.querySelector('#raster');
   const publishFrame = spout ? (await import('./spout.mjs')).mountSpout(raster) : undefined;
-  const draw = createRenderer(caption, raster, undefined, publishFrame);
+  let outlineBounds;
+  let lastGeometry;
+  const draw = createRenderer(caption, raster, undefined, publishFrame, floating ? bounds => {
+    outlineBounds = bounds;
+    redrawControls();
+  } : undefined);
   let style = { ...defaultStyle };
   let lines = [];
   let arrived = 0;
@@ -38,7 +43,15 @@ if (settings) {
   let previewLocale = 'zh';
   let loadingLabel;
   let previewTranslation;
-  const redrawControls = () => drawCaptionControls?.(controls, hovering, locked && !editing);
+  const redrawControls = () => {
+    const geometry = drawCaptionControls?.(controls, hovering, locked && !editing, outlineBounds);
+    if (!geometry) return;
+    const key = geometry.map(value => Math.round(value * 10000)).join(',');
+    if (key !== lastGeometry) {
+      lastGeometry = key;
+      void host.setCaptionGeometry?.(geometry).catch(() => {});
+    }
+  };
 
   function redraw() {
     clearTimeout(expiry);

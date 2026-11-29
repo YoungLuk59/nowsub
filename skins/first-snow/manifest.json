@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "nowsub.first-snow",
   "name": "初雪来信",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "author": {
     "name": "NowSub"
   },
@@ -23,6 +23,7 @@
     "hue": 143
   },
   "backgroundFill": true,
+  "backgroundSlices": [0.21, 0.46, 0.24, 0.48],
   "names": {
     "en": "First Snow Letter",
     "ja": "初雪の便り",

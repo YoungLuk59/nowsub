@@ -17,6 +17,7 @@ pub struct CaptionStyle {
     background_fill: bool,
     background_scale: f64,
     background_insets: Option<[f64; 2]>,
+    background_slices: Option<[f64; 4]>,
     terminal: bool,
     hue: u8,
     size: f64,
@@ -40,6 +41,7 @@ impl Default for CaptionStyle {
             background_fill: false,
             background_scale: 1.0,
             background_insets: None,
+            background_slices: None,
             terminal: false,
             hue: 116,
             size: 50.0,
@@ -107,6 +109,18 @@ impl CaptionStyle {
                     if (0.0..=0.45).contains(&left) && (0.0..=0.45).contains(&right) {
                         self.background_insets = Some([left, right]);
                     }
+                }
+            }
+        }
+        if let Some(value) = patch.get("backgroundSlices") {
+            if value.is_null() {
+                self.background_slices = None;
+            } else if let Ok(slices) = serde_json::from_value::<[f64; 4]>(value.clone()) {
+                if slices.iter().all(|part| (0.0..1.0).contains(part))
+                    && slices[0] + slices[2] < 1.0
+                    && slices[1] + slices[3] < 1.0
+                {
+                    self.background_slices = Some(slices);
                 }
             }
         }

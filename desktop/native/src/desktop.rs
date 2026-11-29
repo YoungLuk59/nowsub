@@ -45,6 +45,7 @@ extern "C" {
     fn ns_copy_source(mode: i32, address: *const c_char) -> bool;
     fn ns_toast(text: *const c_char) -> bool;
     fn ns_window(mode: i32, command: i32, text: *const c_char);
+    fn ns_caption_geometry(top: f64, bottom: f64, dot_x: f64, dot_y: f64);
     fn ns_caption_options(
         visible: bool,
         frame: bool,
@@ -535,6 +536,12 @@ impl App {
                     .link(argument.as_str().unwrap_or(""))
                     .context(self.text("unavailableSkinLink"))?;
                 action(mode, 3, url);
+            }
+            "setCaptionGeometry" if mode == 0 => {
+                let [top, bottom, dot_x, dot_y] = serde_json::from_value::<[f64; 4]>(argument.clone())?;
+                ensure!([top, bottom, dot_x, dot_y].iter().all(|point| (0.0..=1.0).contains(point))
+                    && top < bottom, "无效的字幕范围");
+                unsafe { ns_caption_geometry(top, bottom, dot_x, dot_y) };
             }
             "setWindow" => {
                 let changes = argument.as_object().context(self.text("invalidWindow"))?;

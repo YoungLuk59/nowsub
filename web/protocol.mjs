@@ -1,5 +1,5 @@
 export const defaultStyle = Object.freeze({
-  font: null, hue: 116, fontFile: null, backgroundImage: null, backgroundFill: false, backgroundScale: 1, backgroundInsets: null, terminal: false, size: 50, hold: 4, outline: 8, shadow: 55, blur: 5, distance: 3,
+  font: null, hue: 116, fontFile: null, backgroundImage: null, backgroundFill: false, backgroundScale: 1, backgroundInsets: null, backgroundSlices: null, terminal: false, size: 50, hold: 4, outline: 8, shadow: 55, blur: 5, distance: 3,
   textColor: '#ffffff', outlineColor: '#000000', letterSpacing: 1.1, lineHeight: 1.18,
 });
 
@@ -32,6 +32,13 @@ export function mergeStyle(current, update) {
   if (Array.isArray(insets) && insets.length === 2
       && insets.every(value => Number.isFinite(value) && value >= 0 && value <= .45)) {
     result.backgroundInsets = [...insets];
+  }
+  const slices = update.backgroundSlices;
+  if (slices === null) result.backgroundSlices = null;
+  if (Array.isArray(slices) && slices.length === 4
+      && slices.every(value => Number.isFinite(value) && value >= 0 && value < 1)
+      && slices[0] + slices[2] < 1 && slices[1] + slices[3] < 1) {
+    result.backgroundSlices = [...slices];
   }
   if (typeof update.terminal === 'boolean') result.terminal = update.terminal;
   if (update.backgroundImage === null) result.backgroundImage = null;

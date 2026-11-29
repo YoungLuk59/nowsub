@@ -345,7 +345,10 @@ impl Library {
             style.as_object_mut().unwrap().extend(base.clone());
         }
         style["backgroundImage"] = json!(self.backgrounds.get(self.active()));
-        style["backgroundFill"] = json!(skin["backgroundFill"].as_bool().unwrap_or(false));
+        let legacy_sakura =
+            self.active() == "nowsub.sakura-story" && skin["backgroundSlices"].is_null();
+        style["backgroundFill"] =
+            json!(!legacy_sakura && skin["backgroundFill"].as_bool().unwrap_or(false));
         let scale = skin["backgroundScale"].as_f64().unwrap_or_else(|| {
             if self.active() == "nowsub.strawberry-milk" {
                 2.
@@ -355,6 +358,14 @@ impl Library {
         });
         style["backgroundScale"] = json!(scale);
         style["backgroundInsets"] = skin["backgroundInsets"].clone();
+        style["backgroundSlices"] = skin["backgroundSlices"].clone();
+        if style["backgroundSlices"].is_null() {
+            style["backgroundSlices"] = match self.active() {
+                "nowsub.first-snow" => json!([0.21, 0.46, 0.24, 0.48]),
+                "nowsub.sakura-story" => json!([0.25, 0, 0.15, 0]),
+                _ => Value::Null,
+            };
+        }
         style["terminal"] = json!(skin["terminal"].as_bool().unwrap_or(false));
         if let Some(fields) = skin["settings"].as_array() {
             for field in fields {
@@ -474,6 +485,14 @@ fn read_package(file: &Path) -> Result<SkinPackage> {
                 }),
             "字幕背景左右留白无效"
         );
+    }
+    if let Some(slices) = skin.get("backgroundSlices") {
+        let valid = serde_json::from_value::<[f64; 4]>(slices.clone()).is_ok_and(|parts| {
+            parts.iter().all(|part| (0.0..1.0).contains(part))
+                && parts[0] + parts[2] < 1.0
+                && parts[1] + parts[3] < 1.0
+        });
+        ensure!(skin["background"].is_string() && valid, "字幕背景切线无效");
     }
     if let Some(fill) = skin.get("backgroundFill") {
         ensure!(

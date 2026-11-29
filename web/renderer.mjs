@@ -215,13 +215,13 @@ function paintTerminal(context, rows, cursor, blink, width, height, style, famil
   }
 }
 
-function drawFillBackground(context, image, width, height, bounds, yOffset = 0, frame) {
+function drawFillBackground(context, image, width, height, bounds, slices, yOffset = 0, frame) {
   const { naturalWidth, naturalHeight } = image;
   const scale = frame ? frame.height / naturalHeight : Math.min(width / naturalWidth, height / naturalHeight);
-  const left = frame?.sourceLeft ?? Math.round(naturalWidth * .21);
-  const right = frame?.sourceRight ?? left;
-  const top = Math.round(naturalHeight * .51);
-  const bottom = Math.round(naturalHeight * .42);
+  const left = frame?.sourceLeft ?? Math.round(naturalWidth * (slices?.[0] ?? .21));
+  const right = frame?.sourceRight ?? Math.round(naturalWidth * (slices?.[2] ?? .21));
+  const top = Math.round(naturalHeight * (slices?.[1] ?? .51));
+  const bottom = Math.min(naturalHeight - top - 1, Math.round(naturalHeight * (slices?.[3] ?? .42)));
   const sourceX = [0, left, naturalWidth - right, naturalWidth];
   const sourceY = [0, top, naturalHeight - bottom, naturalHeight];
   const targetX = [0, Math.round(left * scale), width - Math.round(right * scale), width];
@@ -261,10 +261,10 @@ function visibleBackgroundBounds(image) {
   return first <= last ? [first, last + 1] : [0, stripe.height];
 }
 
-function compactFrame(image, width, height) {
+function compactFrame(image, width, height, slices) {
   const { naturalWidth, naturalHeight } = image;
-  const sourceLeft = Math.round(naturalWidth * .19);
-  const sourceRight = Math.round(naturalWidth * .14);
+  const sourceLeft = Math.round(naturalWidth * (slices?.[0] ?? .19));
+  const sourceRight = Math.round(naturalWidth * (slices?.[2] ?? .14));
   const scale = Math.min(height / naturalHeight, width * .64 / (sourceLeft + sourceRight));
   return {
     sourceLeft, sourceRight,
@@ -292,7 +292,7 @@ function drawCompactBackground(context, image, width, height, frame) {
 }
 
 export function createRenderer(container, raster = container.querySelector('#raster'),
-  composite = container.querySelector('#composite'), publishFrame) {
+  composite = container.querySelector('#composite'), publishFrame, publishBounds) {
   const context = raster.getContext('2d', { alpha: true });
   const shadowMask = document.createElement('canvas');
   const shadowContext = shadowMask.getContext('2d', { alpha: true });
@@ -470,7 +470,7 @@ export function createRenderer(container, raster = container.querySelector('#ras
     const gaps = gap * (texts.length - 1);
     const compactTextHeight = size * style.lineHeight * (1 + .72 * (texts.length - 1)) + gaps;
     const compactHeight = Math.ceil((compactTextHeight + padding * 2) * dpr / .74);
-    const frame = compact ? compactFrame(background, pixelsWide, Math.min(pixelsHigh, compactHeight)) : null;
+    const frame = compact ? compactFrame(background, pixelsWide, Math.min(pixelsHigh, compactHeight), style.backgroundSlices) : null;
     const basePanelHeight = frame ? frame.height / dpr : height;
     const panelHeight = frame ? Math.min(height, basePanelHeight * (style.backgroundScale ?? 1)) : height;
     const insets = background ? style.backgroundInsets : null;
@@ -478,6 +478,12 @@ export function createRenderer(container, raster = container.querySelector('#ras
     const leftInset = Math.max(frame ? frame.left / dpr : defaultInset, (insets?.[0] ?? 0) * width);
     const rightInset = Math.max(frame ? frame.right / dpr : defaultInset, (insets?.[1] ?? 0) * width);
     const limit = Math.max(1, width - leftInset - rightInset - padding * 2);
+    publishBounds?.([
+      insets?.[0] > (frame ? frame.left / dpr : defaultInset) / width ? leftInset / width : 0,
+      frame ? 1 - panelHeight / height : 0,
+      insets?.[1] > (frame ? frame.right / dpr : defaultInset) / width ? 1 - rightInset / width : 1,
+      1,
+    ]);
     const family = [fontFace?.family, style.font && JSON.stringify(style.font), 'system-ui', 'sans-serif']
       .filter(Boolean).join(', ');
     const layout = scale => texts.map((text, index) => {
@@ -510,12 +516,12 @@ export function createRenderer(container, raster = container.querySelector('#ras
     let baseline = height * .93 - padding;
     let backgroundCenter;
     if (fillWindow) {
-      backgroundCenter = drawFillBackground(context, background, pixelsWide, pixelsHigh, backgroundBounds) / dpr;
+      backgroundCenter = drawFillBackground(context, background, pixelsWide, pixelsHigh, backgroundBounds, style.backgroundSlices) / dpr;
     } else if (frame) {
       if (panelHeight > basePanelHeight) {
         const pixelsTall = Math.round(panelHeight * dpr);
         backgroundCenter = drawFillBackground(context, background, pixelsWide, pixelsTall,
-          backgroundBounds, pixelsHigh - pixelsTall, frame) / dpr;
+          backgroundBounds, style.backgroundSlices, pixelsHigh - pixelsTall, frame) / dpr;
       } else {
         drawCompactBackground(context, background, pixelsWide, pixelsHigh, frame);
         const center = (backgroundBounds[0] + backgroundBounds[1]) / (2 * background.naturalHeight);
