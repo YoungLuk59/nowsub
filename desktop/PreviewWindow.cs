@@ -436,13 +436,24 @@ namespace NowSub.Desktop
             preparedLanguages.Clear();
             pendingTranslation.RemoveAll(task => task.IsCompleted);
             connection?.SetTranslation(true);
+            PrepareTranslation(null, prepareJapaneseModels: true);
             PrepareTranslation(recognizedLanguage);
         }
 
-        private void PrepareTranslation(string language)
+        // 命令行自检使用与设置页开关相同的宿主命令，无需显示窗口。
+        internal async Task CheckTranslationDownload()
+        {
+            InvokeWeb(this, "setTranslation", JsonSerializer.SerializeToElement(true));
+            await Task.WhenAll(pendingTranslation);
+            string status = snapshot["status"].GetProperty("data").GetString();
+            if (status != "中日翻译模型已就绪") throw new InvalidOperationException(status);
+        }
+
+        private void PrepareTranslation(string language, bool prepareJapaneseModels = false)
         {
             var session = translationSession;
-            if (session == null || !TranslationRuntime.Supports(language) || !preparedLanguages.Add(language)) return;
+            if (session == null || (!prepareJapaneseModels &&
+                (!TranslationRuntime.Supports(language) || !preparedLanguages.Add(language)))) return;
             Status("正在准备翻译模型…");
             IProgress<string> progress = new Progress<string>(message =>
             {
@@ -454,13 +465,21 @@ namespace NowSub.Desktop
             {
                 try
                 {
-                    await translation.Prepare(language, progress.Report, session.Token);
-                    if (session == translationSession) Status("翻译已就绪");
+                    if (prepareJapaneseModels)
+                        await translation.PrepareJapaneseModels(progress.Report, session.Token);
+                    else
+                        await translation.Prepare(language, progress.Report, session.Token);
+                    if (session == translationSession)
+                        Status(prepareJapaneseModels ? "中日翻译模型已就绪" : "翻译已就绪");
                 }
                 catch (OperationCanceledException) when (session.IsCancellationRequested) { }
                 catch (Exception error) when (error is IOException or Win32Exception or UnauthorizedAccessException or JsonException)
                 {
-                    if (session == translationSession) Status(error.Message);
+                    if (session == translationSession)
+                    {
+                        if (!prepareJapaneseModels) preparedLanguages.Remove(language);
+                        Status(error.Message);
+                    }
                 }
             }
             pendingTranslation.Add(Run());

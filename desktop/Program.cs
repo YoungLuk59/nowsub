@@ -22,6 +22,8 @@ namespace NowSub.Desktop
         public static int Main(string[] args)
         {
             if (args.Contains("--download-models")) return DownloadModels(args);
+            if (args.Length == 2 && args[0] == "--self-test-translation")
+                return CheckTranslationDownload(args[1]);
             if (args.Length == 2 && args[0] == "--self-test")
             {
                 try
@@ -99,6 +101,25 @@ namespace NowSub.Desktop
                 ShowError(error.Message);
                 return 1;
             }
+        }
+
+        private static int CheckTranslationDownload(string log)
+        {
+            var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+            app.Startup += async (_, _) =>
+            {
+                int status = 1;
+                try
+                {
+                    var preview = new PreviewWindow(new Uri("ws://127.0.0.1:45261/v1/captions"), false);
+                    await preview.CheckTranslationDownload();
+                    File.WriteAllText(log, "中日双向模型下载与校验通过。");
+                    status = 0;
+                }
+                catch (Exception error) { File.WriteAllText(log, error.ToString()); }
+                finally { app.Shutdown(status); }
+            };
+            return app.Run();
         }
 
         private static string ReadOption(string[] args, string name)

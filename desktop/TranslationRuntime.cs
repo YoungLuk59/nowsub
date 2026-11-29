@@ -17,7 +17,7 @@ namespace NowSub.Desktop
             new("yue-zh", null, "YUE_ZH", 8085)
         };
         private readonly Process[] owned = new Process[Providers.Length];
-        private readonly SemaphoreSlim launch = new(1);
+        private readonly SemaphoreSlim[] launch = { new(1), new(1), new(1) };
         private readonly HttpClient http = new(new HttpClientHandler { UseProxy = false, AllowAutoRedirect = false })
         {
             Timeout = TimeSpan.FromSeconds(1)
@@ -43,6 +43,34 @@ namespace NowSub.Desktop
 
         internal static bool Supports(string language) => language is "zh" or "ja" or "yue";
 
+        private static string SuppliedHome(Provider provider)
+        {
+            if (provider.Executable == null) return null;
+            string path = Environment.GetEnvironmentVariable("NOWSUB_" + provider.EnvironmentKey + "_HOME");
+            return String.IsNullOrWhiteSpace(path) ? null : path;
+        }
+
+        private static string ModelDirectory(Provider provider, string supplied) => supplied != null
+            ? Path.Combine(supplied, "onnx-int8")
+            : Path.Combine(AppPaths.Models, "translation", provider.Name);
+
+        internal async Task PrepareJapaneseModels(Action<string> report, CancellationToken stop)
+        {
+            for (int index = 0; index < Providers.Length; index++)
+            {
+                var provider = Providers[index];
+                if (provider.Executable == null) continue;
+                var gate = launch[index];
+                await gate.WaitAsync(stop);
+                try
+                {
+                    string models = ModelDirectory(provider, SuppliedHome(provider));
+                    await ModelDownload.Run(models, TranslationModels.For(provider.Name), report, stop);
+                }
+                finally { gate.Release(); }
+            }
+        }
+
         internal async Task Prepare(string language, Action<string> report, CancellationToken stop)
         {
             int index = language == "zh" ? 0 : language == "ja" ? 1 : 2;
@@ -50,20 +78,19 @@ namespace NowSub.Desktop
             string prefix = "NOWSUB_" + provider.EnvironmentKey;
             int port = int.TryParse(Environment.GetEnvironmentVariable(prefix + "_PORT"), out int requested)
                 && requested is > 0 and <= 65535 ? requested : provider.Port;
-            await launch.WaitAsync(stop);
+            var gate = launch[index];
+            await gate.WaitAsync(stop);
             try
             {
                 if (await Healthy(port, stop)) return;
                 bool hy = provider.Name == "yue-zh";
-                string supplied = hy ? null : Environment.GetEnvironmentVariable(prefix + "_HOME");
+                string supplied = SuppliedHome(provider);
                 string home = supplied ?? Path.Combine(AppPaths.Runtime, "components", "translation", provider.Name);
                 string executable = hy
                     ? await CantoneseEngine.Prepare(AppPaths.State, report, stop)
                     : Path.Combine(home, provider.Executable);
                 if (!File.Exists(executable)) throw new IOException($"缺少 {provider.Name} 翻译程序");
-                string models = supplied != null
-                    ? Path.Combine(home, "onnx-int8")
-                    : Path.Combine(AppPaths.Models, "translation", provider.Name);
+                string models = ModelDirectory(provider, supplied);
 
                 await ModelDownload.Run(models, TranslationModels.For(provider.Name), report, stop);
                 if (await Healthy(port, stop)) return;
@@ -95,7 +122,7 @@ namespace NowSub.Desktop
                     throw;
                 }
             }
-            finally { launch.Release(); }
+            finally { gate.Release(); }
         }
 
         private async Task<bool> Healthy(int port, CancellationToken stop)
