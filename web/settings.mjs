@@ -146,7 +146,7 @@ export function mountSettings(host) {
   document.querySelector('[data-action="hide"]').addEventListener('click', () => void call('hideWindow'));
   if (typeof host.moveWindow === 'function') {
     document.querySelector('.settings').addEventListener('pointerdown', event => {
-      if (event.button !== 0 || event.target.closest('button, a, input, select, textarea, label, code, pre, summary, .skin-card:not([data-active]), [contenteditable]')) return;
+      if (event.button !== 0 || event.target.closest('button, a, input, select, textarea, label, summary, .skin-card:not([data-active]), [contenteditable]:not([contenteditable="false"])')) return;
       if (event.target === panel && event.offsetX >= panel.clientWidth) return;
       event.preventDefault();
       void call('moveWindow');

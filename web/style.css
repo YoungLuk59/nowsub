@@ -28,10 +28,11 @@ h1, h2, fieldset { margin: 0; }
 .settings h1 { font-size: 24px; font-weight: 700; letter-spacing: -.025em; }
 .settings h2 { font-size: 16px; font-weight: 650; }
 .settings-header button[data-action="hide"] { margin-inline-start: auto; }
-.settings { cursor: move; }
+.settings { cursor: move; user-select: none; }
+.settings :is(input, textarea, [contenteditable]:not([contenteditable="false"])) { user-select: text; }
 .settings :is(button, a, select, input, label, textarea, [contenteditable]) { cursor: default; }
 .settings :is(button, a, summary, label:has(input[type="radio"], input[type="checkbox"]), input[type="range"], input[type="color"], select):not(:disabled) { cursor: pointer; }
-.settings :is(input:not([type]), input[type="text"], textarea, code, pre, [contenteditable]) { cursor: text; }
+.settings :is(input:not([type]), input[type="text"], textarea, [contenteditable]) { cursor: text; }
 #feedback { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--muted); }
 .settings-grid { display: contents; }
 .settings-nav { grid-area: rail; display: flex; flex-direction: column; align-items: stretch; gap: 4px; padding: 18px 12px; min-width: 0; background: var(--rail); }
