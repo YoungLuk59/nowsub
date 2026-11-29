@@ -4,13 +4,14 @@
     <TargetFramework>net8.0-windows</TargetFramework>
     <UseWPF>true</UseWPF>
     <UseWindowsForms>true</UseWindowsForms>
-    <Version>0.1.2</Version>
+    <Version>0.1.3</Version>
     <AssemblyName>NowSub</AssemblyName>
     <RootNamespace>NowSub.Desktop</RootNamespace>
     <Product>NowSub</Product>
     <Description>NowSub Windows live captions</Description>
     <ApplicationManifest>Preview.manifest</ApplicationManifest>
-    <!-- WPF owns the process DPI mode. Only the standard color chooser uses Windows Forms. -->
+    <ApplicationIcon>assets/nowsub.ico</ApplicationIcon>
+    <!-- WPF owns the process DPI mode. The tray icon and color chooser use Windows Forms. -->
     <NoWarn>$(NoWarn);WFAC010</NoWarn>
     <EnableDefaultPageItems>false</EnableDefaultPageItems>
     <DebugType>none</DebugType>
@@ -19,5 +20,6 @@
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="PreviewTheme.xaml" LogicalName="SubtitleTheme" />
+    <EmbeddedResource Include="assets/nowsub.ico" LogicalName="NowSub.TrayIcon" />
   </ItemGroup>
 </Project>

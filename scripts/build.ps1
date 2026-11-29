@@ -1,5 +1,5 @@
 param([switch]$Fx, [switch]$Volcengine, [switch]$Test, [string]$Models, [string]$TargetDirectory,
-    [string]$RuntimeDirectory, [string]$ZhJaRuntime, [string]$JaZhRuntime, [string]$YueZhRuntime)
+    [string]$RuntimeDirectory, [string]$ZhJaRuntime, [string]$JaZhRuntime, [string]$YueZhRuntime, [string]$TranslationSources)
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
@@ -35,6 +35,9 @@ try {
     $translation = Join-Path $runtime 'components/translation'
     New-Item -ItemType Directory -Force $translation | Out-Null
     Copy-Item -LiteralPath (Join-Path $rust 'nowsub_translate_local.dll') -Destination (Join-Path $translation 'local.tr.nowsub')
+    if ($TranslationSources) {
+        Copy-Item -LiteralPath $TranslationSources -Destination (Join-Path $translation 'sources.json')
+    }
     $providerRoots = @{ 'zh-ja' = $ZhJaRuntime; 'ja-zh' = $JaZhRuntime; 'yue-zh' = $YueZhRuntime }
     foreach ($provider in $providerRoots.Keys) {
         if (!$providerRoots[$provider]) { continue }

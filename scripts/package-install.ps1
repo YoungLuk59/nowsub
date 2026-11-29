@@ -38,6 +38,9 @@ foreach ($file in @('onnxruntime.dll', 'onnxruntime_providers_shared.dll')) {
     }
 }
 $translation = 'components/translation'
+$translationSources = "$translation/sources.json"
+$catalog = Join-Path $RuntimeDirectory $translationSources
+if (Test-Path -LiteralPath $catalog -PathType Leaf) { $files[$translationSources] = $catalog }
 $translator = "$translation/local.tr.nowsub"
 $translatorSource = Join-Path $RuntimeDirectory $translator
 if (Test-Path -LiteralPath $translatorSource -PathType Leaf) {

@@ -15,6 +15,8 @@ pwsh -File scripts/build.ps1 -Fx -Volcengine -Models '模型目录'
 
 安装版程序为 `nowsub.exe`，状态保存在当前用户的 `%LOCALAPPDATA%\NowSub`。便携版从带版本号的 `-portable.exe` 启动，状态放在程序旁的 `nowsub-data`。安装包及便携包可通过 [打包脚本](installer/README.md) 生成。
 
+独立版默认驻留托盘。左键切换字幕窗，右键可以打开独立设置窗或退出。隐藏字幕窗时仍可使用网页源。
+
 声核 FX 默认从 `%LOCALAPPDATA%\NowSub\runtime` 查找安装版。也可以在启动声核前用 `NOWSUB_HOME` 指定便携版所在目录。将 `dist/NowSub-v0.1.5.fx.audcore` 加入声核通道，再点「打开实时字幕」。FX 原样传递宿主音频。
 
 开启「实时翻译」后，按实际识别语言启用中→日、日→中或粤→普通话。部署本机翻译运行组件和配置模型下载镜像的方法见[本地模型](docs/models.md)。

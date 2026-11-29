@@ -43,7 +43,8 @@ namespace NowSub.Desktop
             };
 
             // 追加镜像时保留原文件的大小和 SHA-256。
-            string manifest = Path.Combine(AppPaths.State, "translation-sources.json");
+            string manifest = Path.Combine(AppPaths.Runtime, "components", "translation", "sources.json");
+            if (!File.Exists(manifest)) manifest = Path.Combine(AppPaths.State, "translation-sources.json");
             if (!File.Exists(manifest)) return items;
             using var json = JsonDocument.Parse(File.ReadAllText(manifest));
             return items.Select(item =>

@@ -34,6 +34,9 @@ namespace NowSub.Desktop
                     CheckTheme();
                     CheckPanelLayout();
                     CheckStatePaths();
+                    using (var trayIcon = DesktopTray.LoadIcon())
+                        if (trayIcon.Width != 16 || trayIcon.Height != 16)
+                            throw new InvalidOperationException("Incorrect tray icon size.");
                     CheckSource().GetAwaiter().GetResult();
                     CheckConnection().GetAwaiter().GetResult();
                     File.WriteAllText(args[1], "原生控件模板、字幕渲染、PNG Alpha、官网网页源及识别语言 WebSocket 验证通过。");
@@ -71,7 +74,17 @@ namespace NowSub.Desktop
                 string pcm = ReadOption(args, "--pcm-shared");
                 Func<Action<string>, CancellationToken, Task<Process>> worker = wsOption < 0 && !demo
                     ? (report, stop) => StartLocalCore(api.Port, pcm, report, stop) : null;
-                return new Application().Run(new PreviewWindow(server, api, demo, args.Contains("--host-input"), worker));
+                var app = new Application();
+                bool hostInput = args.Contains("--host-input");
+                bool standalone = !demo && !hostInput;
+                var preview = new PreviewWindow(server, api, demo, hostInput, worker, standalone);
+                if (!standalone) return app.Run(preview);
+
+                app.MainWindow = preview;
+                app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
+                app.Startup += async (_, _) => await preview.StartSession();
+                using var tray = new DesktopTray(app, preview);
+                return app.Run();
             }
             catch (HttpListenerException error)
             {

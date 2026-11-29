@@ -28,6 +28,7 @@ namespace NowSub.Desktop
         private readonly CaptionSettings settings = new CaptionSettings();
         private readonly SourceServer server;
         private readonly bool demo;
+        private readonly bool separateSettings;
         private readonly Image caption = new Image { Stretch = Stretch.Uniform, IsHitTestVisible = false };
         private readonly Window panel;
         private readonly TextBlock status;
@@ -58,6 +59,7 @@ namespace NowSub.Desktop
         private bool choosingFont;
         private bool choosingColor;
         private bool shuttingDown;
+        private bool sessionStarted;
         private Point dragOrigin;
         private Point windowOrigin;
 
@@ -78,13 +80,14 @@ namespace NowSub.Desktop
         private static extern IntPtr GetForegroundWindow();
 
         public PreviewWindow(SourceServer server, Uri address, bool demo, bool hostInput = false,
-            Func<Action<string>, CancellationToken, Task<Process>> beginCore = null)
+            Func<Action<string>, CancellationToken, Task<Process>> beginCore = null, bool separateSettings = false)
         {
             this.server = server;
             this.address = address;
             this.hostInput = hostInput;
             this.demo = demo;
             this.beginCore = beginCore;
+            this.separateSettings = separateSettings;
             Title = "NowSub 实时字幕";
             Width = 900;
             Height = 300;
@@ -97,6 +100,8 @@ namespace NowSub.Desktop
             RenderOptions.SetBitmapScalingMode(caption, BitmapScalingMode.HighQuality);
             var viewport = new Grid { Background = Brushes.Transparent };
             viewport.Children.Add(caption);
+            if (separateSettings)
+                viewport.MouseLeftButtonDown += (_, e) => { if (e.LeftButton == MouseButtonState.Pressed) DragMove(); };
             Content = viewport;
 
             using (Stream theme = Assembly.GetExecutingAssembly().GetManifestResourceStream("SubtitleTheme"))
@@ -113,8 +118,9 @@ namespace NowSub.Desktop
                 ResizeMode = ResizeMode.NoResize,
                 AllowsTransparency = true,
                 Background = Brushes.Transparent,
-                ShowActivated = false,
+                ShowActivated = separateSettings,
                 ShowInTaskbar = false,
+                WindowStartupLocation = separateSettings ? WindowStartupLocation.CenterScreen : WindowStartupLocation.Manual,
                 UseLayoutRounding = true,
                 FontFamily = new FontFamily("Microsoft YaHei UI, Segoe UI"),
                 Content = MakePanel(),
@@ -130,15 +136,22 @@ namespace NowSub.Desktop
                 e.Cancel = true;
                 Dispatcher.InvokeAsync(DismissPanel);
             };
-            Closing += (_, _) => { shuttingDown = true; };
+            Closing += (_, e) =>
+            {
+                if (CloseToTray)
+                {
+                    e.Cancel = true;
+                    _ = Dispatcher.InvokeAsync(() => { if (CloseToTray) Hide(); });
+                    return;
+                }
+                shuttingDown = true;
+            };
             PreviewKeyDown += (_, e) =>
             {
-                if (e.Key != Key.Tab && e.Key != Key.Space) return;
+                if (separateSettings || (e.Key != Key.Tab && e.Key != Key.Space)) return;
                 dismissed = false;
                 keyboardPanel = true;
-                ShowPanel();
-                panel.Activate();
-                panel.MoveFocus(new TraversalRequest(FocusNavigationDirection.First));
+                ShowSettings();
                 e.Handled = true;
             };
 
@@ -148,16 +161,27 @@ namespace NowSub.Desktop
             hoverTimer.Tick += (_, _) => CheckHover();
             Loaded += async (_, _) =>
             {
-                panel.Owner = this;
-                PositionPanel();
-                hoverTimer.Start();
-                Connect();
-                QueueRender();
-                if (beginCore != null) await InitializeCore();
+                if (!separateSettings)
+                {
+                    panel.Owner = this;
+                    PositionPanel();
+                }
+                await StartSession();
+            };
+            IsVisibleChanged += (_, _) =>
+            {
+                if (separateSettings) return;
+                if (IsVisible) hoverTimer.Start();
+                else
+                {
+                    hoverTimer.Stop();
+                    if (panel.IsVisible) DismissPanel();
+                    dismissed = false;
+                }
             };
             LocationChanged += (_, _) => PositionPanel();
             SizeChanged += (_, _) => PlaceCaption();
-            StateChanged += (_, _) => { if (WindowState == WindowState.Minimized) panel.Hide(); };
+            StateChanged += (_, _) => { if (!separateSettings && WindowState == WindowState.Minimized) panel.Hide(); };
             Closed += (_, _) =>
             {
                 hoverTimer.Stop();
@@ -170,6 +194,25 @@ namespace NowSub.Desktop
                 translation.StopOwned();
                 _ = Task.WhenAll(pendingTranslation).ContinueWith(_ => translation.Dispose(), TaskScheduler.Default);
             };
+        }
+
+        internal bool CloseToTray { get; set; }
+
+        internal void ShowSettings()
+        {
+            ShowPanel();
+            panel.Activate();
+            panel.MoveFocus(new TraversalRequest(FocusNavigationDirection.First));
+        }
+
+        // 启动识别不依赖窗体第一次显示，隐藏时仍给网页源推送字幕。
+        internal async Task StartSession()
+        {
+            if (sessionStarted || shuttingDown) return;
+            sessionStarted = true;
+            Connect();
+            QueueRender();
+            if (beginCore != null) await InitializeCore();
         }
 
         private Brush Brush(string name) => (Brush)Resources[name];
@@ -198,9 +241,10 @@ namespace NowSub.Desktop
             close.Width = 30;
             close.Padding = new Thickness(0);
             close.Margin = new Thickness(9, 0, 0, 0);
-            close.ToolTip = "关闭实时字幕";
-            AutomationProperties.SetName(close, "关闭实时字幕");
-            close.Click += (_, _) => Close();
+            string closeLabel = separateSettings ? "关闭设置" : "关闭实时字幕";
+            close.ToolTip = closeLabel;
+            AutomationProperties.SetName(close, closeLabel);
+            close.Click += (_, _) => { if (separateSettings) DismissPanel(); else Close(); };
             DockPanel.SetDock(close, Dock.Right);
             DockPanel.SetDock(status, Dock.Right);
             DockPanel.SetDock(feedback, Dock.Right);
@@ -217,16 +261,18 @@ namespace NowSub.Desktop
             {
                 trackingPanel = true;
                 dragOrigin = title.PointToScreen(e.GetPosition(title));
-                windowOrigin = new Point(Left, Top);
+                Window target = separateSettings ? panel : this;
+                windowOrigin = new Point(target.Left, target.Top);
                 title.CaptureMouse();
             };
             title.MouseMove += (_, e) =>
             {
                 if (!trackingPanel) return;
                 Vector offset = title.PointToScreen(e.GetPosition(title)) - dragOrigin;
-                DpiScale dpi = VisualTreeHelper.GetDpi(this);
-                Left = windowOrigin.X + offset.X / dpi.DpiScaleX;
-                Top = windowOrigin.Y + offset.Y / dpi.DpiScaleY;
+                Window target = separateSettings ? panel : this;
+                DpiScale dpi = VisualTreeHelper.GetDpi(target);
+                target.Left = windowOrigin.X + offset.X / dpi.DpiScaleX;
+                target.Top = windowOrigin.Y + offset.Y / dpi.DpiScaleY;
             };
             title.MouseLeftButtonUp += (_, _) => title.ReleaseMouseCapture();
             title.LostMouseCapture += (_, _) => { trackingPanel = false; };
@@ -515,7 +561,7 @@ namespace NowSub.Desktop
 
         private void PositionPanel()
         {
-            if (panel == null || Double.IsNaN(Left) || Double.IsNaN(Top)) return;
+            if (separateSettings || panel == null || Double.IsNaN(Left) || Double.IsNaN(Top)) return;
             panel.Left = Left + (Width - panel.Width) / 2;
             panel.Top = Top + 10;
         }
