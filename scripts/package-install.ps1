@@ -26,6 +26,8 @@ $files = [ordered]@{
     'LICENSE' = Join-Path $root 'LICENSE'
     'NOTICE' = Join-Path $root 'NOTICE'
     'THIRD-PARTY.md' = Join-Path $root 'THIRD-PARTY.md'
+    'licenses/spout2.txt' = Join-Path $root 'desktop/native/vendor/spout2/LICENSE'
+    'licenses/spout2-angle.txt' = Join-Path $root 'desktop/native/vendor/spout2/LICENSE-ANGLE'
 }
 foreach ($file in Get-ChildItem -LiteralPath (Join-Path $RuntimeDirectory 'modules') -File) {
     if ($file.Name -match '^[a-z0-9][a-z0-9_-]*\.(in|asr|tr)\.nowsub$') {

@@ -49,6 +49,11 @@ export function mountSettings(host) {
   }, { passive: true });
   const apiAddress = document.querySelector('#settings-api-address');
   const sourceAddress = document.querySelector('#settings-source-address');
+  const spoutSettings = document.querySelector('#spout-settings');
+  const spoutEnabled = document.querySelector('#spout-enabled');
+  const spoutSender = document.querySelector('#spout-sender');
+  const spoutError = document.querySelector('#spout-error');
+  let spoutOn = false;
   const thirdParty = document.querySelector('#third-party-notices');
   const version = document.querySelector('#settings-version');
   const windowInputs = document.querySelectorAll('[data-window]');
@@ -251,6 +256,14 @@ export function mountSettings(host) {
   });
 
   document.querySelector('[data-action="copy"]').addEventListener('click', () => void call('copySource'));
+  spoutSettings.hidden = typeof host.setSpout !== 'function';
+  spoutEnabled.addEventListener('change', async () => {
+    spoutEnabled.disabled = true;
+    const enabled = await call('setSpout', spoutEnabled.checked);
+    if (typeof enabled === 'boolean') spoutOn = enabled;
+    spoutEnabled.checked = spoutOn;
+    spoutEnabled.disabled = false;
+  });
   document.querySelector('[data-action="docs"]').addEventListener('click', () => void call('openApiDocs'));
   document.querySelector('[data-action="hide"]').addEventListener('click', () => void call('hideWindow'));
   if (typeof host.moveWindow === 'function') {
@@ -325,6 +338,13 @@ export function mountSettings(host) {
           readInputs = true;
           void call('getInputs');
         }
+        break;
+      case 'spout':
+        spoutOn = Boolean(item.enabled);
+        spoutEnabled.checked = spoutOn;
+        spoutEnabled.disabled = false;
+        spoutSender.textContent = item.name || 'NowSub';
+        spoutError.hidden = !item.failed;
         break;
       case 'language':
         applyLanguage(typeof payload === 'string' ? { lang: payload } : item);

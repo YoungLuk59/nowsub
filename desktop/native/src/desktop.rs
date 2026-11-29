@@ -26,6 +26,7 @@ const TRANSLATION_MODES: [&str; 5] = ["zh-ja", "ja-zh", "yue-zh", "zh-en", "en-z
 const LANGUAGES: &[&str] = &["auto", "zh", "ja", "yue", "en", "ko"];
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const SOURCE: &str = "https://nowsub.magiconch.com/";
+const SPOUT_VIEW: i32 = 2;
 
 extern "C" {
     fn ns_run(
@@ -35,9 +36,11 @@ extern "C" {
         standalone: bool,
         owns: bool,
         show_settings: bool,
+        spout_enabled: bool,
     ) -> i32;
     fn ns_post(mode: i32, json: *const c_char, event: bool);
     fn ns_ready(mode: i32);
+    fn ns_set_spout(enabled: bool);
     fn ns_refresh_locale(caption: *const c_char, settings: *const c_char);
     fn ns_copy_source(mode: i32, address: *const c_char) -> bool;
     fn ns_toast(text: *const c_char) -> bool;
@@ -114,6 +117,7 @@ struct App {
     language: String,
     locale: UiLocale,
     window: Value,
+    spout_enabled: bool,
     snapshot: HashMap<String, Value>,
     startup_status: Option<String>,
     skins: skin::Library,
@@ -381,9 +385,20 @@ impl App {
         }
     }
     fn request(&mut self, mode: i32, method: &str, argument: &Value) -> Result<Value> {
+        if mode == SPOUT_VIEW && method != "getState" {
+            return Ok(Value::Null);
+        }
         match method {
             "getState" => {
                 unsafe { ns_ready(mode) };
+                if mode == SPOUT_VIEW {
+                    return Ok(Value::Array(
+                        ["style", "caption"]
+                            .iter()
+                            .filter_map(|key| self.snapshot.get(*key).cloned())
+                            .collect(),
+                    ));
+                }
                 return Ok(Value::Array(
                     [
                         "desktop",
@@ -397,6 +412,7 @@ impl App {
                         "caption",
                         "modelLoading",
                         "skins",
+                        "spout",
                     ]
                     .iter()
                     .filter_map(|key| self.snapshot.get(*key).cloned())
@@ -548,6 +564,18 @@ impl App {
                 let copied = unsafe { ns_copy_source(mode, address.as_ptr()) };
                 self.status_text(if copied { "sourceCopied" } else { "copyFailed" });
             }
+            "setSpout" => {
+                let enabled = argument
+                    .as_bool()
+                    .context(self.text("unsupportedCommand"))?;
+                if enabled != self.spout_enabled {
+                    save_setting(&self.paths.state, "spout", argument)?;
+                    self.spout_enabled = enabled;
+                    self.publish_spout("", false);
+                    unsafe { ns_set_spout(enabled) };
+                }
+                return Ok(json!(self.spout_enabled));
+            }
             "openApiDocs" => action(mode, 3, &address(&self.endpoint, true)),
             "hideWindow" => action(mode, 0, ""),
             "showSettings" => action(mode, 1, ""),
@@ -555,6 +583,12 @@ impl App {
             _ => return Err(anyhow!("{}", self.text("unsupportedCommand"))),
         }
         Ok(Value::Null)
+    }
+
+    fn publish_spout(&mut self, name: &str, failed: bool) {
+        self.publish(json!({"type":"spout","data":{
+            "enabled":self.spout_enabled,"name":name,"failed":failed
+        }}));
     }
 }
 
@@ -815,6 +849,10 @@ fn app_main(args: &[String], paths: Paths, language: &str) -> Result<i32> {
     window["visible"] = json!(window["visible"].as_bool().unwrap_or(true));
     window["topmost"] = json!(window["topmost"].as_bool().unwrap_or(true));
     window["opacity"] = json!(window["opacity"].as_u64().unwrap_or(100).clamp(1, 100));
+    let spout_enabled = fs::read(paths.state.join("spout.json"))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<bool>(&bytes).ok())
+        .unwrap_or(false);
     let mut skins = skin::Library::open(&paths.state);
     if let Some(source) = &imported_skin {
         skins.import(source)?;
@@ -841,6 +879,7 @@ fn app_main(args: &[String], paths: Paths, language: &str) -> Result<i32> {
         language: language.to_owned(),
         locale,
         window,
+        spout_enabled,
         snapshot: Default::default(),
         startup_status: None,
         skins,
@@ -851,6 +890,7 @@ fn app_main(args: &[String], paths: Paths, language: &str) -> Result<i32> {
         "thirdParty":include_str!("../../../THIRD-PARTY.md")}),
     );
     app.publish(json!({"type":"window","data":app.window}));
+    app.publish_spout("", false);
     if imported_skin.is_some() {
         app.status_text("skinImported");
     }
@@ -884,6 +924,7 @@ fn app_main(args: &[String], paths: Paths, language: &str) -> Result<i32> {
             standalone,
             local,
             args.iter().any(|arg| arg == "--show-settings"),
+            spout_enabled,
         )
     };
     app.stop.store(true, Ordering::Relaxed);
@@ -920,6 +961,7 @@ fn asset(path: &str) -> Option<&'static [u8]> {
         "/api.html" => include_bytes!("../../../web/api.html"),
         "/api.mjs" => include_bytes!("../../../web/api.mjs"),
         "/player.mjs" => include_bytes!("../../../web/player.mjs"),
+        "/spout.mjs" => include_bytes!("../../../web/spout.mjs"),
         "/protocol.mjs" => include_bytes!("../../../web/protocol.mjs"),
         "/renderer.mjs" => include_bytes!("../../../web/renderer.mjs"),
         "/loading-shader.mjs" => include_bytes!("../../../web/loading-shader.mjs"),
@@ -976,6 +1018,13 @@ unsafe extern "C" fn ns_message(app: *mut c_void, mode: i32, text: *const c_char
         }
     };
     post(mode, result, false);
+}
+
+#[no_mangle]
+unsafe extern "C" fn ns_spout_status(app: *mut c_void, name: *const c_char, failed: bool) {
+    let app = &mut *app.cast::<App>();
+    let name = CStr::from_ptr(name).to_string_lossy();
+    app.publish_spout(&name, failed);
 }
 
 #[no_mangle]

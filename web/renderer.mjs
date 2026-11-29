@@ -291,7 +291,8 @@ function drawCompactBackground(context, image, width, height, frame) {
   }
 }
 
-export function createRenderer(container, raster = container.querySelector('#raster'), composite = container.querySelector('#composite')) {
+export function createRenderer(container, raster = container.querySelector('#raster'),
+  composite = container.querySelector('#composite'), publishFrame) {
   const context = raster.getContext('2d', { alpha: true });
   const shadowMask = document.createElement('canvas');
   const shadowContext = shadowMask.getContext('2d', { alpha: true });
@@ -370,6 +371,10 @@ export function createRenderer(container, raster = container.querySelector('#ras
   }
 
   function present(filled) {
+    if (publishFrame) {
+      publishFrame();
+      return;
+    }
     if (!backend || backend.gl.isContextLost() || raster.width > backend.limit || raster.height > backend.limit) {
       raster.hidden = false;
       composite.hidden = true;
@@ -414,7 +419,10 @@ export function createRenderer(container, raster = container.querySelector('#ras
       }
       showingCaption = visible;
     }
-    if (!visible && hideTimer !== undefined) return;
+    if (!visible && hideTimer !== undefined) {
+      publishFrame?.();
+      return;
+    }
     const dpr = window.devicePixelRatio || 1;
     const pixelsWide = Math.max(1, Math.round(width * dpr));
     const pixelsHigh = Math.max(1, Math.round(height * dpr));
@@ -426,7 +434,7 @@ export function createRenderer(container, raster = container.querySelector('#ras
       return;
     }
 
-    if (!initialized) {
+    if (!publishFrame && !initialized) {
       initialized = true;
       try { backend = initializeGl(composite); } catch { backend = null; }
     }

@@ -45,6 +45,7 @@
     installTranslation: direction => call("installTranslation", direction),
     uninstallTranslation: direction => call("uninstallTranslation", direction),
     setWindow: value => call("setWindow", value),
+    setSpout: enabled => call("setSpout", enabled),
     importSkin: () => call("importSkin"),
     selectSkin: id => call("selectSkin", id),
     uninstallSkin: id => call("uninstallSkin", id),

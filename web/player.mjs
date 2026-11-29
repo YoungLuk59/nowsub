@@ -2,7 +2,10 @@ import { captionEndpoint, captionLines, captionPreview, defaultStyle, mergeStyle
 
 const translationGraceMs = 2500;
 const host = location.origin === 'https://app.nowsub.invalid' ? window.nowsub : null;
-const settings = Boolean(host && new URLSearchParams(location.search).get('view') === 'settings');
+const view = host && new URLSearchParams(location.search).get('view');
+const settings = view === 'settings';
+const spout = view === 'spout';
+const floating = host && !spout;
 document.body.dataset.view = settings ? 'settings' : 'caption';
 
 if (settings) {
@@ -11,13 +14,15 @@ if (settings) {
 } else {
   const { createRenderer } = await import('./renderer.mjs');
   const caption = document.querySelector('#caption');
-  const [drawCaptionControls, showLoading] = host ? await Promise.all([
+  const [drawCaptionControls, showLoading] = floating ? await Promise.all([
     import('./caption-controls.mjs').then(module => module.drawCaptionControls),
     import('./loading-shader.mjs').then(module => module.createLoadingIndicator(caption)),
   ]) : [];
   const controls = document.querySelector('#caption-controls');
   caption.hidden = false;
-  const draw = createRenderer(caption);
+  const raster = caption.querySelector('#raster');
+  const publishFrame = spout ? (await import('./spout.mjs')).mountSpout(raster) : undefined;
+  const draw = createRenderer(caption, raster, undefined, publishFrame);
   let style = { ...defaultStyle };
   let lines = [];
   let arrived = 0;
@@ -55,11 +60,11 @@ if (settings) {
     if (message?.type === 'style') {
       style = mergeStyle(style, data);
       redraw();
-    } else if (host && message?.type === 'window') {
+    } else if (floating && message?.type === 'window') {
       caption.dataset.background = data?.background || 'transparent';
       locked = Boolean(data?.locked || data?.clickThrough);
       redrawControls();
-    } else if (host && message?.type === 'language') {
+    } else if (floating && message?.type === 'language') {
       previewLanguage = message.lang;
       if (typeof message.locale === 'string') {
         previewLocale = message.locale;
@@ -73,14 +78,14 @@ if (settings) {
         showLoading(loading, loadingLabel);
       }
       redraw();
-    } else if (host && message?.type === 'translation') {
+    } else if (floating && message?.type === 'translation') {
       previewTranslation = message;
       redraw();
-    } else if (host && message?.type === 'modelLoading') {
+    } else if (floating && message?.type === 'modelLoading') {
       loading = data === true;
       showLoading(loading, loadingLabel);
       redraw();
-    } else if (host && message?.type === 'editing') {
+    } else if (floating && message?.type === 'editing') {
       editing = data?.settings === true;
       hovering = data?.hover === true;
       redrawControls();
@@ -104,8 +109,9 @@ if (settings) {
   }).observe(caption);
   window.addEventListener('resize', redraw);
   redraw();
-  if (host) {
-    subscribeHost(receive);
+  if (host) subscribeHost(receive);
+  else connectSource(receive);
+  if (floating) {
     caption.addEventListener('dblclick', () => host.showSettings?.());
     window.addEventListener('keydown', event => {
       if (event.ctrlKey && event.key === ',') {
@@ -118,8 +124,6 @@ if (settings) {
         if (event.button === 0 && !event.altKey) void host.moveWindow();
       });
     }
-  } else {
-    connectSource(receive);
   }
 }
 
