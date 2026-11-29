@@ -11,6 +11,7 @@ namespace NowSub.Desktop
         private const string JapaneseSp = "25103859c8bbbe317e69b07551c55c53dc7943eebf078c56fbf5bc7f96d63289";
         private const string ChineseSp = "fe81460cde65383464718c26789ff8c5d818719c3f2c2c3cd36f42532579c56e";
         private const string MarianSource = "https://nowsub-models.magiconch.com/marian-int8/v1/";
+        private const string MarianMirror = "https://github.com/itorr/nowsub-models/releases/download/marian-int8-v1/";
         internal const string HyFile = "HY-MT1.5-1.8B-Q4_K_M.gguf";
         private const string HyRepository = "tencent/HY-MT1.5-1.8B-GGUF/resolve/0d49e6cb9e01f6c0896186fc3c6f261cac94f9dd/";
         private static string[] Hf(string file) => new[] { "https://huggingface.co/" + file, "https://hf-mirror.com/" + file };
@@ -18,12 +19,15 @@ namespace NowSub.Desktop
         internal static Asset[] For(string direction)
         {
             Asset Marian(string name, int size, string hash) =>
-                new(name, size, hash, new[] { MarianSource + direction + "/" + name });
+                new(name, size, hash, new[] { MarianSource + direction + "/" + name,
+                    MarianMirror + direction + "-" + name });
 
             Asset Sp(string name, string hash)
             {
                 bool japanese = hash == JapaneseSp;
-                return new(name, 1312134, hash, Hf($"shun89/opus-mt-zh-ja/resolve/main/{(japanese ? "target" : "source")}.spm")
+                string upstream = $"shun89/opus-mt-zh-ja/resolve/4d6641c993017ec68c740c138b57d8c93b26124f/{(japanese ? "target" : "source")}.spm";
+                return new(name, 1312134, hash, Hf(upstream)
+                    .Concat(new[] { "https://hf-mirror.net/" + upstream, "https://aifasthub.com/" + upstream })
                     .Concat(Hf($"shun89/opus-mt-ja-zh/resolve/main/{(japanese ? "source" : "target")}.spm"))
                     .Concat(Hf($"suirenka/opus-mt-ja-zh/resolve/main/{(japanese ? "source" : "target")}.spm")).ToArray());
             }
