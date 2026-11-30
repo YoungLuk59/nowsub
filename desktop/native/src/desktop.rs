@@ -197,6 +197,7 @@ impl App {
             if let Some(url) = self.skins.desktop_font(&message["data"]) {
                 message["data"]["fontFile"] = json!(url);
             }
+            message["web"] = json!(self.skins.desktop_page());
         }
         if let Some(key) = message["type"].as_str() {
             self.snapshot.insert(key.to_owned(), message.clone());
@@ -1278,6 +1279,7 @@ fn asset(path: &str) -> Option<&'static [u8]> {
         "/api.html" => include_bytes!("../../../web/api.html"),
         "/api.mjs" => include_bytes!("../../../web/api.mjs"),
         "/player.mjs" => include_bytes!("../../../web/player.mjs"),
+        "/web-skin.mjs" => include_bytes!("../../../web/web-skin.mjs"),
         "/edo-captions.mjs" => include_bytes!("../../../web/edo-captions.mjs"),
         "/spout.html" => include_bytes!("spout.html"),
         "/spout.mjs" => include_bytes!("../../../web/spout.mjs"),
@@ -1303,6 +1305,8 @@ unsafe extern "C" fn ns_asset(app: *mut c_void, path: *const c_char, size: *mut 
     if let Ok(path) = CStr::from_ptr(path).to_str() {
         let bytes = if path.starts_with("/skin-font/") {
             (&mut *app.cast::<App>()).skins.font_bytes(path)
+        } else if let Some(route) = path.strip_prefix("skin:") {
+            (&mut *app.cast::<App>()).skins.web_bytes(route)
         } else {
             asset(path)
         };
@@ -1512,6 +1516,7 @@ unsafe extern "C" fn ns_import(app: *mut c_void, path: *const c_char, apply: boo
     let app = &mut *app.cast::<App>();
     let path = CStr::from_ptr(path).to_string_lossy();
     let style_before = app.skins.style();
+    let page_before = app.skins.desktop_page();
     match app.skins.import(Path::new(path.as_ref())) {
         Ok(id) => {
             log::info("skin", "import_complete");
@@ -1521,7 +1526,9 @@ unsafe extern "C" fn ns_import(app: *mut c_void, path: *const c_char, apply: boo
                 Ok(())
             };
             if !apply || selection.is_err() {
-                app.publish_skins(style_before != app.skins.style());
+                app.publish_skins(
+                    style_before != app.skins.style() || page_before != app.skins.desktop_page(),
+                );
             }
             match selection {
                 Err(error) => app.status(&format!("{} ({error})", app.text("skinApplyFailed"))),

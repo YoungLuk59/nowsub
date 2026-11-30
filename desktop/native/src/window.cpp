@@ -48,6 +48,8 @@ constexpr UINT SpoutStatus = WM_APP + 6;
 constexpr UINT DragEffect = WM_APP + 7;
 constexpr UINT_PTR SpoutStartup = 1;
 constexpr int SettingsView = 1, SpoutView = 2;
+constexpr wchar_t SkinOrigin[] = L"https://skins.nowsub.invalid/";
+constexpr char SkinUrl[] = "https://skins.nowsub.invalid";
 constexpr wchar_t SpoutFramePrefix[] = L"\"NowSub.SpoutFrame:";
 constexpr wchar_t Origin[] = L"https://app.nowsub.invalid";
 constexpr wchar_t ClassName[] = L"NowSub.ChromeCaption";
@@ -926,28 +928,66 @@ HRESULT Host::init(View& view, unsigned serial, ICoreWebView2Controller* control
         downloads->add_DownloadStarting(Callback<ICoreWebView2DownloadStartingEventHandler>(
             [](ICoreWebView2*, ICoreWebView2DownloadStartingEventArgs* args) { return args->put_Cancel(TRUE); }).Get(), &token);
     view.web->AddWebResourceRequestedFilter(L"https://app.nowsub.invalid/*", COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL);
+    ComPtr<ICoreWebView2_22> resource_filters;
+    if (SUCCEEDED(view.web.As(&resource_filters))) {
+        resource_filters->AddWebResourceRequestedFilterWithRequestSourceKinds(
+            L"https://skins.nowsub.invalid/*", COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL,
+            COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_DOCUMENT);
+    } else {
+        view.web->AddWebResourceRequestedFilter(L"https://skins.nowsub.invalid/*", COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL);
+    }
+    view.web->add_FrameNavigationStarting(Callback<ICoreWebView2NavigationStartingEventHandler>(
+        [mode = view.mode](ICoreWebView2*, ICoreWebView2NavigationStartingEventArgs* args) {
+            LPWSTR uri{};
+            if (SUCCEEDED(args->get_Uri(&uri))) {
+                const bool skin = mode != SettingsView && mode != SpoutView
+                    && uri && wcsncmp(uri, SkinOrigin, _countof(SkinOrigin) - 1) == 0;
+                args->put_Cancel(!skin);
+                CoTaskMemFree(uri);
+            }
+            return S_OK;
+        }).Get(), &token);
     view.web->add_WebResourceRequested(Callback<ICoreWebView2WebResourceRequestedEventHandler>(
-        [this](ICoreWebView2*, ICoreWebView2WebResourceRequestedEventArgs* args) {
+        [this, mode = view.mode](ICoreWebView2*, ICoreWebView2WebResourceRequestedEventArgs* args) {
             ComPtr<ICoreWebView2WebResourceRequest> request;
             LPWSTR raw{};
             if (FAILED(args->get_Request(&request)) || FAILED(request->get_Uri(&raw))) return S_OK;
             std::string uri = utf8(raw);
             CoTaskMemFree(raw);
-            const std::string prefix = "https://app.nowsub.invalid";
-            if (uri.compare(0, prefix.size(), prefix) != 0) return S_OK;
+            const bool skin = uri.rfind(std::string(SkinUrl) + "/", 0) == 0;
+            const std::string prefix = skin ? SkinUrl : "https://app.nowsub.invalid";
+            if (uri.rfind(prefix + "/", 0) != 0) return S_OK;
             auto path = uri.substr(prefix.size());
             if (auto query = path.find('?'); query != std::string::npos) path.resize(query);
             size_t size{};
-            const auto bytes = ns_asset(app, path.c_str(), &size);
+            const auto bytes = skin && (mode == SettingsView || mode == SpoutView)
+                ? nullptr : ns_asset(app, skin ? ("skin:" + path).c_str() : path.c_str(), &size);
             ComPtr<IStream> stream;
             if (bytes) stream.Attach(SHCreateMemStream(bytes, static_cast<UINT>(size)));
             auto ext = path.substr(path.find_last_of('.') == std::string::npos ? path.size() : path.find_last_of('.'));
-            const wchar_t* mime = ext == ".mjs" ? L"text/javascript; charset=utf-8"
+            const wchar_t* mime = (ext == ".mjs" || ext == ".js") ? L"text/javascript; charset=utf-8"
                 : ext == ".css" ? L"text/css; charset=utf-8" : ext == ".svg" ? L"image/svg+xml"
                 : ext == ".png" ? L"image/png" : ext == ".webp" ? L"image/webp"
-                : ext == ".woff2" ? L"font/woff2" : L"text/html; charset=utf-8";
-            std::wstring headers = L"Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\n"
-                L"Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src https:; base-uri 'none'; form-action 'none'\r\nContent-Type: ";
+                : (ext == ".jpg" || ext == ".jpeg") ? L"image/jpeg" : ext == ".gif" ? L"image/gif"
+                : ext == ".avif" ? L"image/avif" : ext == ".json" ? L"application/json"
+                : ext == ".woff2" ? L"font/woff2" : ext == ".woff" ? L"font/woff"
+                : ext == ".ttf" ? L"font/ttf" : ext == ".otf" ? L"font/otf"
+                : L"text/html; charset=utf-8";
+            std::wstring headers = L"Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\n";
+            if (skin) {
+                headers += L"Access-Control-Allow-Origin: *\r\nReferrer-Policy: no-referrer\r\n"
+                    L"Content-Security-Policy: default-src 'none'; sandbox allow-scripts; "
+                    L"script-src https://skins.nowsub.invalid 'unsafe-inline'; "
+                    L"style-src https://skins.nowsub.invalid 'unsafe-inline'; "
+                    L"img-src https://skins.nowsub.invalid data:; font-src https://skins.nowsub.invalid data:; "
+                    L"connect-src https://skins.nowsub.invalid; base-uri 'none'; form-action 'none'; "
+                    L"frame-ancestors https://app.nowsub.invalid\r\n";
+            } else {
+                headers += L"Content-Security-Policy: default-src 'none'; script-src 'self'; "
+                    L"style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src https:; "
+                    L"frame-src https://skins.nowsub.invalid; base-uri 'none'; form-action 'none'\r\n";
+            }
+            headers += L"Content-Type: ";
             headers += mime;
             ComPtr<ICoreWebView2WebResourceResponse> response;
             if (SUCCEEDED(environment->CreateWebResourceResponse(stream.Get(), bytes ? 200 : 404, bytes ? L"OK" : L"Not Found", headers.c_str(), &response)))

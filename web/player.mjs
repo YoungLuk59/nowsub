@@ -19,6 +19,7 @@ if (settings) {
     import('./caption-controls.mjs').then(module => module.drawCaptionControls),
     import('./loading-shader.mjs').then(module => module.createLoadingIndicator(caption)),
   ]) : [];
+  const webSkin = floating ? (await import('./web-skin.mjs')).mountWebSkin(caption) : null;
   const controls = document.querySelector('#caption-controls');
   caption.hidden = false;
   const raster = caption.querySelector('#raster');
@@ -31,6 +32,10 @@ if (settings) {
   } : undefined);
   let style = { ...defaultStyle };
   let lines = [];
+  let skinPage;
+  let captionLanguage;
+  let captionFinal = true;
+  let captionSequence = 0;
   let arrived = 0;
   let expiry = 0;
   let persistent = false;
@@ -64,8 +69,18 @@ if (settings) {
     const hasDirection = previewTranslation?.enabled
       && (previewTranslation.direction || previewTranslation.directions?.length);
     const sampleLanguage = previewLanguage === 'auto' && !hasDirection ? previewLocale : previewLanguage;
-    draw(loading ? [] : preview ? captionPreview(sampleLanguage, previewTranslation) : lines, style,
-      !preview && translationPlaceholder);
+    const visibleLines = loading ? [] : preview ? captionPreview(sampleLanguage, previewTranslation) : lines;
+    const placeholder = !preview && translationPlaceholder;
+    const webDraws = webSkin?.(skinPage, {
+      lines: visibleLines.filter(Boolean),
+      placeholder,
+      lang: (preview ? sampleLanguage : captionLanguage) || null,
+      final: preview || captionFinal,
+      preview,
+      sequence: captionSequence,
+      layout: { size: style.size, letterSpacing: style.letterSpacing, lineHeight: style.lineHeight },
+    });
+    draw(webDraws ? [] : visibleLines, style, placeholder);
     if (hasLines && !persistent) expiry = setTimeout(redraw, Math.max(1, remaining));
   }
 
@@ -73,6 +88,7 @@ if (settings) {
     const data = message?.data;
     if (message?.type === 'style') {
       style = mergeStyle(replaceStyle ? defaultStyle : style, data);
+      skinPage = message.web;
       redraw();
     } else if (floating && message?.type === 'window') {
       caption.dataset.background = data?.background || 'transparent';
@@ -106,6 +122,9 @@ if (settings) {
       redraw();
     } else if (message?.type === 'caption') {
       lines = captionLines(data);
+      captionLanguage = typeof data?.lang === 'string' ? data.lang : null;
+      captionFinal = data?.final !== false && message.transient !== true;
+      captionSequence++;
       translationPlaceholder = (data?.translation?.pending === true || data?.translation?.unavailable === true)
         && !(typeof data.translation.text === 'string' && data.translation.text.trim());
       awaitingFinalTranslation = data?.translation?.pending === true && Number.isFinite(data?.dur);

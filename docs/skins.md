@@ -62,4 +62,28 @@
 
 清单顶层的 `"terminal": true` 启用终端面板与打字动画。将 `skins/terminal` 中的文件压缩到 ZIP 根目录，命名为 `命令提示行-v0.1.0.skin.nowsub`，即可导入支持该样式的 NowSub！。皮肤内附 [缝合像素字体](https://github.com/TakWolf/fusion-pixel-font/releases/tag/2026.11.10) 的等宽 12px 字体及许可。
 
-「漫画对话框」取自[歌映的漫画气泡](https://www.utae.cn/asr/bubble.html)。清单顶层的 `"bubble": true` 启用随字幕伸缩的白底黑边气泡，可显示原文和译文。将 `skins/bubble` 中的文件压缩到 ZIP 根目录，命名为 `漫画对话框-v0.1.0.skin.nowsub`，即可导入支持该样式的 NowSub！。
+## 网页皮肤
+
+从 NowSub！0.2.24 起，可以在字幕浮窗的皮肤列表选择网页皮肤。清单使用 `"schema": 2`，并用 `"web": "web/index.html"` 指定 UTF-8 的 HTML 入口。保留普通皮肤的 ID、名称、版本、作者、链接和封面。HTML、CSS、JavaScript、图片和字体放在 ZIP 内的 `web/` 目录，通过相对路径引用。网页在沙盒中运行，可读取包内资源和接收字幕。NowSub 的设置接口和外部网络请求隔离在沙盒之外。
+
+网页监听 `message`，检查发送者为父窗口和来源为 `https://app.nowsub.invalid`。例如，在网页里用下面的代码订阅字幕，让 CSS 控制显示：
+
+```js
+const caption = document.querySelector('#caption');
+window.addEventListener('message', event => {
+  if (event.source !== window.parent || event.origin !== 'https://app.nowsub.invalid') return;
+  const frame = event.data;
+  if (frame?.type !== 'nowsub:caption' || frame.version !== 1) return;
+  caption.textContent = frame.lines.join('\n');
+});
+```
+
+- `lines` 依次包含原文和译文，空数组表示清除。若 `placeholder` 为真，后续行是等待翻译时的占位。
+- `lang` 是原文语言标签，未知时为 `null`。`final` 指示本次文字是否已定稿，`preview` 指示是否为预览。
+- `sequence` 在收到新的字幕消息时增加，同一序号可能因排版或显示状态变化重复收到。`layout` 提供当前字号 `size`、字距 `letterSpacing` 和行高 `lineHeight`，网页可选择如何应用。
+
+OBS 网页源和 Spout2 使用清单的常规 `style` 和背景配置显示字幕。网页的动画和排版在字幕浮窗内执行。
+
+需要透明浮窗时，保持 HTML 和 body 背景透明。如果页面声明配色模式，使用 `<meta name="color-scheme" content="light dark">`，让框架内外选用同一模式。
+
+「漫画对话框」将[歌映的漫画气泡](https://www.utae.cn/asr/bubble.html)作为包内网页，由它绘制 SVG 气泡和显示译文。将 `skins/bubble` 中的文件压缩到 ZIP 根目录并保留 `web/` 目录，命名为 `漫画对话框-v0.2.1.skin.nowsub` 即可导入。

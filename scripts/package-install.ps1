@@ -119,6 +119,12 @@ try {
             foreach ($resource in @($skin.preview, $skin.background, $skin.fontResource) | Where-Object { $_ }) {
                 $resources[$resource] = Join-Path $source $resource
             }
+            if ($skin.web) {
+                foreach ($resource in Get-ChildItem -LiteralPath (Join-Path $source 'web') -Recurse -File) {
+                    $relative = [IO.Path]::GetRelativePath($source, $resource.FullName).Replace('\', '/')
+                    $resources[$relative] = $resource.FullName
+                }
+            }
             if ($skin.fontResource -eq 'KNMaiyuan-Regular.woff2') {
                 $fontSource = Join-Path $root 'skins/strawberry-milk'
                 $resources[$skin.fontResource] = Join-Path $fontSource $skin.fontResource

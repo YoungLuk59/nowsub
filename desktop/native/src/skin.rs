@@ -27,11 +27,18 @@ const MAX_PACKAGE: u64 = 24 * 1024 * 1024;
 const MAX_COVER: u64 = 768 * 1024;
 const MAX_BACKGROUND: u64 = 45 * 1024;
 const MAX_FONT: u64 = 8 * 1024 * 1024;
+const WEB_ORIGIN: &str = "https://skins.nowsub.invalid";
+
+struct WebResources {
+    prefix: String,
+    files: BTreeMap<String, [u8; 32]>,
+}
 
 struct SkinPackage {
     manifest: Value,
     background: Option<String>,
     font_digest: Option<String>,
+    web: Option<WebResources>,
 }
 
 struct FontResource {
@@ -47,6 +54,8 @@ pub struct Library {
     backgrounds: BTreeMap<String, String>,
     fonts: BTreeMap<String, FontResource>,
     served_font: Vec<u8>,
+    web: BTreeMap<String, WebResources>,
+    served_web: Vec<u8>,
 }
 
 impl Library {
@@ -61,6 +70,8 @@ impl Library {
             backgrounds: BTreeMap::new(),
             fonts: BTreeMap::new(),
             served_font: Vec::new(),
+            web: BTreeMap::new(),
+            served_web: Vec::new(),
         };
         library.scan();
         if !library.settings["layout"].is_object() {
@@ -103,6 +114,7 @@ impl Library {
         self.backgrounds.clear();
         self.fonts.clear();
         self.served_font.clear();
+        self.web.clear();
         self.items.insert(
             "default".into(),
             json!({
@@ -122,6 +134,7 @@ impl Library {
                 manifest: skin,
                 background,
                 font_digest,
+                web,
             }) = read_package(&path)
             else {
                 continue;
@@ -147,6 +160,10 @@ impl Library {
                         route: format!("/skin-font/{digest}.woff2"),
                     },
                 );
+            }
+            self.web.remove(&id);
+            if let Some(web) = web {
+                self.web.insert(id.clone(), web);
             }
             self.packages.insert(id.clone(), path);
             self.items.insert(id, skin);
@@ -309,6 +326,27 @@ impl Library {
         Some(&self.served_font)
     }
 
+    pub fn desktop_page(&self) -> Option<String> {
+        let id = self.active();
+        let web = self.web.get(id)?;
+        let entry = self.items[id]["web"].as_str()?;
+        Some(format!("{WEB_ORIGIN}{}{entry}", web.prefix))
+    }
+
+    pub fn web_bytes(&mut self, route: &str) -> Option<&[u8]> {
+        let id = self.active();
+        let web = self.web.get(id)?;
+        let entry = route.strip_prefix(&web.prefix)?;
+        let digest = web.files.get(entry)?;
+        let mut zip = ZipArchive::new(File::open(self.packages.get(id)?).ok()?).ok()?;
+        let bytes = contents(&mut zip, entry, MAX_FONT).ok()?;
+        if <[u8; 32]>::from(Sha256::digest(&bytes)) != *digest {
+            return None;
+        }
+        self.served_web = bytes;
+        Some(&self.served_web)
+    }
+
     pub fn restore_style(&self) -> bool {
         self.settings["layout"]
             .as_object()
@@ -462,7 +500,15 @@ fn read_package(file: &Path) -> Result<SkinPackage> {
     }
     let manifest = contents(&mut zip, "manifest.json", 64 * 1024)?;
     let mut skin: Value = serde_json::from_slice(&manifest)?;
-    ensure!(skin["schema"] == 1, "字幕皮肤清单版本不支持");
+    ensure!(
+        (skin["schema"] == 1 && skin.get("web").is_none())
+            || (skin["schema"] == 2 && skin["web"].is_string()),
+        "字幕皮肤清单版本不支持"
+    );
+    let web = skin["web"]
+        .as_str()
+        .map(|entry| read_web(&mut zip, entry))
+        .transpose()?;
     let id = skin["id"].as_str().context("皮肤缺少 ID")?;
     ensure!(
         id != "default"
@@ -635,6 +681,61 @@ fn read_package(file: &Path) -> Result<SkinPackage> {
         manifest: skin,
         background,
         font_digest,
+        web,
+    })
+}
+
+fn read_web(zip: &mut ZipArchive<File>, entry: &str) -> Result<WebResources> {
+    let mut files = BTreeMap::new();
+    let mut total = 0;
+    for index in 0..zip.len() {
+        let file = zip.by_index(index)?;
+        if !file.name().starts_with("web/") || file.is_dir() {
+            continue;
+        }
+        let name = file.name().to_owned();
+        ensure!(
+            name.len() <= 240
+                && name.split('/').all(|part| {
+                    !part.is_empty()
+                        && !part.starts_with('.')
+                        && part.bytes().all(|byte| {
+                            byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'-' | b'_')
+                        })
+                })
+                && matches!(
+                    name.rsplit_once('.').map(|(_, ext)| ext),
+                    Some("html" | "js" | "mjs" | "css" | "svg" | "png" | "webp" | "jpg" | "jpeg"
+                        | "gif" | "avif" | "woff2" | "woff" | "ttf" | "otf" | "json")
+                ),
+            "网页皮肤资源路径或类型无效"
+        );
+        total += file.size().min(MAX_PACKAGE + 1);
+        ensure!(total <= MAX_PACKAGE, "网页皮肤资源总大小超限");
+        drop(file);
+        let bytes = contents(zip, &name, MAX_FONT)?;
+        ensure!(
+            files.insert(name, Sha256::digest(&bytes).into()).is_none(),
+            "网页皮肤资源路径重复"
+        );
+    }
+    ensure!(
+        entry.ends_with(".html") && files.contains_key(entry),
+        "网页皮肤缺少 HTML 入口"
+    );
+    ensure!(
+        std::str::from_utf8(&contents(zip, entry, MAX_FONT)?).is_ok(),
+        "网页皮肤 HTML 入口必须采用 UTF-8"
+    );
+    let mut hash = Sha256::new();
+    for (name, digest) in &files {
+        hash.update(name.as_bytes());
+        hash.update([0]);
+        hash.update(digest);
+    }
+    Ok(WebResources {
+        prefix: format!("/{:x}/", hash.finalize()),
+        files,
     })
 }
 
@@ -791,6 +892,51 @@ mod tests {
     use super::*;
     use std::io::Write;
     use zip::{write::SimpleFileOptions, ZipWriter};
+
+    #[test]
+    fn web_skin_serves_only_validated_assets_for_the_selected_package() -> Result<()> {
+        let root = std::env::temp_dir().join(format!("nowsub-web-skin-{}", std::process::id()));
+        fs::create_dir(&root)?;
+        let source = root.join("web.skin.nowsub");
+        let state = root.join("state");
+        fs::create_dir(&state)?;
+        let manifest = json!({
+            "schema":2,"id":"test.web","name":"Web","version":"1.0.0",
+            "author":{"name":"Test"},"link":"https://example.com/web",
+            "preview":"cover.png","web":"web/index.html",
+        });
+        let html = b"<script type=module src=./caption.mjs></script>";
+        let module = b"export {};";
+        let mut archive = ZipWriter::new(File::create(&source)?);
+        for (name, bytes) in [
+            ("manifest.json", serde_json::to_vec(&manifest)?.as_slice()),
+            ("cover.png", include_bytes!("../../../skins/bubble/cover.png").as_slice()),
+            ("web/index.html", html.as_slice()),
+            ("web/caption.mjs", module.as_slice()),
+        ] {
+            archive.start_file(name, SimpleFileOptions::default())?;
+            archive.write_all(bytes)?;
+        }
+        archive.finish()?;
+
+        let mut library = Library::open(&state);
+        let id = library.import(&source)?;
+        assert!(library.desktop_page().is_none());
+        library.select(&id)?;
+        let url = library.desktop_page().context("missing selected web skin")?;
+        let path = url.strip_prefix(WEB_ORIGIN).unwrap();
+        assert_eq!(library.web_bytes(path), Some(html.as_slice()));
+        let prefix = path.strip_suffix("index.html").unwrap();
+        assert_eq!(library.web_bytes(&format!("{prefix}caption.mjs")), Some(module.as_slice()));
+        assert!(library.web_bytes(&format!("{prefix}../manifest.json")).is_none());
+        assert!(Library::open(&state).desktop_page().is_some());
+        library.select("default")?;
+        assert!(library.web_bytes(path).is_none());
+        assert!(library.desktop_page().is_none());
+        assert!(source.is_file());
+        fs::remove_dir_all(root)?;
+        Ok(())
+    }
 
     #[test]
     fn imported_skin_serves_its_bundled_font_and_clears_on_switch() -> Result<()> {
