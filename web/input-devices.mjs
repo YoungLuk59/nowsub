@@ -113,9 +113,10 @@ export function mountInputDevices(row, t, call) {
     renderOptions();
     const anchor = trigger.getBoundingClientRect();
     const inset = 8;
-    menu.style.width = `${anchor.width}px`;
-    menu.style.left = `${anchor.left}px`;
-    menu.style.maxHeight = `${innerHeight - inset * 2}px`;
+    const width = Math.min(anchor.width, Math.max(0, innerWidth - inset * 2));
+    menu.style.width = `${width}px`;
+    menu.style.left = `${Math.max(inset, Math.min(anchor.left, innerWidth - width - inset))}px`;
+    menu.style.maxHeight = `${Math.max(0, innerHeight - inset * 2)}px`;
     menu.style.top = `${anchor.top}px`;
     menu.showPopover({ source: trigger });
     menu.style.top = `${Math.max(inset, Math.min(anchor.top, innerHeight - inset - menu.offsetHeight))}px`;

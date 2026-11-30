@@ -66,6 +66,31 @@ void set_topmost(HWND hwnd, bool enabled) {
 constexpr int SettingsEdge = 4;
 constexpr int SettingsMinWidth = 640, SettingsMinHeight = 500;
 
+bool monitor_work_area(HMONITOR monitor, RECT& area) {
+    MONITORINFO info{sizeof(info)};
+    if (!GetMonitorInfoW(monitor, &info)) return false;
+    area = info.rcWork;
+    return area.right > area.left && area.bottom > area.top;
+}
+
+constexpr RECT fit_settings_rect(RECT bounds, const RECT& area) {
+    const LONG width = std::clamp(bounds.right - bounds.left, 1L, area.right - area.left);
+    const LONG height = std::clamp(bounds.bottom - bounds.top, 1L, area.bottom - area.top);
+    const LONG x = std::clamp(bounds.left, area.left, area.right - width);
+    const LONG y = std::clamp(bounds.top, area.top, area.bottom - height);
+    return {x, y, x + width, y + height};
+}
+
+void keep_settings_on_screen(HWND hwnd) {
+    RECT bounds{}, area{};
+    if (IsIconic(hwnd) || !GetWindowRect(hwnd, &bounds)
+        || !monitor_work_area(MonitorFromRect(&bounds, MONITOR_DEFAULTTONEAREST), area)) return;
+    const auto fit = fit_settings_rect(bounds, area);
+    if (!EqualRect(&fit, &bounds))
+        SetWindowPos(hwnd, nullptr, fit.left, fit.top, fit.right-fit.left, fit.bottom-fit.top,
+            SWP_NOZORDER | SWP_NOACTIVATE);
+}
+
 void keep_caption_on_screen(HWND hwnd) {
     RECT bounds{};
     if (IsIconic(hwnd) || IsZoomed(hwnd) || !GetWindowRect(hwnd, &bounds)) return;
@@ -379,19 +404,34 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpar
             const UINT dpi = GetDpiForWindow(hwnd);
             auto info = reinterpret_cast<MINMAXINFO*>(lparam);
             info->ptMinTrackSize = {MulDiv(SettingsMinWidth, dpi, 96), MulDiv(SettingsMinHeight, dpi, 96)};
+            RECT area{};
+            if (view->mode == SettingsView &&
+                monitor_work_area(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), area)) {
+                const LONG width = area.right - area.left, height = area.bottom - area.top;
+                info->ptMinTrackSize = {std::min(info->ptMinTrackSize.x, width), std::min(info->ptMinTrackSize.y, height)};
+                info->ptMaxTrackSize = {width, height};
+            }
             return 0;
         }
         break;
     case WM_DISPLAYCHANGE:
     case WM_EXITSIZEMOVE:
         if (!view->mode && view->wanted) keep_caption_on_screen(hwnd);
+        if (view->mode == SettingsView && view->wanted) keep_settings_on_screen(hwnd);
         break;
     case WM_SETTINGCHANGE:
-        if (wparam == SPI_SETWORKAREA && !view->mode && view->wanted) keep_caption_on_screen(hwnd);
+        if (wparam == SPI_SETWORKAREA && view->wanted) {
+            if (!view->mode) keep_caption_on_screen(hwnd);
+            if (view->mode == SettingsView) keep_settings_on_screen(hwnd);
+        }
         break;
     case WM_DPICHANGED: {
-        auto r = reinterpret_cast<const RECT*>(lparam);
-        SetWindowPos(hwnd, nullptr, r->left, r->top, r->right-r->left, r->bottom-r->top, SWP_NOACTIVATE | SWP_NOZORDER);
+        auto r = *reinterpret_cast<const RECT*>(lparam);
+        RECT area{};
+        if (view->mode == SettingsView &&
+            monitor_work_area(MonitorFromRect(&r, MONITOR_DEFAULTTONEAREST), area))
+            r = fit_settings_rect(r, area);
+        SetWindowPos(hwnd, nullptr, r.left, r.top, r.right-r.left, r.bottom-r.top, SWP_NOACTIVATE | SWP_NOZORDER);
         return 0;
     }
     case WM_CLOSE:
@@ -495,8 +535,14 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpar
             GetCursorPos(&p);
             const int dx = p.x-view->pressed.x, dy = p.y-view->pressed.y;
             if (view->moving_window) {
-                SetWindowPos(hwnd, nullptr, view->initial_bounds.left+dx, view->initial_bounds.top+dy,
-                    0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+                auto r = view->initial_bounds;
+                GetWindowRect(hwnd, &r);
+                OffsetRect(&r, view->initial_bounds.left + dx - r.left, view->initial_bounds.top + dy - r.top);
+                RECT area{};
+                if (monitor_work_area(MonitorFromPoint(p, MONITOR_DEFAULTTONEAREST), area))
+                    r = fit_settings_rect(r, area);
+                SetWindowPos(hwnd, nullptr, r.left, r.top, r.right-r.left, r.bottom-r.top,
+                    SWP_NOZORDER | SWP_NOACTIVATE);
             } else if (view->resize_edge) {
                 auto r = view->initial_bounds;
                 const UINT dpi = GetDpiForWindow(hwnd);
@@ -511,6 +557,12 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpar
                     r.top = std::min<LONG>(r.top + dy, r.bottom - min_height);
                 if (edge == HTBOTTOM || edge == HTBOTTOMLEFT || edge == HTBOTTOMRIGHT)
                     r.bottom = std::max<LONG>(r.bottom + dy, r.top + min_height);
+                RECT area{};
+                if (view->mode == SettingsView &&
+                    monitor_work_area(MonitorFromRect(&view->initial_bounds, MONITOR_DEFAULTTONEAREST), area)) {
+                    RECT clipped{};
+                    r = IntersectRect(&clipped, &r, &area) ? clipped : fit_settings_rect(r, area);
+                }
                 SetWindowPos(hwnd, nullptr, r.left, r.top, r.right-r.left, r.bottom-r.top, SWP_NOZORDER | SWP_NOACTIVATE);
             } else if (abs(dx) >= GetSystemMetrics(SM_CXDRAG) || abs(dy) >= GetSystemMetrics(SM_CYDRAG)) {
                 ReleaseCapture();
@@ -535,6 +587,7 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpar
         break;
     case WM_CAPTURECHANGED:
         if (!view->mode && view->resize_edge) keep_caption_on_screen(hwnd);
+        if (view->mode == SettingsView && (view->moving_window || view->resize_edge)) keep_settings_on_screen(hwnd);
         view->drag_pending = false;
         view->moving_window = false;
         view->resize_edge = 0;
@@ -678,27 +731,28 @@ void Host::open(View& view, bool active) {
         RECT anchor{};
         GetWindowRect(caption.hwnd, &anchor);
         const UINT dpi = GetDpiForWindow(caption.hwnd);
-        const int width = MulDiv(860, dpi, 96), height = MulDiv(720, dpi, 96);
-        MONITORINFO monitor{sizeof(monitor)};
-        GetMonitorInfoW(MonitorFromWindow(caption.hwnd, MONITOR_DEFAULTTONEAREST), &monitor);
-        const auto work = monitor.rcWork;
-        const POINT candidates[] = {{anchor.left-width, anchor.top}, {anchor.right, anchor.top},
-                                    {anchor.left, anchor.top-height}, {anchor.left, anchor.bottom}};
-        POINT closest{};
-        long long least_overlap = static_cast<long long>(width) * height + 1;
-        for (auto point : candidates) {
-            point.x = std::clamp<LONG>(point.x, work.left, std::max<LONG>(work.left, work.right-width));
-            point.y = std::clamp<LONG>(point.y, work.top, std::max<LONG>(work.top, work.bottom-height));
-            RECT placed{point.x, point.y, point.x+width, point.y+height}, overlap{};
-            const auto area = IntersectRect(&overlap, &placed, &anchor)
-                ? static_cast<long long>(overlap.right-overlap.left) * (overlap.bottom-overlap.top) : 0;
-            if (area < least_overlap) {
-                closest = point;
-                least_overlap = area;
+        RECT work{};
+        if (monitor_work_area(MonitorFromWindow(caption.hwnd, MONITOR_DEFAULTTONEAREST), work)) {
+            const LONG width = std::min<LONG>(MulDiv(860, dpi, 96), work.right - work.left);
+            const LONG height = std::min<LONG>(MulDiv(720, dpi, 96), work.bottom - work.top);
+            const POINT candidates[] = {{anchor.left-width, anchor.top}, {anchor.right, anchor.top},
+                                        {anchor.left, anchor.top-height}, {anchor.left, anchor.bottom}};
+            RECT closest{};
+            long long least_overlap = static_cast<long long>(width) * height + 1;
+            for (const auto point : candidates) {
+                const auto placed = fit_settings_rect({point.x, point.y, point.x+width, point.y+height}, work);
+                RECT overlap{};
+                const auto area = IntersectRect(&overlap, &placed, &anchor)
+                    ? static_cast<long long>(overlap.right-overlap.left) * (overlap.bottom-overlap.top) : 0;
+                if (area < least_overlap) {
+                    closest = placed;
+                    least_overlap = area;
+                }
             }
+            SetWindowPos(view.hwnd, nullptr, closest.left, closest.top, width, height, SWP_NOACTIVATE | SWP_NOZORDER);
         }
-        SetWindowPos(view.hwnd, nullptr, closest.x, closest.y, width, height, SWP_NOACTIVATE | SWP_NOZORDER);
     }
+    if (view.mode == SettingsView) keep_settings_on_screen(view.hwnd);
     if (!view.wanted) {
         view.wanted = true;
         if (view.mode) {

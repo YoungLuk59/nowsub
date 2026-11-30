@@ -55,6 +55,7 @@ body[data-view="caption"] { height: 100%; min-height: 0; overflow: hidden; }
 
 body[data-view="settings"], body[data-view="docs"] { background: var(--page); }
 body[data-view="settings"] {
+  overflow: hidden;
   --setting-row-height: 35px;
   --setting-row-gap: 6px;
   --skin-hue: 163.125;
@@ -70,7 +71,7 @@ body[data-view="settings"] {
   --selected: hsl(var(--skin-hue) 71% 25%);
   --switch-on: hsl(var(--skin-hue) 78% 46%);
 }
-.settings { width: 100%; height: 100dvh; min-height: 400px; display: grid; grid-template: "rail content" minmax(0, 1fr) / 174px minmax(0, 1fr); background: var(--page); }
+.settings { width: 100%; height: 100dvh; display: grid; grid-template: "rail content" minmax(0, 1fr) / 174px minmax(0, 1fr); background: var(--page); }
 .settings-header { display: flex; align-items: center; gap: 10px; min-height: 82px; padding-top: 5px; }
 h1, h2, fieldset { margin: 0; }
 .settings h1 { font-size: 24px; font-weight: 700; letter-spacing: -.025em; }
