@@ -1281,6 +1281,13 @@ extern "C" bool ns_toast(const char* text) {
     return true;
 }
 
+extern "C" bool ns_open_link(int mode, const char* text) {
+    if (!running) return false;
+    const auto hwnd = (mode ? running->settings : running->caption).hwnd;
+    return reinterpret_cast<INT_PTR>(
+        ShellExecuteW(hwnd, L"open", wide(text).c_str(), nullptr, nullptr, SW_SHOWNORMAL)) > 32;
+}
+
 extern "C" void ns_window(int mode, int command, const char* text) {
     if (!running) return;
     auto& view = mode ? running->settings : running->caption;
@@ -1301,7 +1308,7 @@ extern "C" void ns_window(int mode, int command, const char* text) {
         POINT point{}; GetCursorPos(&point);
         PostMessageW(view.hwnd, WM_NCLBUTTONDOWN, hit, MAKELPARAM(point.x, point.y));
     }
-    if (command == 3) ShellExecuteW(view.hwnd, L"open", wide(text).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    if (command == 3) ns_open_link(mode, text);
     if (command == 5) PostMessageW(running->dispatch, ImportSkin, 0, 0);
     if (command == 6 && running->caption.wanted)
         SetWindowPos(running->caption.hwnd, HWND_TOP, 0, 0, 0, 0, ZOrderOnly);

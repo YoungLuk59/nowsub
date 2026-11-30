@@ -97,6 +97,8 @@
   "websocketInfo": ["连接后接收实时字幕、译文和样式。浏览器源可直接添加到 OBS。", "接続すると字幕、翻訳、様式を受信します。ブラウザーソースは OBS に追加できます。", "Connect to receive live captions, translations, and styles. Add the browser source to OBS.", "連線後會收到即時字幕、譯文同樣式。瀏覽器來源可以直接加到 OBS。", "연결하면 실시간 자막, 번역, 스타일을 받습니다. OBS에 브라우저 소스를 추가할 수 있습니다."],
   "apiDocs": ["查看 API 文档", "API 資料", "API docs", "查看 API 文件", "API 문서 보기"],
   "sourceAddress": ["网页源地址", "ソースの URL", "Browser source URL", "網頁來源網址", "브라우저 소스 URL"],
+  "addSourceToEdo": ["添加组件到绘动", "Edoに追加", "Add to Edo", "加入組件到繪動", "Edo에 추가"],
+  "openEdoFailed": ["无法打开绘动。请安装支持添加源的绘动版本。", "Edoを開けません。ソース追加に対応した版をインストールしてください。", "Could not open Edo. Install a version that supports adding sources.", "打唔開繪動。請安裝支援新增來源嘅版本。", "Edo를 열 수 없습니다. 소스 추가를 지원하는 버전을 설치하세요."],
   "copySource": ["复制网页源地址", "URL をコピー", "Copy source URL", "複製網頁來源網址", "소스 URL 복사"],
   "recommendedSize": ["推荐尺寸", "推奨寸法", "Suggested size", "建議尺寸", "권장 크기"],
   "sourceInfo": ["在 OBS 添加「浏览器」来源，填入网页源地址和尺寸。", "OBS に「ブラウザ」を追加し、URL と寸法を入力します。", "Add a Browser source in OBS and enter its URL and size.", "喺 OBS 加入「瀏覽器」來源，再填網址同尺寸。", "OBS에서 브라우저 소스를 추가한 뒤 URL과 크기를 입력하세요."],

@@ -42,6 +42,7 @@
     getInputs: () => call("getInputs"), setInput: value => call("setInput", value),
     openHostEffect: kind => call("openHostEffect", kind), dragHostEffect: () => call("dragHostEffect"),
     setTranslation: value => call("setTranslation", value), copySource: () => call("copySource"),
+    addSourceToEdo: () => call("addSourceToEdo"),
     selectTranslation: direction => call("selectTranslation", direction),
     installTranslation: direction => call("installTranslation", direction),
     uninstallTranslation: direction => call("uninstallTranslation", direction),

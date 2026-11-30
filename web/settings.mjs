@@ -311,6 +311,16 @@ export function mountSettings(host) {
   });
 
   document.querySelector('[data-action="copy"]').addEventListener('click', () => void call('copySource'));
+  const addToEdo = document.querySelector('[data-action="add-to-edo"]');
+  addToEdo.hidden = typeof host.addSourceToEdo !== 'function';
+  addToEdo.addEventListener('click', async () => {
+    addToEdo.disabled = true;
+    try {
+      await call('addSourceToEdo');
+    } finally {
+      addToEdo.disabled = false;
+    }
+  });
   spoutSettings.hidden = typeof host.setSpout !== 'function';
   spoutSize.hidden = typeof host.setSpoutSize !== 'function';
   spoutSize.addEventListener('submit', async event => {

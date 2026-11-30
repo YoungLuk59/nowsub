@@ -92,6 +92,7 @@ extern "C" {
     fn ns_set_spout_size(width: i32, height: i32);
     fn ns_refresh_locale(caption: *const c_char, settings: *const c_char);
     fn ns_copy_source(mode: i32, address: *const c_char) -> bool;
+    fn ns_open_link(mode: i32, address: *const c_char) -> bool;
     fn ns_toast(text: *const c_char) -> bool;
     fn ns_window(mode: i32, command: i32, text: *const c_char);
     fn ns_caption_geometry(top: f64, bottom: f64, dot_x: f64, dot_y: f64);
@@ -783,6 +784,14 @@ impl App {
                 let copied = unsafe { ns_copy_source(mode, address.as_ptr()) };
                 self.status_text(if copied { "sourceCopied" } else { "copyFailed" });
             }
+            "addSourceToEdo" => {
+                let link = CString::new(edo_add_source(&self.endpoint))?;
+                ensure!(
+                    unsafe { ns_open_link(mode, link.as_ptr()) },
+                    "{}",
+                    self.text("openEdoFailed")
+                );
+            }
             "setSpout" => {
                 let enabled = argument
                     .as_bool()
@@ -903,6 +912,35 @@ fn address(endpoint: &Url, docs: bool) -> String {
             &endpoint.port_or_known_default().unwrap().to_string(),
         );
     public.to_string()
+}
+
+fn edo_add_source(endpoint: &Url) -> String {
+    let mut link = Url::parse("edo://add-source").unwrap();
+    link.query_pairs_mut()
+        .append_pair("v", "1")
+        .append_pair("type", "web")
+        .append_pair("name", "NowSub！")
+        .append_pair("url", &address(endpoint, false))
+        .append_pair("width", "1000")
+        .append_pair("height", "300");
+    link.to_string()
+}
+
+#[test]
+fn edo_link_keeps_the_complete_web_source() {
+    for port in [45261, 45678] {
+        let endpoint = Url::parse(&format!("ws://127.0.0.1:{port}/v1/captions")).unwrap();
+        let link = Url::parse(&edo_add_source(&endpoint)).unwrap();
+        assert_eq!(link.scheme(), "edo");
+        assert_eq!(link.host_str(), Some("add-source"));
+        let params: HashMap<_, _> = link.query_pairs().into_owned().collect();
+        assert_eq!(params["v"], "1");
+        assert_eq!(params["type"], "web");
+        assert_eq!(params["name"], "NowSub！");
+        assert_eq!(params["url"], address(&endpoint, false));
+        assert_eq!(params["width"], "1000");
+        assert_eq!(params["height"], "300");
+    }
 }
 
 fn loopback(endpoint: &Url) -> bool {
