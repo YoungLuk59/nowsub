@@ -1,8 +1,7 @@
-const subscribe = 'edo.captions.subscribe.v1';
 const fallbackDelay = 400;
 
-export function connectCaptionFeed(bridge, required, receive, connectLocal) {
-  if (typeof bridge?.postMessage !== 'function' || typeof bridge.addEventListener !== 'function') {
+export function connectCaptionFeed(edo, required, receive, connectLocal) {
+  if (edo?.version !== 1 || typeof edo.subscribe !== 'function') {
     if (!required) connectLocal(receive);
     return;
   }
@@ -18,8 +17,8 @@ export function connectCaptionFeed(bridge, required, receive, connectLocal) {
   };
   const fallback = required ? undefined : setTimeout(startLocal, fallbackDelay);
 
-  function onMessage({ data }) {
-    if (data?.type !== 'edo.captions' || data.version !== 1 || !Array.isArray(data.messages)) return;
+  function onMessages(messages) {
+    if (!Array.isArray(messages)) return;
     if (!usingEdo) {
       usingEdo = true;
       clearTimeout(fallback);
@@ -29,17 +28,15 @@ export function connectCaptionFeed(bridge, required, receive, connectLocal) {
         receive({ type: 'style' }, true);
       }
     }
-    for (const message of data.messages) {
+    for (const message of messages) {
       if (message?.type === 'caption' || message?.type === 'style') receive(message, true);
     }
   }
 
-  bridge.addEventListener('message', onMessage);
   try {
-    bridge.postMessage(subscribe);
+    edo.subscribe('captions', onMessages);
   } catch {
     clearTimeout(fallback);
-    bridge.removeEventListener('message', onMessage);
     startLocal();
   }
 }

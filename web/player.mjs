@@ -124,7 +124,7 @@ if (settings) {
   window.addEventListener('resize', redraw);
   redraw();
   if (host) subscribeHost(receive);
-  else connectCaptionFeed(window.chrome?.webview, new URLSearchParams(location.search).get('edo') === '1',
+  else connectCaptionFeed(window.edo, new URLSearchParams(location.search).get('edo') === '1',
     receive, connectSource);
   if (floating) {
     caption.addEventListener('dblclick', () => host.showSettings?.());

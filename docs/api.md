@@ -51,11 +51,11 @@ OBS 网页源使用 `https://nowsub.magiconch.com/s/`。默认端口直接使用
 
 ## 绘动挂件
 
-绘动中的网页源优先使用绘动的本机组件桥。网页通过 WebView2 订阅，绘动通过同一组件桥返回字幕和样式。角色由绘动按挂件及联动席位决定。
+绘动中的网页源优先使用宿主提供的 `window.edo`。宿主按挂件所属角色提供数据，网页可以按主题订阅。同一个挂件在联动双方都接收原所属角色的数据。
 
-- 订阅字符串为 `edo.captions.subscribe.v1`。
-- 绘动返回消息类型 `edo.captions`、`version` 为 1，`messages` 为字幕或样式消息数组。空数组也表示绘动已接管。样式消息是当前角色的完整快照。
-- 绘动管理的挂件地址带 `edo=1`，只等待绘动的字幕。普通浏览器、OBS 和旧版绘动可连接原来的 NowSub！本机 WebSocket。
+- `window.edo.version` 当前为 `1`。`window.edo.subscribe(topic, callback)` 返回取消订阅的方法。
+- `captions` 主题传递字幕或样式消息数组。第一次回调表示绘动已接管，空数组表示目前没有可显示的数据。每条样式消息是当前角色的样式快照。
+- 绘动管理的挂件地址带 `edo=1`，只等待绘动的数据。普通浏览器、OBS 和旧版绘动不支持该 API 时，会连接原来的 NowSub！本机 WebSocket。
 
 ## 框内 API
 
