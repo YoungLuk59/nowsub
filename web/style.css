@@ -194,6 +194,11 @@ h1, h2, fieldset { margin: 0; }
 .support-codes img { display: block; width: 100%; height: auto; }
 #page-about { display: grid; gap: 10px; padding-bottom: 16px; }
 .about-card { min-width: 0; padding: 13px 15px; border-radius: 8px; background: var(--card); }
+.about-feedback { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.about-feedback > div { display: grid; min-width: 0; flex: 1 1 160px; gap: 6px; overflow-wrap: anywhere; }
+.about-feedback p { margin: 0; }
+.about-feedback a { justify-self: start; }
+.about-feedback img { display: block; width: min(100%, 136px); height: auto; border-radius: 5px; }
 .about-version { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .about-version > div { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
 #settings-version { color: var(--mint); font-variant-numeric: tabular-nums; }

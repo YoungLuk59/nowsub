@@ -31,6 +31,7 @@ const UPDATE_HISTORY: &str = "https://nowsub.magiconch.com/updates/";
 const BILIBILI: &str = "https://space.bilibili.com/31467";
 const REPOSITORY: &str = "https://github.com/itorr/nowsub";
 const LAB: &str = "https://lab.magiconch.com/";
+const FEEDBACK_GROUP: &str = "https://qm.qq.com/q/av1Rf8ddoA";
 const APACHE_LICENSE: &str = "https://www.apache.org/licenses/LICENSE-2.0";
 const THIRD_PARTY: &str = include_str!("../../../THIRD-PARTY.md");
 const CHANGELOG: &str = include_str!("../../../CHANGELOG.md");
@@ -640,7 +641,16 @@ impl App {
             }
             "openAboutLink" => {
                 if let Some(url) = argument.as_str().filter(|url| {
-                    [BILIBILI, REPOSITORY, LAB, SOURCE, UPDATE_HISTORY, APACHE_LICENSE].contains(url)
+                    [
+                        BILIBILI,
+                        REPOSITORY,
+                        LAB,
+                        SOURCE,
+                        UPDATE_HISTORY,
+                        APACHE_LICENSE,
+                        FEEDBACK_GROUP,
+                    ]
+                    .contains(url)
                         || (url.starts_with("https://")
                             && THIRD_PARTY.split("](").skip(1).any(|tail| {
                                 tail.split_once(')').is_some_and(|(link, _)| link == *url)
@@ -1165,6 +1175,7 @@ fn asset(path: &str) -> Option<&'static [u8]> {
         "/nowsub-icon.png" => include_bytes!("../../assets/nowsub-16.png"),
         "/support/alipay.webp" => include_bytes!("../../../web/support/alipay.webp"),
         "/support/wechat-pay.webp" => include_bytes!("../../../web/support/wechat-pay.webp"),
+        "/support/feedback-qq.webp" => include_bytes!("../../../web/support/feedback-qq.webp"),
         _ => return None,
     })
 }
