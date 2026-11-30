@@ -1,6 +1,6 @@
-# NowSub 字幕皮肤
+# NowSub！字幕皮肤
 
-发布文件使用 `名称-v0.1.123.skin.nowsub` 的格式，版本与包内清单一致。文件为 ZIP，根目录包含 `manifest.json`，并在其中指定横向矩形 PNG 或 WebP 封面。导入后，NowSub 在用户的 `skins/` 库目录保存独立副本，同名文件自动编号。把皮肤包拖进字幕浮窗或设置窗体时，会从已入库的副本应用皮肤。
+发布文件使用 `名称-v0.1.123.skin.nowsub` 的格式，版本与包内清单一致。文件为 ZIP，根目录包含 `manifest.json`，并在其中指定横向矩形 PNG 或 WebP 封面。导入后，NowSub！在用户的 `skins/` 库目录保存独立副本，同名文件自动编号。把皮肤包拖进字幕浮窗或设置窗体时，会从已入库的副本应用皮肤。
 
 ```json
 {
@@ -56,8 +56,8 @@
 
 打包「樱雨物语」时，将 `skins/sakura-story` 的清单和两张 WebP 图片，与 `skins/strawberry-milk` 中的 `KNMaiyuan-Regular.woff2` 和 `OFL.txt` 一起放入 ZIP 根目录，命名为 `樱雨物语-v0.1.3.skin.nowsub`。
 
-「群聊气泡」使用左侧群头像和浅蓝消息气泡显示实时字幕。将 `skins/group-chat` 中的清单和两张图片压缩到 ZIP 根目录，命名为 `群聊气泡-v0.1.0.skin.nowsub`，即可拖入 NowSub 使用。
+「群聊气泡」使用左侧群头像和浅蓝消息气泡显示实时字幕。将 `skins/group-chat` 中的清单和两张图片压缩到 ZIP 根目录，命名为 `群聊气泡-v0.1.0.skin.nowsub`，即可拖入 NowSub！使用。
 
 「命令提示行」用深色终端面板、`>` 和闪烁的块状光标显示字幕。中文和日文都逐字出现，识别追加文字时继续输入。译文到达后在第二行显示。系统开启减少动态效果时，字幕直接显示并使用常亮光标。
 
-清单顶层的 `"terminal": true` 启用终端面板与打字动画。将 `skins/terminal` 中的文件压缩到 ZIP 根目录，命名为 `命令提示行-v0.1.0.skin.nowsub`，即可导入支持该样式的 NowSub。皮肤内附 [缝合像素字体](https://github.com/TakWolf/fusion-pixel-font/releases/tag/2026.11.10) 的等宽 12px 字体及许可。
+清单顶层的 `"terminal": true` 启用终端面板与打字动画。将 `skins/terminal` 中的文件压缩到 ZIP 根目录，命名为 `命令提示行-v0.1.0.skin.nowsub`，即可导入支持该样式的 NowSub！。皮肤内附 [缝合像素字体](https://github.com/TakWolf/fusion-pixel-font/releases/tag/2026.11.10) 的等宽 12px 字体及许可。

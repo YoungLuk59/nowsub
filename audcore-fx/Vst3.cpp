@@ -21,7 +21,7 @@ using namespace Steinberg::Vst;
 
 const TUID componentId = INLINE_UID(0x7A473A39, 0x640F4823, 0xA4AB02F4, 0x98C0F73B);
 constexpr ParamID bypassId = 0;
-constexpr char product[] = "NowSub";
+constexpr char product[] = "NowSub！";
 
 bool equal(const TUID a, const FUID& b) { return std::memcmp(a, b.toTUID(), 16) == 0; }
 
@@ -56,7 +56,7 @@ public:
     tresult PLUGIN_API attached(void* parent, FIDString type) override {
         if (!parent || label_ || isPlatformTypeSupported(type) != kResultTrue) return kResultFalse;
         const char* error = source_.open();
-        wchar_t message[256] = L"已打开 NowSub 的语音识别设置";
+        wchar_t message[256] = L"已打开 NowSub！的语音识别设置";
         if (error) MultiByteToWideChar(CP_UTF8, 0, error, -1, message, _countof(message));
         label_ = CreateWindowExW(0, L"STATIC", message, WS_CHILD | WS_VISIBLE | SS_CENTER,
             8, 10, 344, 54, static_cast<HWND>(parent), nullptr, nullptr, nullptr);

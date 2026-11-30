@@ -10,15 +10,15 @@
 
 [Setup]
 AppId={{B2B5B1F8-43C8-4923-A0DE-1A6426FB9A5B}
-AppName=NowSub
+AppName=NowSub！
 AppVersion={#Version}
-AppPublisher=NowSub
+AppPublisher=NowSub！
 AppPublisherURL=https://nowsub.magiconch.com/
 AppUpdatesURL=https://nowsub.magiconch.com/updates/
 VersionInfoVersion={#Version}.0
 VersionInfoProductVersion={#Version}
 VersionInfoProductTextVersion={#Version}
-VersionInfoDescription=NowSub Setup
+VersionInfoDescription=NowSub！ Setup
 DefaultDirName={localappdata}\NowSub\runtime
 DefaultGroupName=NowSub
 SetupIconFile=..\desktop\assets\nowsub.ico
@@ -52,7 +52,10 @@ Name: "ko"; MessagesFile: "compiler:Languages\Korean.isl"
 Source: "{#PayloadDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{group}\NowSub"; Filename: "{app}\nowsub.exe"; WorkingDir: "{app}"
+Name: "{group}\NowSub！"; Filename: "{app}\nowsub.exe"; WorkingDir: "{app}"
+
+[InstallDelete]
+Type: files; Name: "{group}\NowSub.lnk"
 
 [Run]
 Filename: "{app}\nowsub.exe"; Parameters: "--show-settings"; WorkingDir: "{app}"; Flags: nowait postinstall skipifsilent
@@ -61,7 +64,7 @@ Filename: "{app}\nowsub.exe"; Parameters: "--show-settings"; WorkingDir: "{app}"
 [Registry]
 Root: HKCU; Subkey: "Software\Classes\.nowsub"; ValueType: string; ValueName: ""; ValueData: "NowSub.Skin"; Flags: createvalueifdoesntexist uninsdeletekeyifempty
 Root: HKCU; Subkey: "Software\Classes\.nowsub\OpenWithProgids"; ValueType: string; ValueName: "NowSub.Skin"; ValueData: ""; Flags: uninsdeletevalue uninsdeletekeyifempty
-Root: HKCU; Subkey: "Software\Classes\NowSub.Skin"; ValueType: string; ValueName: ""; ValueData: "NowSub 字幕皮肤"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\NowSub.Skin"; ValueType: string; ValueName: ""; ValueData: "NowSub！字幕皮肤"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Classes\NowSub.Skin\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\nowsub.exe"" --import-skin ""%1"""
 
 [Code]

@@ -34,7 +34,7 @@ export function mountSkins(host, call, t, named) {
     menu.querySelector('button:not(:disabled):not([hidden])')?.focus();
   }
 
-  const builtin = { id: 'default', name: '默认字幕', author: { name: 'NowSub' }, version: '1.0.0', settings: [] };
+  const builtin = { id: 'default', name: '默认字幕', author: { name: 'NowSub！' }, version: '1.0.0', settings: [] };
   importButton.disabled = typeof host.importSkin !== 'function';
   importButton.addEventListener('click', () => void call('importSkin'));
 
@@ -82,7 +82,8 @@ export function mountSkins(host, call, t, named) {
           if (!isActive) void call('selectSkin', skin.id);
         });
         const detail = document.createElement('small');
-        detail.textContent = `${skin.author?.name || 'NowSub'} · v${skin.version}`;
+        const author = skin.author?.name || 'NowSub！';
+        detail.textContent = `${author === 'NowSub' ? 'NowSub！' : author} · v${skin.version}`;
         meta.append(name, detail);
         card.addEventListener('contextmenu', event => openMenu(event, card, skin, isActive));
         card.addEventListener('keydown', event => {

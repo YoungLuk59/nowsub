@@ -918,7 +918,7 @@ fn app_main(args: &[String], paths: Paths, language: &str) -> Result<i32> {
         match unsafe { ns_import_running(path.as_ptr()) } {
             1 => return Ok(0),
             0 => Some(file),
-            _ => return Err(anyhow!("正在运行的 NowSub 未能接收皮肤，请重试。")),
+            _ => return Err(anyhow!("正在运行的 NowSub！未能接收皮肤，请重试。")),
         }
     } else {
         None

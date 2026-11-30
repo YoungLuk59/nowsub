@@ -106,7 +106,7 @@ impl Library {
         self.items.insert(
             "default".into(),
             json!({
-                "id":"default","name":"默认字幕","names":{"ja":"既定字幕","en":"Default captions","yue":"預設字幕","ko":"기본 자막"},"author":{"name":"NowSub"},
+                "id":"default","name":"默认字幕","names":{"ja":"既定字幕","en":"Default captions","yue":"預設字幕","ko":"기본 자막"},"author":{"name":"NowSub！"},
                 "version":"1.0.0","link":"https://nowsub.magiconch.com/","settings":[],"style":{"hue":116}
             }),
         );

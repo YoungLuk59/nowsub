@@ -88,9 +88,9 @@ fn main() {
     winresource::WindowsResource::new()
         .set_icon("../assets/nowsub.ico")
         .set_manifest_file("../Preview.manifest")
-        .set("ProductName", "NowSub")
-        .set("FileDescription", "NowSub Windows live captions")
+        .set("ProductName", "NowSub！")
+        .set("FileDescription", "NowSub！ Windows live captions")
         .set("ProductVersion", &version)
         .compile()
-        .expect("compile NowSub version, icon and DPI resources");
+        .expect("compile NowSub！ version, icon and DPI resources");
 }

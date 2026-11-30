@@ -283,7 +283,7 @@ export function mountSettings(host) {
     if (item.messages && typeof item.locale === 'string') {
       messages = item.messages;
       document.documentElement.lang = item.locale;
-      document.title = t('settingsTitle', 'NowSub 设置');
+      document.title = t('settingsTitle', 'NowSub！设置');
       for (const element of settingsPane.querySelectorAll('[data-i18n]')) {
         element.textContent = t(element.dataset.i18n, element.textContent);
       }

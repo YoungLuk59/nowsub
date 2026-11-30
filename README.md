@@ -1,6 +1,6 @@
-# NowSub
+[![NowSub！实时字幕，斜切拼接初雪来信、薄荷汽水、樱雨物语与蜂蜜布丁](docs/readme-banner.png)](https://nowsub.magiconch.com/)
 
-NowSub 是 Windows 本机实时字幕工具。桌面版可选择系统输入设备，声核 FX 可从宿主通道接收音频，两者调用同一套识别核心和模型文件。桌面透明窗口与 OBS 网页源共用一份字幕画布，设置会实时同步。
+NowSub！是 Windows 本机实时字幕工具。桌面版可选择系统输入设备，声核 FX 可从宿主通道接收音频，两者调用同一套识别核心和模型文件。桌面透明窗口与 OBS 网页源共用一份字幕画布，设置会实时同步。
 
 ## 从源码开始
 
@@ -23,15 +23,15 @@ pwsh -File scripts/build.ps1 -Fx -Volcengine -Models '模型目录'
 
 「优先语言」同时设置识别偏好和桌面界面语言，切换后立即生效，重启后保留。选择「自动」时，识别自动判断语言，界面使用 Windows 首个受支持的显示语言。界面缺少对应翻译时使用简体中文。
 
-在 OBS 中可添加「窗口捕获」源并选择 NowSub 的字幕窗口。捕获方式支持「自动」及 Windows 图形捕获（Windows 10 1903 或更新版本）。已有来源若选用了 BitBlt，请切换捕获方式以保留背景透明度。
+在 OBS 中可添加「窗口捕获」源并选择 NowSub！的字幕窗口。捕获方式支持「自动」及 Windows 图形捕获（Windows 10 1903 或更新版本）。已有来源若选用了 BitBlt，请切换捕获方式以保留背景透明度。
 
-NowSub 默认关闭 Spout2 输出。使用时在「额外输出」开启，可在这里设置并保存输出宽高，默认 1000 × 300。安装 OBS 的 [Spout2 插件](https://github.com/Off-World-Live/obs-spout2-plugin) 后，在 OBS 添加「Spout2 Capture」，选择设置页显示的发送端（通常为 `NowSub`），混合模式选「Premultiplied Alpha」可保留透明背景。Spout2 使用独立的字幕页渲染，隐藏浮窗后仍可继续输出。网页源的推荐尺寸为 1000 × 300。
+NowSub！默认关闭 Spout2 输出。使用时在「额外输出」开启，可在这里设置并保存输出宽高，默认 1000 × 300。安装 OBS 的 [Spout2 插件](https://github.com/Off-World-Live/obs-spout2-plugin) 后，在 OBS 添加「Spout2 Capture」，选择设置页显示的发送端（通常为 `NowSub`），混合模式选「Premultiplied Alpha」可保留透明背景。Spout2 使用独立的字幕页渲染，隐藏浮窗后仍可继续输出。网页源的推荐尺寸为 1000 × 300。
 
-将 `NowSub-v0.1.7.fx.audcore` 加到声核的目标通道。双击「实时字幕」打开 NowSub 的「语音识别」页，NowSub 会锁定该插入点。旁通会保留锁定，效果器离线或被移除时恢复之前的输入。FX 原样传递宿主音频，也可以从 NowSub 的「人声输入」选择在线的字幕插入点。
+将 `NowSub-v0.1.7.fx.audcore` 加到声核的目标通道。双击「实时字幕」打开 NowSub！的「语音识别」页，NowSub！会锁定该插入点。旁通会保留锁定，效果器离线或被移除时恢复之前的输入。FX 原样传递宿主音频，也可以从 NowSub！的「人声输入」选择在线的字幕插入点。
 
-此功能需要 NowSub 0.2.20 或更新版本，以及支持打开外部效果器界面的声核。FX 优先连接已打开的 NowSub，未运行时查找默认安装目录 `%LOCALAPPDATA%\NowSub\runtime`。便携版可以先启动，也可在声核启动前通过 `NOWSUB_HOME` 指定所在目录。
+此功能需要 NowSub！ 0.2.20 或更新版本，以及支持打开外部效果器界面的声核。FX 优先连接已打开的 NowSub！，未运行时查找默认安装目录 `%LOCALAPPDATA%\NowSub\runtime`。便携版可以先启动，也可在声核启动前通过 `NOWSUB_HOME` 指定所在目录。
 
-VST3 版也可以作为 NowSub 输入，打开插件界面时进入同一设置页。声核直接打开 NowSub。其他 Windows VST3 宿主可能保留自己的插件窗口，其中只显示打开结果。使用 `scripts/build.ps1 -Fx -Vst3Framework <包含 Interfaces.cpp 和 sdk 的目录>` 构建后打包，可从「语音识别」页的「宿主效果器输入」拖入声核版或查看 VST3 文件。
+VST3 版也可以作为 NowSub！输入，打开插件界面时进入同一设置页。声核直接打开 NowSub！。其他 Windows VST3 宿主可能保留自己的插件窗口，其中只显示打开结果。使用 `scripts/build.ps1 -Fx -Vst3Framework <包含 Interfaces.cpp 和 sdk 的目录>` 构建后打包，可从「语音识别」页的「宿主效果器输入」拖入声核版或查看 VST3 文件。
 
 在「实时翻译」页分别安装所需方向，可同时启用中→英、英→中、中→日、日→中、粤→普通话。程序按识别语言匹配已启用的方向。部署本机翻译运行组件和配置模型下载镜像的方法见[本地模型](docs/models.md)。字幕组件可导入带版本号的 [.skin.nowsub 皮肤](docs/skins.md)。
 
@@ -61,6 +61,6 @@ VST3 版也可以作为 NowSub 输入，打开插件界面时进入同一设置�
 | `audcore-fx` | 声核通道适配器与运行时发现 |
 | `web` | 桌面设置、透明字幕画布和网页源 |
 
-`.in.nowsub`、`.asr.nowsub`、`.tr.nowsub` 是 NowSub 原生模块。第一版提供翻译接口，具体翻译引擎可单独接入。每个取音会话独立运行，模型文件可以由多个会话复用。
+`.in.nowsub`、`.asr.nowsub`、`.tr.nowsub` 是 NowSub！原生模块。第一版提供翻译接口，具体翻译引擎可单独接入。每个取音会话独立运行，模型文件可以由多个会话复用。
 
 [字幕 API](docs/api.md) · [模块开发](docs/modules.md) · [贡献指南](CONTRIBUTING.md) · [Apache-2.0 许可](LICENSE) · [第三方来源与模型](THIRD-PARTY.md)

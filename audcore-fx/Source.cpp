@@ -79,10 +79,10 @@ const char* openNowSub(const std::string& source, bool ready) {
     if (executable.empty() && !local.empty()) executable = desktopExecutable(fs::path(local) / L"NowSub" / L"runtime");
     if (executable.empty()) {
         return request.found
-            ? "当前 NowSub 无法接收效果器输入。请打开 NowSub v0.2.20 或更新版本后重试。"
-            : "找不到 NowSub。请先打开 NowSub v0.2.20 或更新版本，便携版也可以。";
+            ? "当前 NowSub！无法接收效果器输入。请打开 NowSub！ v0.2.20 或更新版本后重试。"
+            : "请先打开 NowSub！ v0.2.20 或更新版本再重试，便携版也可以。";
     }
-    if (!supportsInputLock(executable)) return "请升级到 NowSub v0.2.20 或更新版本，再打开实时字幕。";
+    if (!supportsInputLock(executable)) return "请升级到 NowSub！ v0.2.20 或更新版本，再打开实时字幕。";
 
     std::wstring command = L"\"" + executable.wstring() + L"\" --audcore-input "
         + std::wstring(source.begin(), source.end());
@@ -91,7 +91,7 @@ const char* openNowSub(const std::string& source, bool ready) {
     PROCESS_INFORMATION process{};
     if (!CreateProcessW(executable.c_str(), command.data(), nullptr, nullptr, FALSE,
         BELOW_NORMAL_PRIORITY_CLASS, nullptr, executable.parent_path().c_str(), &startup, &process)) {
-        return "无法启动 NowSub，请直接打开 NowSub，再重试。";
+        return "无法启动 NowSub！程序，请直接打开后重试。";
     }
     CloseHandle(process.hThread);
     CloseHandle(process.hProcess);
@@ -158,6 +158,6 @@ void Source::write(const float* left, const float* right, uint32_t frames) {
 
 const char* Source::open() const noexcept {
     try { return openNowSub(name_, sender_ != nullptr); }
-    catch (...) { return "无法读取 NowSub 程序位置，请先打开 NowSub 再重试。"; }
+    catch (...) { return "无法读取 NowSub！程序位置，请先打开 NowSub！再重试。"; }
 }
 }
