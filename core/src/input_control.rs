@@ -4,6 +4,8 @@ use serde_json::{json, Value};
 use std::{path::Path, sync::mpsc::SyncSender, time::{Duration, Instant}};
 
 const PREFERENCE: &str = "voice-input";
+const EFFECT_CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+const EFFECT_OFFLINE_GRACE: Duration = Duration::from_secs(1);
 
 pub fn audcore_source(name: &str) -> bool {
     name.strip_prefix("nowsub-fx-v").or_else(|| name.strip_prefix("nowsub-vst3-v")).is_some_and(|suffix| {
@@ -20,8 +22,17 @@ pub struct Request {
 
 struct Lock {
     previous: String,
-    seen: bool,
-    expires: Instant,
+    offline_at: Option<Instant>,
+}
+
+impl Lock {
+    fn offline(&mut self, available: bool, now: Instant) -> bool {
+        if available {
+            self.offline_at = None;
+            return false;
+        }
+        now >= *self.offline_at.get_or_insert(now + EFFECT_OFFLINE_GRACE)
+    }
 }
 
 #[derive(Default)]
@@ -43,7 +54,6 @@ impl Inputs {
         let saved = nowsub_state::get(state, PREFERENCE)?;
         let id = saved.as_str()?;
         self.devices = source.list().unwrap_or_default();
-        self.refresh_shared(aud_io);
         let selector = if id == "default" || id.starts_with("aud-io:") {
             Some(id)
         } else {
@@ -75,6 +85,26 @@ impl Inputs {
         Ok(stream)
     }
 
+    fn lock_effect<'a>(
+        &mut self,
+        id: &str,
+        source: &'a InputModule,
+        aud_io: Option<&'a InputModule>,
+        input: &mut Option<AudioStream<'a>>,
+    ) -> anyhow::Result<bool> {
+        if self.lock.is_some() && self.active_shared.as_deref() == id.strip_prefix("aud-io:") {
+            return Ok(false);
+        }
+        let previous = self.lock.as_ref().map(|lock| lock.previous.clone())
+            .or_else(|| self.active_shared.as_ref().map(|id| format!("aud-io:{id}")))
+            .or_else(|| input.as_ref().map(|stream| stream.selector.clone()))
+            .unwrap_or_else(|| "default".into());
+        let stream = self.open(id, source, aud_io)?;
+        self.lock = Some(Lock { previous, offline_at: Some(Instant::now() + EFFECT_CONNECT_TIMEOUT) });
+        *input = Some(stream);
+        Ok(true)
+    }
+
     pub fn apply<'a>(
         &mut self,
         request: Request,
@@ -91,25 +121,9 @@ impl Inputs {
         }
         let mut changed = false;
         let result = match request.selection.as_deref() {
-            None => {
-                let result = source.list().map(|devices| self.devices = devices);
-                self.refresh_shared(aud_io);
-                result
-            }
+            None => source.list().map(|devices| self.devices = devices),
             Some(id) if id.strip_prefix("aud-io:").is_some_and(audcore_source) => {
-                if self.lock.is_some() && self.active_shared.as_deref() == id.strip_prefix("aud-io:") {
-                    Ok(())
-                } else {
-                    let previous = self.lock.as_ref().map(|lock| lock.previous.clone())
-                        .or_else(|| self.active_shared.as_ref().map(|id| format!("aud-io:{id}")))
-                        .or_else(|| input.as_ref().map(|stream| stream.selector.clone()))
-                        .unwrap_or_else(|| "default".into());
-                    self.open(id, source, aud_io).map(|stream| {
-                        self.lock = Some(Lock { previous, seen: false, expires: Instant::now() + Duration::from_secs(5) });
-                        *input = Some(stream);
-                        changed = true;
-                    })
-                }
+                self.lock_effect(id, source, aud_io, input).map(|locked| changed = locked)
             }
             Some(_) if request.lock => Err(anyhow::anyhow!("无效的声核效果器音源")),
             Some(_) if self.lock.is_some() => Err(anyhow::anyhow!("当前输入已锁定到声核效果器")),
@@ -160,18 +174,35 @@ impl Inputs {
         changed
     }
 
-    pub fn refresh_shared(&mut self, aud_io: Option<&InputModule>) -> bool {
+    pub fn refresh_shared<'a>(
+        &mut self,
+        source: &'a InputModule,
+        aud_io: Option<&'a InputModule>,
+        input: &mut Option<AudioStream<'a>>,
+        auto_lock: bool,
+    ) -> (bool, bool) {
         let Some(devices) = aud_io.and_then(|module| module.list().ok()) else {
-            return false;
+            return (false, false);
         };
-        if self.shared == devices {
-            return false;
-        }
+        let new_effect = if auto_lock && self.lock.is_none() {
+            devices.iter().find(|(id, _)| {
+                audcore_source(id) && !self.shared.iter().any(|(old, _)| old == id)
+            }).map(|(id, _)| format!("aud-io:{id}"))
+        } else {
+            None
+        };
+        let devices_changed = self.shared != devices;
         self.shared = devices;
-        true
+        if let Some(id) = new_effect {
+            match self.lock_effect(&id, source, aud_io, input) {
+                Ok(changed) => return (devices_changed, changed),
+                Err(_) => log::warn("input", "effect_auto_lock_failed"),
+            }
+        }
+        (devices_changed, self.restore_unlocked(source, aud_io, input))
     }
 
-    pub fn restore_unlocked<'a>(
+    fn restore_unlocked<'a>(
         &mut self,
         source: &'a InputModule,
         aud_io: Option<&'a InputModule>,
@@ -179,11 +210,7 @@ impl Inputs {
     ) -> bool {
         let Some(lock) = self.lock.as_mut() else { return false };
         let available = self.active_shared.as_ref().is_some_and(|selected| self.shared.iter().any(|(id, _)| id == selected));
-        if available {
-            lock.seen = true;
-            return false;
-        }
-        if !lock.seen && Instant::now() < lock.expires {
+        if !lock.offline(available, Instant::now()) {
             return false;
         }
         let previous = self.lock.take().unwrap().previous;
@@ -247,6 +274,24 @@ fn find_device<'a>(saved: &str, devices: &'a [(String, String)]) -> Option<&'a s
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn effect_lock_requires_confirmed_absence() {
+        let now = Instant::now();
+        let mut lock = Lock {
+            previous: "default".into(),
+            offline_at: Some(now + EFFECT_CONNECT_TIMEOUT),
+        };
+        assert!(!lock.offline(false, now + EFFECT_OFFLINE_GRACE));
+        assert!(!lock.offline(true, now + EFFECT_CONNECT_TIMEOUT));
+
+        let missing = now + EFFECT_CONNECT_TIMEOUT * 2;
+        assert!(!lock.offline(false, missing));
+        assert!(!lock.offline(true, missing + EFFECT_OFFLINE_GRACE / 2));
+        let removed = missing + EFFECT_OFFLINE_GRACE;
+        assert!(!lock.offline(false, removed));
+        assert!(lock.offline(false, removed + EFFECT_OFFLINE_GRACE));
+    }
 
     #[test]
     fn restores_reordered_devices_only_when_the_name_and_kind_match() {

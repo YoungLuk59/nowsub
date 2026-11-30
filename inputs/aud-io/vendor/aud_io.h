@@ -109,6 +109,7 @@ typedef struct aud_io_source_alias {
 typedef void (*aud_io_aliases_changed)(void *user, const aud_io_source_alias *, uint32_t);
 /* Alias-aware discovery. Arrays and strings are borrowed until callback return.
    Each entry always carries the exact name to use for receiver_open. */
+AUD_IO_API int aud_io_list_source_aliases(aud_io_aliases_changed, void *);
 AUD_IO_API int aud_io_watch_source_aliases(aud_io_aliases_changed, void *, aud_io_watch **);
 AUD_IO_API void aud_io_watch_close(aud_io_watch *);
 #ifdef __cplusplus

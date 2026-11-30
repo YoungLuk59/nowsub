@@ -1143,6 +1143,19 @@ static int open_watch(aud_io_sources_changed callback, aud_io_aliases_changed al
 int aud_io_watch_sources(aud_io_sources_changed callback, void *user, aud_io_watch **out) {
     return open_watch(callback, nullptr, user, out);
 }
+int aud_io_list_source_aliases(aud_io_aliases_changed callback, void *user) {
+    if (!callback)
+        return AUD_IO_INVALID;
+    return impl::control([&] {
+        const auto root = impl::directory();
+        const auto sources = impl::enumerate(root);
+        std::vector<aud_io_source_alias> aliases;
+        aliases.reserve(sources.size());
+        for (const auto &source : sources)
+            aliases.push_back(impl::read_alias(root, source));
+        callback(user, aliases.data(), uint32_t(aliases.size()));
+    });
+}
 int aud_io_watch_source_aliases(aud_io_aliases_changed callback, void *user, aud_io_watch **out) {
     return open_watch(nullptr, callback, user, out);
 }

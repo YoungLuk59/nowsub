@@ -5,7 +5,6 @@ use std::{
     ffi::{c_char, CStr, CString},
     mem::size_of,
     ptr,
-    sync::Mutex,
     thread,
     time::{Duration, Instant},
 };
@@ -42,6 +41,10 @@ extern "C" {
     fn aud_io_receiver_close(receiver: Handle);
     fn aud_io_receiver_read(receiver: Handle, pcm: *mut f32, bytes: u64, frames: u32)
         -> ReadResult;
+    fn aud_io_list_source_aliases(
+        callback: unsafe extern "C" fn(Handle, *const Alias, u32),
+        context: Handle,
+    ) -> i32;
     fn aud_io_watch_source_aliases(
         callback: unsafe extern "C" fn(Handle, *const Alias, u32),
         context: Handle,
@@ -49,8 +52,6 @@ extern "C" {
     ) -> i32;
     fn aud_io_watch_close(watch: Handle);
 }
-
-static SOURCES: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
 
 struct Watch {
     sdk: Handle,
@@ -62,30 +63,8 @@ struct Callback {
     changed: Changed,
 }
 
-unsafe extern "C" fn discovered(context: Handle, items: *const Alias, count: u32) {
+unsafe extern "C" fn discovered(context: Handle, _: *const Alias, _: u32) {
     let watch = &*context.cast::<Callback>();
-    let mut sources: Vec<_> = (0..count as usize)
-        .filter_map(|i| {
-            let item = &*items.add(i);
-            let name = CStr::from_ptr(item.name.as_ptr()).to_str().ok()?;
-            let alias = CStr::from_ptr(item.alias.as_ptr())
-                .to_str()
-                .unwrap_or("")
-                .trim();
-            Some((
-                name.into(),
-                if alias.is_empty() || alias == name {
-                    format!("Aud-IO · {name}")
-                } else {
-                    format!("Aud-IO · {alias} ({name})")
-                },
-            ))
-        })
-        .collect();
-    sources.sort_unstable();
-    if let Ok(mut current) = SOURCES.lock() {
-        *current = sources;
-    }
     (watch.changed)(watch.context);
 }
 
@@ -106,9 +85,6 @@ unsafe extern "C" fn watch_open(changed: Changed, context: Handle) -> Handle {
 unsafe extern "C" fn watch_close(watch: Handle) {
     let watch = Box::from_raw(watch.cast::<Watch>());
     aud_io_watch_close(watch.sdk);
-    if let Ok(mut sources) = SOURCES.lock() {
-        sources.clear();
-    }
 }
 
 struct Stream {
@@ -119,17 +95,30 @@ struct Stream {
 }
 
 unsafe extern "C" fn list(emit: Device, context: Handle) -> i32 {
-    let Ok(sources) = SOURCES.lock() else {
-        return -1;
-    };
-    for (id, label) in sources.iter() {
-        emit(
-            context,
-            Bytes::borrowed(id.as_bytes()),
-            Bytes::borrowed(label.as_bytes()),
-        );
+    struct List {
+        emit: Device,
+        context: Handle,
     }
-    1
+    unsafe extern "C" fn collect(context: Handle, items: *const Alias, count: u32) {
+        let list = &*context.cast::<List>();
+        for index in 0..count as usize {
+            let item = &*items.add(index);
+            let Ok(name) = CStr::from_ptr(item.name.as_ptr()).to_str() else { continue };
+            let alias = CStr::from_ptr(item.alias.as_ptr()).to_str().unwrap_or("").trim();
+            let label = if alias.is_empty() || alias == name {
+                format!("Aud-IO · {name}")
+            } else {
+                format!("Aud-IO · {alias} ({name})")
+            };
+            (list.emit)(
+                list.context,
+                Bytes::borrowed(name.as_bytes()),
+                Bytes::borrowed(label.as_bytes()),
+            );
+        }
+    }
+    let mut list = List { emit, context };
+    if aud_io_list_source_aliases(collect, (&mut list as *mut List).cast()) == 0 { 1 } else { -1 }
 }
 
 unsafe extern "C" fn open(config: Bytes) -> Handle {

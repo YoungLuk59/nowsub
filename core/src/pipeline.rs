@@ -220,16 +220,24 @@ pub fn run(
     let interim_every = Duration::from_millis(args.interim_every_ms);
     let interim_enabled = args.interim_every_ms != 0 && args.recognizer != "volcengine";
     let input_wait = Duration::from_millis(if commands.is_some() { 20 } else { 200 });
+    let mut next_shared_scan = Instant::now();
     let mut last_resync = None::<Instant>;
 
     loop {
         if stop.load(Ordering::SeqCst) {
             break;
         }
-        if watch.as_ref().is_some_and(|watch| watch.take_changed()) {
-            inputs_changed |= inputs.refresh_shared(aud_io.as_ref());
+        let mut input_reset = false;
+        if aud_io.is_some() && (watch.as_ref().is_some_and(|watch| watch.take_changed())
+            || Instant::now() >= next_shared_scan)
+        {
+            let (devices_changed, stream_changed) = inputs.refresh_shared(
+                &source, aud_io.as_ref(), &mut input, choice_state.is_some(),
+            );
+            inputs_changed |= devices_changed;
+            input_reset = stream_changed;
+            next_shared_scan = Instant::now() + Duration::from_secs(1);
         }
-        let mut input_reset = inputs.restore_unlocked(&source, aud_io.as_ref(), &mut input);
 
         if let Some(request) = commands.as_ref().and_then(|queue| queue.try_recv().ok()) {
             match request {

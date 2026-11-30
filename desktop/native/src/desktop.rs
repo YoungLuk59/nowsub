@@ -1125,6 +1125,9 @@ fn app_main(args: &[String], paths: Paths, language: &str) -> Result<i32> {
         );
         if local {
             app.start_core(false);
+            if !host_input {
+                app.command(json!({"type":"get_inputs"}));
+            }
         }
         if let Some(source) = audcore_input {
             app.use_audcore_input(source);
