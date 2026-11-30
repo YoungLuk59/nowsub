@@ -91,6 +91,33 @@ void keep_settings_on_screen(HWND hwnd) {
             SWP_NOZORDER | SWP_NOACTIVATE);
 }
 
+void constrain_settings_position(HWND hwnd, WINDOWPOS& position) {
+    constexpr UINT geometry = SWP_NOMOVE | SWP_NOSIZE;
+    if ((position.flags & geometry) == geometry || IsIconic(hwnd)) return;
+
+    RECT current{};
+    if (!GetWindowRect(hwnd, &current)) return;
+    const LONG x = position.flags & SWP_NOMOVE ? current.left : position.x;
+    const LONG y = position.flags & SWP_NOMOVE ? current.top : position.y;
+    const LONG width = position.flags & SWP_NOSIZE ? current.right - current.left : position.cx;
+    const LONG height = position.flags & SWP_NOSIZE ? current.bottom - current.top : position.cy;
+    const RECT proposed{x, y, x + width, y + height};
+    RECT area{};
+    if (!monitor_work_area(MonitorFromRect(&proposed, MONITOR_DEFAULTTONEAREST), area)) return;
+
+    const auto fit = fit_settings_rect(proposed, area);
+    if (fit.left != x || fit.top != y) {
+        position.x = fit.left;
+        position.y = fit.top;
+        position.flags &= ~SWP_NOMOVE;
+    }
+    if (fit.right - fit.left != width || fit.bottom - fit.top != height) {
+        position.cx = fit.right - fit.left;
+        position.cy = fit.bottom - fit.top;
+        position.flags &= ~SWP_NOSIZE;
+    }
+}
+
 void keep_caption_on_screen(HWND hwnd) {
     RECT bounds{};
     if (IsIconic(hwnd) || IsZoomed(hwnd) || !GetWindowRect(hwnd, &bounds)) return;
@@ -399,6 +426,13 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpar
     case WM_MOVE:
         if (view->controller) view->controller->NotifyParentWindowPositionChanged();
         return 0;
+    case WM_WINDOWPOSCHANGING:
+        if (view->mode == SettingsView) {
+            const auto result = DefWindowProcW(hwnd, message, wparam, lparam);
+            constrain_settings_position(hwnd, *reinterpret_cast<WINDOWPOS*>(lparam));
+            return result;
+        }
+        break;
     case WM_GETMINMAXINFO:
         if (view->mode) {
             const UINT dpi = GetDpiForWindow(hwnd);
@@ -426,11 +460,7 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpar
         }
         break;
     case WM_DPICHANGED: {
-        auto r = *reinterpret_cast<const RECT*>(lparam);
-        RECT area{};
-        if (view->mode == SettingsView &&
-            monitor_work_area(MonitorFromRect(&r, MONITOR_DEFAULTTONEAREST), area))
-            r = fit_settings_rect(r, area);
+        const auto& r = *reinterpret_cast<const RECT*>(lparam);
         SetWindowPos(hwnd, nullptr, r.left, r.top, r.right-r.left, r.bottom-r.top, SWP_NOACTIVATE | SWP_NOZORDER);
         return 0;
     }
