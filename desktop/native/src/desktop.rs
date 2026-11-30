@@ -917,7 +917,10 @@ fn address(endpoint: &Url, docs: bool) -> String {
 
 fn edo_add_source(endpoint: &Url) -> String {
     let mut source = Url::parse(&address(endpoint, false)).unwrap();
-    source.query_pairs_mut().append_pair("edo", "1");
+    source
+        .query_pairs_mut()
+        .append_pair("edo", "1")
+        .append_pair("edo-component-id", "com.magiconch.nowsub");
     let mut link = Url::parse("edo://add-source").unwrap();
     link.query_pairs_mut()
         .append_pair("v", "1")
@@ -942,7 +945,10 @@ fn edo_link_keeps_the_complete_web_source() {
         assert_eq!(params["name"], "NowSub！");
         let base = address(&endpoint, false);
         let separator = if base.contains('?') { "&" } else { "?" };
-        assert_eq!(params["url"], format!("{base}{separator}edo=1"));
+        assert_eq!(
+            params["url"],
+            format!("{base}{separator}edo=1&edo-component-id=com.magiconch.nowsub")
+        );
         assert_eq!(params["width"], "1000");
         assert_eq!(params["height"], "300");
     }
