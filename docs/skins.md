@@ -61,3 +61,5 @@
 「命令提示行」用深色终端面板、`>` 和闪烁的块状光标显示字幕。中文和日文都逐字出现，识别追加文字时继续输入。译文到达后在第二行显示。系统开启减少动态效果时，字幕直接显示并使用常亮光标。
 
 清单顶层的 `"terminal": true` 启用终端面板与打字动画。将 `skins/terminal` 中的文件压缩到 ZIP 根目录，命名为 `命令提示行-v0.1.0.skin.nowsub`，即可导入支持该样式的 NowSub！。皮肤内附 [缝合像素字体](https://github.com/TakWolf/fusion-pixel-font/releases/tag/2026.11.10) 的等宽 12px 字体及许可。
+
+「漫画对话框」取自[歌映的漫画气泡](https://www.utae.cn/asr/bubble.html)。清单顶层的 `"bubble": true` 启用随字幕伸缩的白底黑边气泡，可显示原文和译文。将 `skins/bubble` 中的文件压缩到 ZIP 根目录，命名为 `漫画对话框-v0.1.0.skin.nowsub`，即可导入支持该样式的 NowSub！。

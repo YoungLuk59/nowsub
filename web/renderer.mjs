@@ -158,6 +158,36 @@ function resize(canvas, width, height) {
 const captionFadeMs = 200;
 const terminalBlinkMs = 500;
 
+function paintBubble(context, x, y, width, height, tail, stroke, dpr) {
+  const right = x + width;
+  const bottom = y + height;
+  const center = x + width / 2;
+  const base = Math.min(tail * .8, width * .18);
+  const radius = Math.min(height / 2, width * .23);
+  context.save();
+  context.setTransform(dpr, 0, 0, dpr, 0, 0);
+  context.beginPath();
+  context.moveTo(x + radius, y);
+  context.arcTo(right, y, right, bottom, radius);
+  context.arcTo(right, bottom, x, bottom, radius);
+  context.lineTo(center + base, bottom);
+  context.quadraticCurveTo(center + base * .68, bottom, center + base * .35, bottom + tail * .27);
+  context.lineTo(center - base * .35, bottom + tail * .9);
+  context.quadraticCurveTo(center - base * .65, bottom + tail * 1.13, center - base * .62, bottom + tail * .72);
+  context.lineTo(center - base * .58, bottom + tail * .3);
+  context.quadraticCurveTo(center - base * .6, bottom, center - base, bottom);
+  context.arcTo(x, bottom, x, y, radius);
+  context.arcTo(x, y, right, y, radius);
+  context.closePath();
+  context.fillStyle = '#fff';
+  context.strokeStyle = '#000';
+  context.lineJoin = 'round';
+  context.lineWidth = stroke;
+  context.fill();
+  context.stroke();
+  context.restore();
+}
+
 function typedCount(row, now) {
   return Math.min(row.glyphs.length, row.prefix + Math.floor((now - row.started) / row.step));
 }
@@ -463,6 +493,7 @@ export function createRenderer(container, raster = container.querySelector('#ras
       return;
     }
 
+    const bubble = style.bubble;
     const fillWindow = Boolean(background && style.backgroundFill);
     const compact = Boolean(background && !fillWindow);
     const padding = style.outline * viewportScale / 2 + style.blur * 2 + 6;
@@ -483,12 +514,19 @@ export function createRenderer(container, raster = container.querySelector('#ras
     const defaultInset = fillWindow ? width * .21 : (width - Math.min(860, width * .92)) / 2;
     const leftInset = Math.max(frame ? frame.left / dpr : defaultInset, (insets?.[0] ?? 0) * width);
     const rightInset = Math.max(frame ? frame.right / dpr : defaultInset, (insets?.[1] ?? 0) * width);
-    const limit = Math.max(1, width - leftInset - rightInset - padding * 2);
+    const bubbleUnit = Math.min(viewportScale, width / 360, height / 180);
+    const bubblePadX = 52 * bubbleUnit;
+    const bubblePadY = 22 * bubbleUnit;
+    const bubbleTail = 40 * bubbleUnit;
+    const bubbleStroke = 8 * bubbleUnit;
+    const bubbleMaxWidth = width * .9;
+    const limit = Math.max(1, bubble ? bubbleMaxWidth - bubblePadX * 2
+      : width - leftInset - rightInset - padding * 2);
     const family = [fontFace?.family, style.font && JSON.stringify(style.font), 'system-ui', 'sans-serif']
       .filter(Boolean).join(', ');
     const layout = scale => texts.map((text, index) => {
       const size = style.size * viewportScale * scale * (index === 0 ? 1 : .72);
-      const font = `700 ${size}px ${family}`;
+      const font = `${bubble ? 900 : 700} ${size}px ${family}`;
       const spacing = Math.round((style.letterSpacing - 1) * size * 1000) / 1000;
       context.font = font;
       if ('letterSpacing' in context) context.letterSpacing = `${spacing}px`;
@@ -505,7 +543,7 @@ export function createRenderer(container, raster = container.querySelector('#ras
     const textHeight = () => groups.reduce(
       (total, group) => total + group.size * style.lineHeight * group.rows, gaps * scale);
     const totalHeight = textHeight() + (normalGap - gap) * (texts.length - 1);
-    const availableHeight = Math.max(1, frame
+    const availableHeight = Math.max(1, bubble ? height * .86 - bubbleTail - bubblePadY * 2 : frame
       ? frame.height / dpr * .90 - padding * 2
       : height * (fillWindow ? .74 : .90) - padding * 2 - (fillWindow ? 0 : Math.min(32, height * .08)));
     if (totalHeight > availableHeight) {
@@ -515,7 +553,22 @@ export function createRenderer(container, raster = container.querySelector('#ras
     const left = (width + leftInset - rightInset) / 2;
     let baseline = height * .93 - padding;
     let paintedBounds;
-    if (fillWindow) {
+    if (bubble) {
+      let longest = 0;
+      for (const group of groups) {
+        context.font = group.font;
+        if ('letterSpacing' in context) context.letterSpacing = `${group.spacing}px`;
+        for (const line of [...group.lines, ...group.reference]) {
+          longest = Math.max(longest, measureSpaced(context, line, group.spacing));
+        }
+      }
+      const bodyWidth = Math.min(bubbleMaxWidth, Math.max(220 * bubbleUnit, longest + bubblePadX * 2));
+      const bodyHeight = Math.min(availableHeight, textHeight()) + bubblePadY * 2;
+      const bottom = height * .92 - bubbleTail;
+      paintBubble(context, left - bodyWidth / 2, bottom - bodyHeight, bodyWidth, bodyHeight,
+        bubbleTail, bubbleStroke, dpr);
+      paintedBounds = [(bottom - bodyHeight) * dpr, bottom * dpr];
+    } else if (fillWindow) {
       paintedBounds = drawFillBackground(context, background, pixelsWide, pixelsHigh,
         backgroundBounds, style.backgroundSlices);
     } else if (frame) {
@@ -525,9 +578,9 @@ export function createRenderer(container, raster = container.querySelector('#ras
     }
     publishBounds?.([
       insets?.[0] > (frame ? frame.left / dpr : defaultInset) / width ? leftInset / width : 0,
-      paintedBounds ? paintedBounds[0] / pixelsHigh : 0,
+      paintedBounds && !bubble ? paintedBounds[0] / pixelsHigh : 0,
       insets?.[1] > (frame ? frame.right / dpr : defaultInset) / width ? 1 - rightInset / width : 1,
-      paintedBounds ? paintedBounds[1] / pixelsHigh : 1,
+      paintedBounds && !bubble ? paintedBounds[1] / pixelsHigh : 1,
     ]);
     if (paintedBounds) {
       const backgroundCenter = (paintedBounds[0] + paintedBounds[1]) / (2 * dpr);

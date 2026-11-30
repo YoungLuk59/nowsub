@@ -1,6 +1,6 @@
 export const defaultStyle = Object.freeze({
   font: null, hue: 116, fontFile: null, backgroundImage: null, backgroundFill: false, backgroundScale: 1, backgroundInsets: null, backgroundSlices: null, terminal: false, size: 50, hold: 4, outline: 8, shadow: 55, blur: 5, distance: 3,
-  textColor: '#ffffff', outlineColor: '#000000', letterSpacing: 1.1, lineHeight: 1.18,
+  bubble: false, textColor: '#ffffff', outlineColor: '#000000', letterSpacing: 1.1, lineHeight: 1.18,
 });
 
 const limits = {
@@ -41,6 +41,7 @@ export function mergeStyle(current, update) {
     result.backgroundSlices = [...slices];
   }
   if (typeof update.terminal === 'boolean') result.terminal = update.terminal;
+  if (typeof update.bubble === 'boolean') result.bubble = update.bubble;
   if (update.backgroundImage === null) result.backgroundImage = null;
   if (typeof update.backgroundImage === 'string' && update.backgroundImage.length <= 60 * 1024 + 'data:image/webp;base64,'.length
       && /^data:image\/(png|webp);base64,[a-z\d+/]+={0,2}$/i.test(update.backgroundImage)) {

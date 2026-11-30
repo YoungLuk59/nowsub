@@ -17,6 +17,7 @@ pub struct CaptionStyle {
     background_insets: Option<[f64; 2]>,
     background_slices: Option<[f64; 4]>,
     terminal: bool,
+    bubble: bool,
     hue: u8,
     size: f64,
     hold: f64,
@@ -41,6 +42,7 @@ impl Default for CaptionStyle {
             background_insets: None,
             background_slices: None,
             terminal: false,
+            bubble: false,
             hue: 116,
             size: 50.0,
             hold: 4.0,
@@ -98,6 +100,9 @@ impl CaptionStyle {
         }
         if let Some(terminal) = patch["terminal"].as_bool() {
             self.terminal = terminal;
+        }
+        if let Some(bubble) = patch["bubble"].as_bool() {
+            self.bubble = bubble;
         }
         if let Some(value) = patch.get("backgroundInsets") {
             if value.is_null() {

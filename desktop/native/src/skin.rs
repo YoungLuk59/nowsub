@@ -406,6 +406,7 @@ impl Library {
             };
         }
         style["terminal"] = json!(skin["terminal"].as_bool().unwrap_or(false));
+        style["bubble"] = json!(skin["bubble"].as_bool().unwrap_or(false));
         if let Some(fields) = skin["settings"].as_array() {
             for field in fields {
                 if let Some(target) = field["styleKey"].as_str().filter(|key| !shared_layout(key)) {
@@ -508,6 +509,14 @@ fn read_package(file: &Path) -> Result<SkinPackage> {
             terminal.is_boolean()
                 && (terminal.as_bool() == Some(false) || skin["background"].is_null()),
             "命令提示行皮肤使用内置背景"
+        );
+    }
+    if let Some(bubble) = skin.get("bubble") {
+        ensure!(
+            bubble.is_boolean()
+                && (bubble.as_bool() == Some(false)
+                    || (skin["background"].is_null() && skin["terminal"].as_bool() != Some(true))),
+            "漫画对话框皮肤使用内置背景"
         );
     }
     if let Some(scale) = skin.get("backgroundScale") {
