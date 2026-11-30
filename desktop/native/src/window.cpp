@@ -75,7 +75,7 @@ bool monitor_work_area(HMONITOR monitor, RECT& area) {
     return area.right > area.left && area.bottom > area.top;
 }
 
-constexpr RECT fit_settings_rect(RECT bounds, const RECT& area) {
+constexpr RECT fit_window_rect(RECT bounds, const RECT& area) {
     const LONG width = std::clamp(bounds.right - bounds.left, 1L, area.right - area.left);
     const LONG height = std::clamp(bounds.bottom - bounds.top, 1L, area.bottom - area.top);
     const LONG x = std::clamp(bounds.left, area.left, area.right - width);
@@ -83,8 +83,8 @@ constexpr RECT fit_settings_rect(RECT bounds, const RECT& area) {
     return {x, y, x + width, y + height};
 }
 
-constexpr RECT limit_settings_rect(RECT bounds, const RECT& area) {
-    const auto fit = fit_settings_rect(bounds, area);
+constexpr RECT limit_window_rect(RECT bounds, const RECT& area) {
+    const auto fit = fit_window_rect(bounds, area);
     const LONG width = fit.right - fit.left, height = fit.bottom - fit.top;
     const LONG x = std::clamp(bounds.left, area.left - width / 2, area.right - width + width / 2);
     const LONG visible_width = std::min(x + width, area.right) - std::max(x, area.left);
@@ -95,19 +95,19 @@ constexpr RECT limit_settings_rect(RECT bounds, const RECT& area) {
     return {x, y, x + width, y + height};
 }
 
-void keep_settings_on_screen(HWND hwnd, bool fully_visible = false) {
+void keep_window_on_screen(HWND hwnd, bool fully_visible = false) {
     RECT bounds{}, area{};
-    if (IsIconic(hwnd) || !GetWindowRect(hwnd, &bounds)
+    if (IsIconic(hwnd) || IsZoomed(hwnd) || !GetWindowRect(hwnd, &bounds)
         || !monitor_work_area(MonitorFromRect(&bounds, MONITOR_DEFAULTTONEAREST), area)) return;
-    const auto fit = fully_visible ? fit_settings_rect(bounds, area) : limit_settings_rect(bounds, area);
+    const auto fit = fully_visible ? fit_window_rect(bounds, area) : limit_window_rect(bounds, area);
     if (!EqualRect(&fit, &bounds))
         SetWindowPos(hwnd, nullptr, fit.left, fit.top, fit.right-fit.left, fit.bottom-fit.top,
             SWP_NOZORDER | SWP_NOACTIVATE);
 }
 
-void constrain_settings_position(HWND hwnd, WINDOWPOS& position, HMONITOR monitor) {
+void constrain_window_position(HWND hwnd, WINDOWPOS& position, HMONITOR monitor) {
     constexpr UINT geometry = SWP_NOMOVE | SWP_NOSIZE;
-    if ((position.flags & geometry) == geometry || IsIconic(hwnd)) return;
+    if ((position.flags & geometry) == geometry || IsIconic(hwnd) || IsZoomed(hwnd)) return;
 
     RECT current{};
     if (!GetWindowRect(hwnd, &current)) return;
@@ -120,7 +120,7 @@ void constrain_settings_position(HWND hwnd, WINDOWPOS& position, HMONITOR monito
     if (!monitor) monitor = MonitorFromRect(&proposed, MONITOR_DEFAULTTONEAREST);
     if (!monitor_work_area(monitor, area)) return;
 
-    const auto fit = limit_settings_rect(proposed, area);
+    const auto fit = limit_window_rect(proposed, area);
     if (fit.left != x || fit.top != y) {
         position.x = fit.left;
         position.y = fit.top;
@@ -131,19 +131,6 @@ void constrain_settings_position(HWND hwnd, WINDOWPOS& position, HMONITOR monito
         position.cy = fit.bottom - fit.top;
         position.flags &= ~SWP_NOSIZE;
     }
-}
-
-void keep_caption_on_screen(HWND hwnd) {
-    RECT bounds{};
-    if (IsIconic(hwnd) || IsZoomed(hwnd) || !GetWindowRect(hwnd, &bounds)) return;
-    MONITORINFO monitor{sizeof(monitor)};
-    if (!GetMonitorInfoW(MonitorFromRect(&bounds, MONITOR_DEFAULTTONEAREST), &monitor)) return;
-    const RECT& area = monitor.rcWork;
-    const LONG width = bounds.right - bounds.left, height = bounds.bottom - bounds.top;
-    const LONG x = std::clamp(bounds.left, area.left, std::max(area.left, area.right - width));
-    const LONG y = std::clamp(bounds.top, area.top, std::max(area.top, area.bottom - height));
-    if (x != bounds.left || y != bounds.top)
-        SetWindowPos(hwnd, nullptr, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
 }
 
 LRESULT settings_hit_test(HWND hwnd, LPARAM point) {
@@ -442,7 +429,7 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpar
         if (view->controller) view->controller->NotifyParentWindowPositionChanged();
         return 0;
     case WM_WINDOWPOSCHANGING:
-        if (view->mode == SettingsView) {
+        if (view->mode != SpoutView) {
             const auto result = DefWindowProcW(hwnd, message, wparam, lparam);
             HMONITOR monitor{};
             POINT cursor{};
@@ -450,8 +437,17 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpar
                 monitor = MonitorFromPoint(cursor, MONITOR_DEFAULTTONEAREST);
             else if (view->resize_edge)
                 monitor = MonitorFromRect(&view->initial_bounds, MONITOR_DEFAULTTONEAREST);
-            constrain_settings_position(hwnd, *reinterpret_cast<WINDOWPOS*>(lparam), monitor);
+            constrain_window_position(hwnd, *reinterpret_cast<WINDOWPOS*>(lparam), monitor);
             return result;
+        }
+        break;
+    case WM_MOVING:
+        if (!view->mode) {
+            auto& bounds = *reinterpret_cast<RECT*>(lparam);
+            RECT area{};
+            if (monitor_work_area(MonitorFromRect(&bounds, MONITOR_DEFAULTTONEAREST), area))
+                bounds = limit_window_rect(bounds, area);
+            return TRUE;
         }
         break;
     case WM_GETMINMAXINFO:
@@ -471,14 +467,11 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpar
         break;
     case WM_DISPLAYCHANGE:
     case WM_EXITSIZEMOVE:
-        if (!view->mode && view->wanted) keep_caption_on_screen(hwnd);
-        if (view->mode == SettingsView && view->wanted) keep_settings_on_screen(hwnd);
+        if (view->mode != SpoutView && view->wanted) keep_window_on_screen(hwnd);
         break;
     case WM_SETTINGCHANGE:
-        if (wparam == SPI_SETWORKAREA && view->wanted) {
-            if (!view->mode) keep_caption_on_screen(hwnd);
-            if (view->mode == SettingsView) keep_settings_on_screen(hwnd);
-        }
+        if (wparam == SPI_SETWORKAREA && view->mode != SpoutView && view->wanted)
+            keep_window_on_screen(hwnd);
         break;
     case WM_DPICHANGED: {
         const auto& r = *reinterpret_cast<const RECT*>(lparam);
@@ -641,7 +634,6 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpar
         }
         break;
     case WM_CAPTURECHANGED:
-        if (!view->mode && view->resize_edge) keep_caption_on_screen(hwnd);
         view->drag_pending = false;
         view->moving_window = false;
         view->resize_edge = 0;
@@ -780,7 +772,6 @@ void Host::menu() {
 
 void Host::open(View& view, bool active) {
     if (exiting || !view.hwnd) return;
-    if (view.mode && caption.wanted) keep_caption_on_screen(caption.hwnd);
     if (view.mode && !settings_positioned && caption.wanted) {
         RECT anchor{};
         GetWindowRect(caption.hwnd, &anchor);
@@ -794,7 +785,7 @@ void Host::open(View& view, bool active) {
             RECT closest{};
             long long least_overlap = static_cast<long long>(width) * height + 1;
             for (const auto point : candidates) {
-                const auto placed = fit_settings_rect({point.x, point.y, point.x+width, point.y+height}, work);
+                const auto placed = fit_window_rect({point.x, point.y, point.x+width, point.y+height}, work);
                 RECT overlap{};
                 const auto area = IntersectRect(&overlap, &placed, &anchor)
                     ? static_cast<long long>(overlap.right-overlap.left) * (overlap.bottom-overlap.top) : 0;
@@ -806,7 +797,7 @@ void Host::open(View& view, bool active) {
             SetWindowPos(view.hwnd, nullptr, closest.left, closest.top, width, height, SWP_NOACTIVATE | SWP_NOZORDER);
         }
     }
-    if (view.mode == SettingsView) keep_settings_on_screen(view.hwnd, true);
+    if (view.mode == SettingsView) keep_window_on_screen(view.hwnd, true);
     if (!view.wanted) {
         view.wanted = true;
         if (view.mode) {
@@ -815,7 +806,7 @@ void Host::open(View& view, bool active) {
             PostMessageW(dispatch, Editing, 0, 0);
         }
         ShowWindow(view.hwnd, active ? SW_SHOWNORMAL : SW_SHOWNOACTIVATE);
-        if (!view.mode) keep_caption_on_screen(view.hwnd);
+        if (!view.mode) keep_window_on_screen(view.hwnd, true);
         update_settings_z_order();
         if (view.mode && (GetWindowLongPtrW(view.hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST))
             SetWindowPos(view.hwnd, HWND_TOPMOST, 0, 0, 0, 0, ZOrderOnly);
@@ -1328,7 +1319,6 @@ void Host::apply_caption_options() {
     } else if (style_changed) {
         SetWindowPos(view.hwnd, nullptr, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOZORDER | ZOrderOnly);
     }
-    if (keep_client) keep_caption_on_screen(view.hwnd);
     set_topmost(view.hwnd, topmost);
     update_settings_z_order();
 }
