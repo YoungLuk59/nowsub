@@ -5,7 +5,7 @@
 namespace {
 constexpr char code[] = "SUBTITLE";
 constexpr char fuid[] = "730817AE51FC4734854DF8DF317646D2";
-constexpr char definition[] = R"({"code":"SUBTITLE","vendor":"声核","label":{"zh-CN":"实时字幕","en":"Live Captions","ja":"字幕"},"fuid":"730817AE51FC4734854DF8DF317646D2","state":"SubtitleState","primary":"","sidechain":false,"stay_loaded_when_bypassed":true,"parameters":[],"groups":[],"actions":[{"id":"open_subtitle","label":{"zh-CN":"打开实时字幕","en":"Open Captions","ja":"字幕を開く"}}],"visual":{"component":"none"}})";
+constexpr char definition[] = R"({"code":"SUBTITLE","vendor":"声核","label":{"zh-CN":"实时字幕","en":"Live Captions","ja":"字幕"},"fuid":"730817AE51FC4734854DF8DF317646D2","state":"SubtitleState","primary":"","sidechain":false,"stay_loaded_when_bypassed":true,"unique_instance":true,"parameters":[],"groups":[],"actions":[{"id":"open_subtitle","label":{"zh-CN":"打开实时字幕","en":"Open Captions","ja":"字幕を開く"}}],"visual":{"component":"none"}})";
 void* create() {
     try { return new nowsub::Source("fx"); } catch (...) { return nullptr; }
 }
