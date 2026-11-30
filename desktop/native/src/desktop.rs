@@ -915,12 +915,14 @@ fn address(endpoint: &Url, docs: bool) -> String {
 }
 
 fn edo_add_source(endpoint: &Url) -> String {
+    let mut source = Url::parse(&address(endpoint, false)).unwrap();
+    source.query_pairs_mut().append_pair("edo", "1");
     let mut link = Url::parse("edo://add-source").unwrap();
     link.query_pairs_mut()
         .append_pair("v", "1")
         .append_pair("type", "web")
         .append_pair("name", "NowSub！")
-        .append_pair("url", &address(endpoint, false))
+        .append_pair("url", source.as_str())
         .append_pair("width", "1000")
         .append_pair("height", "300");
     link.to_string()
@@ -937,7 +939,9 @@ fn edo_link_keeps_the_complete_web_source() {
         assert_eq!(params["v"], "1");
         assert_eq!(params["type"], "web");
         assert_eq!(params["name"], "NowSub！");
-        assert_eq!(params["url"], address(&endpoint, false));
+        let base = address(&endpoint, false);
+        let separator = if base.contains('?') { "&" } else { "?" };
+        assert_eq!(params["url"], format!("{base}{separator}edo=1"));
         assert_eq!(params["width"], "1000");
         assert_eq!(params["height"], "300");
     }
