@@ -258,6 +258,20 @@ fn install(
     result
 }
 
+pub(crate) fn configured_proxy(url: &Url) -> Option<ureq::Proxy> {
+    let host = url.host_str()?;
+    let direct = std::env::var("NO_PROXY").unwrap_or_default();
+    if direct.split(',').map(str::trim).any(|rule| {
+        rule == "*" || host.eq_ignore_ascii_case(rule) || (rule.starts_with('.') && host.ends_with(rule))
+    }) {
+        return None;
+    }
+    ["HTTPS_PROXY", "ALL_PROXY"]
+        .into_iter()
+        .filter_map(|key| std::env::var(key).ok())
+        .find_map(|value| ureq::Proxy::new(&value).ok())
+}
+
 fn agent(slot: usize, time: Duration, source: &str) -> ureq::Agent {
     let mut builder = ureq::AgentBuilder::new()
         .try_proxy_from_env(false)
@@ -272,24 +286,8 @@ fn agent(slot: usize, time: Duration, source: &str) -> ureq::Agent {
             }
             Ok(choices)
         });
-    if let Ok(url) = Url::parse(source) {
-        let host = url.host_str().unwrap_or("");
-        let direct = std::env::var("NO_PROXY").unwrap_or_default();
-        let bypass = direct.split(',').map(str::trim).any(|rule| {
-            rule == "*"
-                || host.eq_ignore_ascii_case(rule)
-                || (rule.starts_with('.') && host.ends_with(rule))
-        });
-        if !bypass {
-            for key in ["HTTPS_PROXY", "ALL_PROXY"] {
-                if let Ok(proxy) = std::env::var(key) {
-                    if let Ok(proxy) = ureq::Proxy::new(&proxy) {
-                        builder = builder.proxy(proxy);
-                        break;
-                    }
-                }
-            }
-        }
+    if let Some(proxy) = Url::parse(source).ok().as_ref().and_then(configured_proxy) {
+        builder = builder.proxy(proxy);
     }
     builder.build()
 }

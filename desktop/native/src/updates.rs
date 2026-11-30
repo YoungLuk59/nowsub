@@ -6,8 +6,11 @@ use sha2::{Digest, Sha256};
 use std::{
     fs::{self, File},
     io::{Read, Write},
+    net::ToSocketAddrs,
     path::{Path, PathBuf},
     process::Command,
+    sync::mpsc,
+    thread,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 use url::Url;
@@ -124,16 +127,69 @@ fn compare(current: &str, feed: &[u8]) -> Result<Status> {
     }
 }
 
+fn request(
+    url: &Url,
+    redirects: u32,
+    timeout: Duration,
+    read_timeout: Duration,
+    header: (&'static str, &'static str),
+) -> Result<ureq::Response> {
+    let send = move |builder: ureq::AgentBuilder, url: &Url| {
+        builder
+            .try_proxy_from_env(false)
+            .redirects(redirects)
+            .timeout(timeout)
+            .timeout_connect(timeout.min(Duration::from_secs(10)))
+            .timeout_read(read_timeout)
+            .build()
+            .get(url.as_str())
+            .set(header.0, header.1)
+            .call()
+    };
+    let builder = ureq::AgentBuilder::new();
+    if let Some(proxy) = crate::download::configured_proxy(url) {
+        return Ok(send(builder.proxy(proxy), url)?);
+    }
+    let addresses = url.socket_addrs(|| None)?;
+    if addresses.len() <= 1 {
+        return Ok(send(builder, url)?);
+    }
+    let origin = format!("{}:{}", url.host_str().context("更新地址没有域名")?,
+        url.port_or_known_default().context("更新地址没有端口")?);
+    let (tx, rx) = mpsc::channel();
+    for address in addresses.into_iter().take(4) {
+        let tx = tx.clone();
+        let origin = origin.clone();
+        let url = url.clone();
+        thread::spawn(move || {
+            let agent = ureq::AgentBuilder::new().resolver(move |host: &str| {
+                if host == origin { Ok(vec![address]) } else { Ok(host.to_socket_addrs()?.collect()) }
+            });
+            let _ = tx.send(send(agent, &url));
+        });
+    }
+    drop(tx);
+    let mut failure = None;
+    for result in rx {
+        match result {
+            Ok(response) => return Ok(response),
+            Err(error) => {
+                if failure.is_none() || matches!(error, ureq::Error::Status(_, _)) {
+                    failure = Some(error);
+                }
+            }
+        }
+    }
+    Err(failure.context("没有可用的更新线路")?.into())
+}
+
 pub fn check(current: &str, feed: &str) -> Result<Status> {
-    let response = ureq::AgentBuilder::new()
-        .redirects(0)
-        .timeout(Duration::from_secs(5))
-        .build()
-        .get(feed)
-        .set("Accept", "application/json")
-        .call();
+    let response = request(&Url::parse(feed)?, 0, Duration::from_secs(8), Duration::from_secs(8),
+        ("Accept", "application/json"));
     let response = match response {
-        Err(ureq::Error::Status(404, _)) => return Ok(Status::Unpublished),
+        Err(error) if matches!(error.downcast_ref::<ureq::Error>(), Some(ureq::Error::Status(404, _))) => {
+            return Ok(Status::Unpublished);
+        }
         other => other?,
     };
     // 官网在版本清单部署前会把不存在的路径交给首页。
@@ -151,15 +207,8 @@ pub fn check(current: &str, feed: &str) -> Result<Status> {
 }
 
 pub fn download(release: &Release) -> Result<Installer> {
-    let response = ureq::AgentBuilder::new()
-        .redirects(4)
-        .timeout(Duration::from_secs(600))
-        .timeout_connect(Duration::from_secs(10))
-        .timeout_read(Duration::from_secs(25))
-        .build()
-        .get(release.url.as_str())
-        .set("Accept-Encoding", "identity")
-        .call()?;
+    let response = request(&release.url, 4, Duration::from_secs(600), Duration::from_secs(25),
+        ("Accept-Encoding", "identity"))?;
     ensure!(
         response.status() == 200 && Url::parse(response.get_url())?.scheme() == "https",
         "下载地址无效"
