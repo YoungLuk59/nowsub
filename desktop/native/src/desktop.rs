@@ -35,6 +35,42 @@ const FEEDBACK_GROUP: &str = "https://qm.qq.com/q/av1Rf8ddoA";
 const APACHE_LICENSE: &str = "https://www.apache.org/licenses/LICENSE-2.0";
 const THIRD_PARTY: &str = include_str!("../../../THIRD-PARTY.md");
 const CHANGELOG: &str = include_str!("../../../CHANGELOG.md");
+
+fn recent_release_changes(changelog: &str) -> Vec<&str> {
+    changelog
+        .split("\n## ")
+        .skip(1)
+        .find_map(|section| {
+            let mut lines = section.lines();
+            let heading = lines.next()?.trim_start_matches('v');
+            if !heading.starts_with(|c: char| c.is_ascii_digit()) {
+                return None;
+            }
+            let changes: Vec<_> = lines.filter_map(|line| line.strip_prefix("- ")).take(5).collect();
+            (!changes.is_empty()).then_some(changes)
+        })
+        .unwrap_or_default()
+}
+
+#[cfg(test)]
+#[test]
+fn recent_changes_skip_unreleased_and_empty_sections() {
+    let changelog = "# 更新记录
+
+## 未发布
+- 尚未发布
+
+## 1.2.4
+
+## 1.2.3
+- 当前版
+
+## 1.2.2
+- 旧版";
+    assert_eq!(recent_release_changes(changelog), ["当前版"]);
+    assert!(!recent_release_changes(CHANGELOG).is_empty());
+}
+
 const SPOUT_VIEW: i32 = 2;
 const DEFAULT_SPOUT_SIZE: (i32, i32) = (1000, 300);
 
@@ -1085,14 +1121,7 @@ fn app_main(args: &[String], paths: Paths, language: &str) -> Result<i32> {
         latest_update: None,
         update_release: None,
     };
-    let recent_changes: Vec<_> = CHANGELOG
-        .lines()
-        .skip_while(|line| !line.starts_with("## "))
-        .skip(1)
-        .take_while(|line| !line.starts_with("## "))
-        .filter_map(|line| line.strip_prefix("- "))
-        .take(5)
-        .collect();
+    let recent_changes = recent_release_changes(CHANGELOG);
     app.publish(
         json!({"type":"desktop","hostInput":host_input,"demo":demo,"version":VERSION,
         "api":public_endpoint(&app.endpoint).as_str(),"source":address(&app.endpoint,false),
