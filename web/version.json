@@ -1,9 +1,9 @@
 {
-  "version": "0.2.22",
+  "version": "0.2.23",
   "installer": {
-    "url": "https://nowsub-models.magiconch.com/releases/NowSub-v0.2.22-setup.exe",
-    "bytes": 44749545,
-    "sha256": "30d2b85ca390f5f542deb99748c791e9374ba01b0906123a95c92633a8649ad4",
-    "signature": "OY-9upQ0kVAwtQUBnSvKPMGM0tqBusqPORb5o_baL0QX1pdsxciBJ8Bzcgj0t2MRDm9LyTsS-x8YywARHsmvAA"
+    "url": "https://nowsub-models.magiconch.com/releases/NowSub-v0.2.23-setup.exe",
+    "bytes": 44716225,
+    "sha256": "56a9d1f341a30c9b8cc878a0163214dc0828da3322f3aad3ad457ea4047b722d",
+    "signature": "vKe1JMbCoMxOT532-3njWEfurnUWm1aS8k-a3McIemM98N2xAj2pgYwMOmLyCi0bRNMesMws9DWQwLoon2etDg"
   }
 }
