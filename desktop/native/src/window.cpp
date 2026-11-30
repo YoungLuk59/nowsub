@@ -17,6 +17,7 @@
 #include <cmath>
 #include <cstring>
 #include <cstdlib>
+#include <iterator>
 #include <memory>
 #include <set>
 #include <string>
@@ -72,11 +73,6 @@ void keep_caption_on_screen(HWND hwnd) {
     const LONG y = std::clamp(bounds.top, area.top, std::max(area.top, area.bottom - height));
     if (x != bounds.left || y != bounds.top)
         SetWindowPos(hwnd, nullptr, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
-}
-
-RECT settings_extent(UINT dpi, int width, int height) {
-    const int edge = MulDiv(SettingsEdge, dpi, 96);
-    return {0, 0, MulDiv(width, dpi, 96) + edge, MulDiv(height, dpi, 96) + edge};
 }
 
 LRESULT settings_hit_test(HWND hwnd, LPARAM point) {
@@ -172,9 +168,6 @@ struct View {
                 auto region = CreateRoundRectRgn(0, 0, rect.right + 1, rect.bottom + 1, diameter, diameter);
                 if (region && !SetWindowRgn(hwnd, region, TRUE)) DeleteObject(region);
             }
-            const int edge = MulDiv(SettingsEdge, dpi, 96);
-            rect.left += edge;
-            rect.bottom -= edge;
             InvalidateRect(hwnd, nullptr, FALSE);
         }
         if (controller && !IsRectEmpty(&rect)) controller->put_Bounds(rect);
@@ -368,9 +361,9 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpar
         return 0;
     case WM_GETMINMAXINFO:
         if (view->mode) {
-            const auto rect = settings_extent(GetDpiForWindow(hwnd), SettingsMinWidth, SettingsMinHeight);
+            const UINT dpi = GetDpiForWindow(hwnd);
             auto info = reinterpret_cast<MINMAXINFO*>(lparam);
-            info->ptMinTrackSize = {rect.right-rect.left, rect.bottom-rect.top};
+            info->ptMinTrackSize = {MulDiv(SettingsMinWidth, dpi, 96), MulDiv(SettingsMinHeight, dpi, 96)};
             return 0;
         }
         break;
@@ -458,6 +451,7 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpar
         if (resize_cursor(static_cast<UINT>(wparam))
             && (view->mode || (!view->locked && !view->through
                 && !(GetWindowLongPtrW(hwnd, GWL_STYLE) & WS_CAPTION)))) {
+            if (view->mode && !(GetAsyncKeyState(VK_LBUTTON) & 0x8000)) return 0;
             GetCursorPos(&view->pressed);
             GetWindowRect(hwnd, &view->initial_bounds);
             view->resize_edge = static_cast<UINT>(wparam);
@@ -492,16 +486,16 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpar
                 auto r = view->initial_bounds;
                 const UINT dpi = GetDpiForWindow(hwnd);
                 const UINT edge = view->resize_edge;
-                const auto min = view->mode ? settings_extent(dpi, SettingsMinWidth, SettingsMinHeight)
-                    : RECT{0, 0, MulDiv(220, dpi, 96), MulDiv(72, dpi, 96)};
+                const int min_width = MulDiv(view->mode ? SettingsMinWidth : 220, dpi, 96);
+                const int min_height = MulDiv(view->mode ? SettingsMinHeight : 72, dpi, 96);
                 if (edge == HTLEFT || edge == HTTOPLEFT || edge == HTBOTTOMLEFT)
-                    r.left = std::min<LONG>(r.left + dx, r.right - min.right);
+                    r.left = std::min<LONG>(r.left + dx, r.right - min_width);
                 if (edge == HTRIGHT || edge == HTTOPRIGHT || edge == HTBOTTOMRIGHT)
-                    r.right = std::max<LONG>(r.right + dx, r.left + min.right);
+                    r.right = std::max<LONG>(r.right + dx, r.left + min_width);
                 if (edge == HTTOP || edge == HTTOPLEFT || edge == HTTOPRIGHT)
-                    r.top = std::min<LONG>(r.top + dy, r.bottom - min.bottom);
+                    r.top = std::min<LONG>(r.top + dy, r.bottom - min_height);
                 if (edge == HTBOTTOM || edge == HTBOTTOMLEFT || edge == HTBOTTOMRIGHT)
-                    r.bottom = std::max<LONG>(r.bottom + dy, r.top + min.bottom);
+                    r.bottom = std::max<LONG>(r.bottom + dy, r.top + min_height);
                 SetWindowPos(hwnd, nullptr, r.left, r.top, r.right-r.left, r.bottom-r.top, SWP_NOZORDER | SWP_NOACTIVATE);
             } else if (abs(dx) >= GetSystemMetrics(SM_CXDRAG) || abs(dy) >= GetSystemMetrics(SM_CYDRAG)) {
                 ReleaseCapture();
@@ -647,8 +641,7 @@ void Host::open(View& view, bool active) {
         RECT anchor{};
         GetWindowRect(caption.hwnd, &anchor);
         const UINT dpi = GetDpiForWindow(caption.hwnd);
-        const auto extent = settings_extent(dpi, 860, 720);
-        const int width = extent.right-extent.left, height = extent.bottom-extent.top;
+        const int width = MulDiv(860, dpi, 96), height = MulDiv(720, dpi, 96);
         MONITORINFO monitor{sizeof(monitor)};
         GetMonitorInfoW(MonitorFromWindow(caption.hwnd, MONITOR_DEFAULTTONEAREST), &monitor);
         const auto work = monitor.rcWork;
@@ -947,13 +940,11 @@ void Host::spout_frame(LPCWSTR message) {
     spout.web->PostWebMessageAsJson(ack.c_str());
 }
 
-void center(HWND hwnd, int logical_width, int logical_height, bool settings = false) {
+void center(HWND hwnd, int logical_width, int logical_height) {
     RECT area{};
     SystemParametersInfoW(SPI_GETWORKAREA, 0, &area, 0);
     const UINT dpi = GetDpiForWindow(hwnd);
-    const auto extent = settings ? settings_extent(dpi, logical_width, logical_height)
-        : RECT{0, 0, MulDiv(logical_width, dpi, 96), MulDiv(logical_height, dpi, 96)};
-    const int width = extent.right-extent.left, height = extent.bottom-extent.top;
+    const int width = MulDiv(logical_width, dpi, 96), height = MulDiv(logical_height, dpi, 96);
     SetWindowPos(hwnd, nullptr, (area.left+area.right-width)/2, (area.top+area.bottom-height)/2,
         width, height, SWP_NOACTIVATE | SWP_NOZORDER);
 }
@@ -1038,7 +1029,7 @@ extern "C" int ns_run(void* app, const char* runtime, const char* state, bool st
         DragAcceptFiles(host.caption.hwnd, TRUE);
         DragAcceptFiles(host.settings.hwnd, TRUE);
         center(host.caption.hwnd, 900, 300);
-        center(host.settings.hwnd, 860, 720, true);
+        center(host.settings.hwnd, 860, 720);
         running = &host;
         host.spout.wanted = spout_enabled;
         wake_window.store(host.dispatch);
@@ -1205,8 +1196,19 @@ extern "C" void ns_window(int mode, int command, const char* text) {
     if (command == 0) PostMessageW(view.hwnd, WM_CLOSE, 0, 0);
     if (command == 1) running->open(running->settings, true);
     if (command == 2 && (GetKeyState(VK_LBUTTON) & 0x8000)) {
+        UINT hit = HTCAPTION;
+        if (mode == SettingsView && text && *text) {
+            const struct { const char* name; UINT hit; } edges[] = {
+                {"n", HTTOP}, {"s", HTBOTTOM}, {"w", HTLEFT}, {"e", HTRIGHT},
+                {"nw", HTTOPLEFT}, {"sw", HTBOTTOMLEFT}, {"se", HTBOTTOMRIGHT},
+            };
+            const auto edge = std::find_if(std::begin(edges), std::end(edges),
+                [text](const auto& item) { return std::strcmp(item.name, text) == 0; });
+            if (edge == std::end(edges)) return;
+            hit = edge->hit;
+        }
         POINT point{}; GetCursorPos(&point);
-        PostMessageW(view.hwnd, WM_NCLBUTTONDOWN, HTCAPTION, MAKELPARAM(point.x, point.y));
+        PostMessageW(view.hwnd, WM_NCLBUTTONDOWN, hit, MAKELPARAM(point.x, point.y));
     }
     if (command == 3) ShellExecuteW(view.hwnd, L"open", wide(text).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
     if (command == 5) PostMessageW(running->dispatch, ImportSkin, 0, 0);

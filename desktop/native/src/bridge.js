@@ -62,6 +62,6 @@
       subscribe: fn => subscribe(event => { if (event.type === "skins") fn(event.data); }),
     }),
     openApiDocs: () => call("openApiDocs"), hideWindow: () => call("hideWindow"),
-    showSettings: () => call("showSettings"), moveWindow: () => call("moveWindow")
+    showSettings: () => call("showSettings"), moveWindow: edge => call("moveWindow", edge)
   })});
 })();

@@ -725,7 +725,7 @@ impl App {
             "openApiDocs" => action(mode, 3, &address(&self.endpoint, true)),
             "hideWindow" => action(mode, 0, ""),
             "showSettings" => action(mode, 1, ""),
-            "moveWindow" => action(mode, 2, ""),
+            "moveWindow" => action(mode, 2, argument.as_str().unwrap_or_default()),
             _ => return Err(anyhow!("{}", self.text("unsupportedCommand"))),
         }
         Ok(Value::Null)

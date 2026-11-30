@@ -334,11 +334,12 @@ export function mountSettings(host) {
   document.querySelector('[data-action="docs"]').addEventListener('click', () => void call('openApiDocs'));
   document.querySelector('[data-action="hide"]').addEventListener('click', () => void call('hideWindow'));
   if (typeof host.moveWindow === 'function') {
+    settingsPane.querySelector('.settings-resize').hidden = false;
     document.querySelector('.settings').addEventListener('pointerdown', event => {
       if (event.button !== 0 || event.target.closest('button, a, input, select, textarea, label, summary, .input-device-menu, .skin-card:not([data-active]), [contenteditable]:not([contenteditable="false"])')) return;
       if (event.target === panel && event.offsetX >= panel.clientWidth) return;
       event.preventDefault();
-      void call('moveWindow');
+      void call('moveWindow', event.target.closest('.settings-resize [data-edge]')?.dataset.edge);
     });
   }
   return message => {
