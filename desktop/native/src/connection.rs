@@ -24,6 +24,7 @@ pub fn start(
     thread::spawn(move || {
         let mut desired = [json!({"type":"set_language","lang":language}), Value::Null];
         let mut selected_input = None;
+        let mut audcore_input = None;
         let mut style = Map::new();
         let mut list_inputs = false;
         let mut connection_failed = false;
@@ -45,17 +46,20 @@ pub fn start(
                     .cloned()
                     .chain(list_inputs.then(|| json!({"type":"get_inputs"})))
                     .chain(selected_input.iter().cloned())
+                    .chain(audcore_input.iter().cloned())
                     .chain((!style.is_empty()).then(|| json!({"type":"set_style","data":style})));
                 if initial
                     .into_iter()
                     .all(|item| socket.send(Message::Text(item.to_string())).is_ok())
                 {
+                    let mut saw_audcore = false;
                     'connected: while !shutdown.load(Ordering::Relaxed) {
                         for item in commands.try_iter().take(64) {
                             remember(
                                 &item,
                                 &mut desired,
                                 &mut selected_input,
+                                &mut audcore_input,
                                 &mut style,
                                 &mut list_inputs,
                             );
@@ -66,6 +70,15 @@ pub fn start(
                         match socket.read() {
                             Ok(Message::Text(text)) if text.len() <= 65536 => {
                                 if let Ok(value) = serde_json::from_str(&text) {
+                                    let value: Value = value;
+                                    if value["type"] == "inputs" {
+                                        if value["locked"] == true {
+                                            saw_audcore = true;
+                                        } else if saw_audcore && value["locked"] == false {
+                                            audcore_input = None;
+                                            saw_audcore = false;
+                                        }
+                                    }
                                     notify(value);
                                 }
                             }
@@ -93,6 +106,7 @@ pub fn start(
                     &command,
                     &mut desired,
                     &mut selected_input,
+                    &mut audcore_input,
                     &mut style,
                     &mut list_inputs,
                 );
@@ -102,6 +116,7 @@ pub fn start(
                     &item,
                     &mut desired,
                     &mut selected_input,
+                    &mut audcore_input,
                     &mut style,
                     &mut list_inputs,
                 );
@@ -114,13 +129,20 @@ fn remember(
     item: &Value,
     desired: &mut [Value; 2],
     input: &mut Option<Value>,
+    audcore: &mut Option<Value>,
     style: &mut Map<String, Value>,
     list: &mut bool,
 ) {
     match item["type"].as_str() {
         Some("set_language") => desired[0] = item.clone(),
         Some("set_translation") => desired[1] = item.clone(),
-        Some("set_input") => *input = Some(item.clone()),
+        Some("set_input" | "lock_audcore_input") => {
+            if item["id"].as_str().and_then(|id| id.strip_prefix("aud-io:")).is_some_and(nowsub_core::audcore_source) {
+                *audcore = Some(item.clone());
+            } else if item["type"] == "set_input" && audcore.is_none() {
+                *input = Some(item.clone());
+            }
+        }
         Some("get_inputs") => *list = true,
         Some("set_style") => {
             if let Some(data) = item["data"].as_object() {

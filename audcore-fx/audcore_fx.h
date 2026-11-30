@@ -93,6 +93,11 @@ AUDCORE_FX_EXPORT const char *audcore_fx_get_definition(uint32_t version, uint32
    int audcore_fx_rack_action(void *instance, const char *command);
    int audcore_fx_rack_capture(void *instance, float *progress); */
 
+/* Optional external editor, called on the host control thread instead of
+   creating a host window. Return NULL on success, otherwise an immutable UTF-8
+   error message owned by the module.
+   const char *audcore_fx_rack_open_external(void *instance); */
+
 #ifdef __cplusplus
 }
 #endif

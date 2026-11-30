@@ -10,6 +10,33 @@ export function mountSettings(host) {
   const named = (key, fallback, name) => t(key, fallback).replace('{name}', () => name);
   const inputRow = document.querySelector('#input-row');
   const inputDevices = mountInputDevices(inputRow, t, call);
+  const hostEffects = document.querySelector('.host-effect-inputs');
+  const effectFiles = [...hostEffects.querySelectorAll('[data-effect-file]')];
+  const dragEffect = effectFiles[0];
+  let effectPress;
+  let effectDragged = false;
+  dragEffect.addEventListener('pointerdown', event => {
+    if (event.button !== 0 || event.pointerType !== 'mouse') return;
+    effectPress = { x: event.clientX, y: event.clientY };
+    effectDragged = false;
+    dragEffect.setPointerCapture(event.pointerId);
+  });
+  dragEffect.addEventListener('pointermove', event => {
+    if (!effectPress || !(event.buttons & 1) ||
+        Math.hypot(event.clientX - effectPress.x, event.clientY - effectPress.y) < 5) return;
+    effectPress = undefined;
+    effectDragged = true;
+    void call('dragHostEffect');
+  });
+  for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+    dragEffect.addEventListener(event, () => { effectPress = undefined; });
+  }
+  for (const button of effectFiles) {
+    button.addEventListener('click', event => {
+      if (button === dragEffect && effectDragged && event.detail) return;
+      void call('openHostEffect', button.dataset.effectFile);
+    });
+  }
   const languages = document.querySelector('#languages');
   const languageMenu = languages.querySelector('select');
   const languageTabs = [...languages.querySelectorAll('input[name="language"]')];
@@ -361,6 +388,8 @@ export function mountSettings(host) {
           }));
         }
         inputRow.hidden = Boolean(item.hostInput);
+        for (const button of effectFiles) button.disabled = !item.hostEffects?.[button.dataset.effectFile];
+        hostEffects.querySelector('p').hidden = effectFiles.every(button => !button.disabled);
         if (!item.hostInput && !item.demo && !readInputs) {
           readInputs = true;
           void call('getInputs');
@@ -396,6 +425,9 @@ export function mountSettings(host) {
         break;
       case 'inputs':
         inputDevices.update(item);
+        break;
+      case 'settingsPage':
+        if (item.page === 'general') navigation.querySelector('[data-page="general"]').click();
         break;
       case 'translationModules':
         if (Array.isArray(payload)) {

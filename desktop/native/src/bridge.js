@@ -40,6 +40,7 @@
     subscribe, getState: () => call("getState"), getFonts: () => call("getFonts"),
     setStyle: value => call("setStyle", value), setLanguage: value => call("setLanguage", value),
     getInputs: () => call("getInputs"), setInput: value => call("setInput", value),
+    openHostEffect: kind => call("openHostEffect", kind), dragHostEffect: () => call("dragHostEffect"),
     setTranslation: value => call("setTranslation", value), copySource: () => call("copySource"),
     selectTranslation: direction => call("selectTranslation", direction),
     installTranslation: direction => call("installTranslation", direction),

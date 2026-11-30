@@ -392,18 +392,20 @@ fn service_client(
                                 (
                                     Command::Input(InputRequest {
                                         selection: None,
+                                        lock: false,
                                         reply,
                                     }),
                                     "inputs",
                                 )
                             }
-                            Some("set_input") => {
+                            Some("set_input" | "lock_audcore_input") => {
                                 let Some(id) = message["id"].as_str() else {
                                     continue;
                                 };
                                 (
                                     Command::Input(InputRequest {
                                         selection: Some(id.into()),
+                                        lock: message["type"] == "lock_audcore_input",
                                         reply,
                                     }),
                                     "inputs",

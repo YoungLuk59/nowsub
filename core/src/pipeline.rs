@@ -229,26 +229,28 @@ pub fn run(
         if watch.as_ref().is_some_and(|watch| watch.take_changed()) {
             inputs_changed |= inputs.refresh_shared(aud_io.as_ref());
         }
-        if inputs_changed && ws.send_inputs(inputs.snapshot(&input, None)) {
-            inputs_changed = false;
-        }
+        let mut input_reset = inputs.restore_unlocked(&source, aud_io.as_ref(), &mut input);
 
         if let Some(request) = commands.as_ref().and_then(|queue| queue.try_recv().ok()) {
             match request {
                 Command::Input(request) => {
-                    if inputs.apply(request, &source, aud_io.as_ref(), &mut input, choice_state.as_deref()) {
-                        inputs_changed = true;
-                        input_sample_rate = 0;
-                        buffer.clear();
-                        offset = 0;
-                        speech_started = false;
-                        vad.reset();
-                    }
+                    input_reset |= inputs.apply(request, &source, aud_io.as_ref(), &mut input, choice_state.as_deref());
                 }
                 Command::Translation(request) => {
                     request.apply(&mut translator, &mut translation_target, load_translator)
                 }
             }
+        }
+        if input_reset {
+            inputs_changed = true;
+            input_sample_rate = 0;
+            buffer.clear();
+            offset = 0;
+            speech_started = false;
+            vad.reset();
+        }
+        if inputs_changed && ws.send_inputs(inputs.snapshot(&input, None)) {
+            inputs_changed = false;
         }
         let Some(stream) = input.as_ref() else {
             std::thread::sleep(input_wait);

@@ -1,13 +1,27 @@
 use crate::audio::{AudioStream, InputModule};
 use nowsub_state::log;
 use serde_json::{json, Value};
-use std::{path::Path, sync::mpsc::SyncSender};
+use std::{path::Path, sync::mpsc::SyncSender, time::{Duration, Instant}};
 
 const PREFERENCE: &str = "voice-input";
 
+pub fn audcore_source(name: &str) -> bool {
+    name.strip_prefix("nowsub-fx-v").or_else(|| name.strip_prefix("nowsub-vst3-v")).is_some_and(|suffix| {
+        name.len() <= 64 && suffix.split('-').count() == 6
+            && suffix.split('-').all(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit()))
+    })
+}
+
 pub struct Request {
     pub selection: Option<String>,
+    pub lock: bool,
     pub reply: SyncSender<Value>,
+}
+
+struct Lock {
+    previous: String,
+    seen: bool,
+    expires: Instant,
 }
 
 #[derive(Default)]
@@ -15,6 +29,7 @@ pub struct Inputs {
     devices: Vec<(String, String)>,
     shared: Vec<(String, String)>,
     active_shared: Option<String>,
+    lock: Option<Lock>,
     revision: u64,
 }
 
@@ -81,6 +96,23 @@ impl Inputs {
                 self.refresh_shared(aud_io);
                 result
             }
+            Some(id) if id.strip_prefix("aud-io:").is_some_and(audcore_source) => {
+                if self.lock.is_some() && self.active_shared.as_deref() == id.strip_prefix("aud-io:") {
+                    Ok(())
+                } else {
+                    let previous = self.lock.as_ref().map(|lock| lock.previous.clone())
+                        .or_else(|| self.active_shared.as_ref().map(|id| format!("aud-io:{id}")))
+                        .or_else(|| input.as_ref().map(|stream| stream.selector.clone()))
+                        .unwrap_or_else(|| "default".into());
+                    self.open(id, source, aud_io).map(|stream| {
+                        self.lock = Some(Lock { previous, seen: false, expires: Instant::now() + Duration::from_secs(5) });
+                        *input = Some(stream);
+                        changed = true;
+                    })
+                }
+            }
+            Some(_) if request.lock => Err(anyhow::anyhow!("无效的声核效果器音源")),
+            Some(_) if self.lock.is_some() => Err(anyhow::anyhow!("当前输入已锁定到声核效果器")),
             Some(id)
                 if id == "default"
                     || id.starts_with("aud-io:")
@@ -139,6 +171,31 @@ impl Inputs {
         true
     }
 
+    pub fn restore_unlocked<'a>(
+        &mut self,
+        source: &'a InputModule,
+        aud_io: Option<&'a InputModule>,
+        input: &mut Option<AudioStream<'a>>,
+    ) -> bool {
+        let Some(lock) = self.lock.as_mut() else { return false };
+        let available = self.active_shared.as_ref().is_some_and(|selected| self.shared.iter().any(|(id, _)| id == selected));
+        if available {
+            lock.seen = true;
+            return false;
+        }
+        if !lock.seen && Instant::now() < lock.expires {
+            return false;
+        }
+        let previous = self.lock.take().unwrap().previous;
+        self.active_shared = None;
+        if let Ok(devices) = source.list() {
+            self.devices = devices;
+        }
+        let previous = find_device(&previous, &self.devices).unwrap_or(&previous).to_owned();
+        *input = self.open(&previous, source, aud_io).or_else(|_| self.open("default", source, aud_io)).ok();
+        true
+    }
+
     pub fn snapshot(&mut self, input: &Option<AudioStream<'_>>, error: Option<String>) -> Value {
         self.revision += 1;
         let active = self
@@ -167,7 +224,7 @@ impl Inputs {
             .chain(self.active_shared.iter().filter(|id| !self.shared.iter().any(|(key, _)| key == *id))
                 .map(|id| json!({"id":format!("aud-io:{id}"),"name":format!("Aud-IO · {id}（等待音源）")})))
             .collect::<Vec<_>>();
-        json!({"type":"inputs","selectable":true,"devices":devices,"active":active,"error":error,"revision":self.revision})
+        json!({"type":"inputs","selectable":self.lock.is_none(),"locked":self.lock.is_some(),"devices":devices,"active":active,"error":error,"revision":self.revision})
     }
 }
 

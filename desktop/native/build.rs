@@ -80,7 +80,7 @@ fn main() {
     println!("cargo:rustc-link-lib=static=WebView2LoaderStatic");
     for library in [
         "advapi32", "comctl32", "comdlg32", "d3d11", "dcomp", "dwmapi", "dxgi", "gdi32", "ole32",
-        "shell32", "shlwapi", "user32", "version", "winmm",
+        "shell32", "shlwapi", "user32", "uuid", "version", "winmm",
     ] {
         println!("cargo:rustc-link-lib={library}");
     }

@@ -212,6 +212,33 @@ impl App {
     fn command(&self, value: Value) {
         let _ = self.connection.send(value);
     }
+    fn use_audcore_input(&mut self, source: &str) -> bool {
+        if !self.local || self.host_input || !nowsub_core::audcore_source(source) {
+            return false;
+        }
+        self.command(json!({"type":"lock_audcore_input","id":format!("aud-io:{source}")}));
+        self.publish(json!({"type":"settingsPage","page":"general"}));
+        true
+    }
+    fn host_effect(&self, kind: &str) -> Option<std::path::PathBuf> {
+        let extension = match kind {
+            "fx" => ".fx.audcore",
+            "vst3" => ".vst3",
+            _ => return None,
+        };
+        fs::read_dir(self.paths.runtime.join("effects")).ok()?
+            .filter_map(|entry| {
+                let entry = entry.ok()?;
+                if !entry.file_type().ok()?.is_file() { return None; }
+                let name = entry.file_name();
+                let version = name.to_str()?.strip_prefix("NowSub-v")?.strip_suffix(extension)?;
+                let mut parts = version.split('.');
+                let version = [parts.next()?.parse::<u32>().ok()?, parts.next()?.parse().ok()?, parts.next()?.parse().ok()?];
+                parts.next().is_none().then(|| (version, entry.path()))
+            })
+            .max_by_key(|(version, _)| *version)
+            .map(|(_, path)| path)
+    }
     fn publish_skins(&mut self, apply: bool) {
         self.publish(json!({"type":"skins","data":self.skins.snapshot(&self.locale)}));
         if apply {
@@ -632,6 +659,16 @@ impl App {
                 let file = self.skins.package_path(id).context(self.text("unavailableSkinFile"))?;
                 ensure!(reveal_file(file), "{}", self.text("unavailableSkinFile"));
             }
+            "openHostEffect" if mode == 1 => {
+                let file = argument.as_str().and_then(|kind| self.host_effect(kind))
+                    .context(self.text("unavailableHostEffect"))?;
+                ensure!(reveal_file(&file), "{}", self.text("unavailableHostEffect"));
+            }
+            "dragHostEffect" if mode == 1 => {
+                let file = self.host_effect("fx").context(self.text("unavailableHostEffect"))?;
+                let path = file.to_str().context(self.text("unavailableHostEffect"))?;
+                action(mode, 7, path);
+            }
             "openSkinLink" => {
                 let url = self
                     .skins
@@ -983,6 +1020,8 @@ fn app_main(args: &[String], paths: Paths, language: &str) -> Result<i32> {
     let host_input = args.iter().any(|arg| arg == "--host-input");
     let local = !demo && ws.is_none();
     let pcm = option(args, "--pcm-shared")?.map(str::to_owned);
+    let audcore_input = option(args, "--audcore-input")?;
+    ensure!(audcore_input.is_none_or(nowsub_core::audcore_source), "无效的声核效果器音源");
     let standalone = !demo && !host_input;
     log::info("desktop", format_args!("mode local={local} host_input={host_input} demo={demo}"));
     let (commands, recv) = mpsc::channel();
@@ -1057,6 +1096,7 @@ fn app_main(args: &[String], paths: Paths, language: &str) -> Result<i32> {
     app.publish(
         json!({"type":"desktop","hostInput":host_input,"demo":demo,"version":VERSION,
         "api":public_endpoint(&app.endpoint).as_str(),"source":address(&app.endpoint,false),
+        "hostEffects":{"fx":app.host_effect("fx").is_some(),"vst3":app.host_effect("vst3").is_some()},
         "bilibili":BILIBILI, "repository":REPOSITORY, "lab":LAB, "updateHistory":UPDATE_HISTORY,
         "recentChanges":recent_changes}),
     );
@@ -1086,6 +1126,9 @@ fn app_main(args: &[String], paths: Paths, language: &str) -> Result<i32> {
         if local {
             app.start_core(false);
         }
+        if let Some(source) = audcore_input {
+            app.use_audcore_input(source);
+        }
     }
     let runtime = CString::new(app.paths.runtime.to_string_lossy().as_bytes())?;
     let state = CString::new(app.paths.state.to_string_lossy().as_bytes())?;
@@ -1096,7 +1139,7 @@ fn app_main(args: &[String], paths: Paths, language: &str) -> Result<i32> {
             state.as_ptr(),
             standalone,
             local,
-            args.iter().any(|arg| arg == "--show-settings"),
+            audcore_input.is_some() || args.iter().any(|arg| arg == "--show-settings"),
             spout_enabled,
             spout_width,
             spout_height,
@@ -1382,6 +1425,11 @@ unsafe extern "C" fn ns_restart(app: *mut c_void) {
         app.status_text("serviceRestarting");
         app.start_core(true);
     }
+}
+
+#[no_mangle]
+unsafe extern "C" fn ns_audcore_input(app: *mut c_void, source: *const c_char) -> bool {
+    CStr::from_ptr(source).to_str().is_ok_and(|source| (&mut *app.cast::<App>()).use_audcore_input(source))
 }
 
 #[no_mangle]

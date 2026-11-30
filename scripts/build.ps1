@@ -1,5 +1,6 @@
 param([switch]$Fx, [switch]$Volcengine, [switch]$Test, [string]$Models, [string]$TargetDirectory,
-    [string]$RuntimeDirectory, [string]$ZhJaRuntime, [string]$JaZhRuntime, [string]$TranslationSources)
+    [string]$RuntimeDirectory, [string]$ZhJaRuntime, [string]$JaZhRuntime, [string]$TranslationSources,
+    [string]$Vst3Framework)
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
@@ -85,13 +86,32 @@ try {
         if ($testProcess.ExitCode) { throw 'Desktop self-test failed' }
     }
 
-    if ($Fx) {
+    if ($Fx -or $Vst3Framework) {
         $fxBuild = Join-Path $build 'audcore-fx'
-        & cmake -S audcore-fx -B $fxBuild -A x64
+        $framework = if ($Vst3Framework) { (Resolve-Path -LiteralPath $Vst3Framework).Path } else { '' }
+        & cmake -S audcore-fx -B $fxBuild -A x64 "-DNOWSUB_VST3_FRAMEWORK=$framework"
         if ($LASTEXITCODE) { throw 'FX configuration failed' }
-        & cmake --build $fxBuild --config Release --parallel 1 --target NowSubFx
-        if ($LASTEXITCODE) { throw 'FX build failed' }
-        Copy-Item -LiteralPath (Get-ChildItem (Join-Path $fxBuild 'Release') -Filter '*.fx.audcore').FullName -Destination (Join-Path $root 'dist')
+        $targets = @('NowSubFx')
+        $suffixes = @('fx.audcore')
+        if ($framework) {
+            $targets += 'NowSubVst3'
+            $suffixes += 'vst3'
+        }
+        & cmake --build $fxBuild --config Release --parallel 1 --target @targets
+        if ($LASTEXITCODE) { throw 'Host effect build failed' }
+        $source = Get-Content -LiteralPath (Join-Path $root 'audcore-fx/CMakeLists.txt') -Raw
+        if ($source -notmatch 'project\(NowSubAudcoreFX VERSION (\d+\.\d+\.\d+) ') { throw 'Host effect version missing' }
+        $effectVersion = $Matches[1]
+        $effects = Join-Path $runtime 'effects'
+        New-Item -ItemType Directory -Force -Path $effects | Out-Null
+        foreach ($suffix in $suffixes) {
+            $file = Join-Path $fxBuild "Release/NowSub-v$effectVersion.$suffix"
+            Copy-Item -LiteralPath $file -Destination $effects
+            Copy-Item -LiteralPath $file -Destination (Join-Path $root 'dist')
+        }
+        if ($framework) {
+            Copy-Item -LiteralPath (Join-Path $framework 'sdk/LICENSE.txt') -Destination (Join-Path $effects 'steinberg-vst3-license.txt')
+        }
     }
 
     if ($Volcengine) {

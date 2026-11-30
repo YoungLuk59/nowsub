@@ -23,9 +23,12 @@ export function mountInputDevices(row, t, call) {
   const currentDetail = row.querySelector('#input-device-detail');
   const menu = row.querySelector('#input-device-menu');
   const options = menu.querySelector('.input-device-options');
+  const lockedInput = row.querySelector('.input-device-locked');
+  const lockedDetail = lockedInput.querySelector('small');
   const isOpen = () => menu.matches(':popover-open');
   let devices = [];
   let active;
+  let locked = false;
   let placeholder = 'readingDevices';
 
   function labels(entry) {
@@ -35,6 +38,8 @@ export function mountInputDevices(row, t, call) {
       const source = entry.id.slice('aud-io:'.length);
       const title = name.replace(/^Aud-IO · /, '');
       const suffix = ` (${source})`;
+      const effect = effectLabel(entry.id);
+      if (effect) return [title.endsWith(suffix) ? title.slice(0, -suffix.length) : t('effectInput', '效果器输入'), effect];
       return title.endsWith(suffix)
         ? [title.slice(0, -suffix.length), `Aud-IO · ${source}`]
         : [title, 'Aud-IO'];
@@ -43,6 +48,13 @@ export function mountInputDevices(row, t, call) {
     if (!entry.id.startsWith('loopback:')) return [title, detail];
     const loopback = t('outputLoopback', '输出回环');
     return [title, detail ? `${loopback} · ${detail}` : loopback];
+  }
+
+  function effectLabel(id) {
+    const version = /^aud-io:nowsub-(fx|vst3)-v(\d+)-(\d+)-(\d+)-\d+-\d+-\d+$/.exec(id ?? '');
+    if (!version) return '';
+    const label = version[1] === 'vst3' ? t('vst3Subtitle', 'VST3 · 实时字幕') : t('audcoreSubtitle', '声核 · 实时字幕');
+    return `${label} v.${version.slice(2).join('.')}`;
   }
 
   function setText(name, detail, [title, subtitle]) {
@@ -74,6 +86,9 @@ export function mountInputDevices(row, t, call) {
   }
 
   function renderTrigger() {
+    trigger.hidden = locked;
+    lockedInput.hidden = !locked;
+    lockedDetail.textContent = locked ? effectLabel(active?.id) : '';
     const entry = active ?? devices[0];
     if (entry) {
       currentName.removeAttribute('data-i18n');
@@ -134,10 +149,11 @@ export function mountInputDevices(row, t, call) {
     update(item) {
       const next = Array.isArray(item.devices) ? item.devices.filter(entry => typeof entry?.id === 'string') : [];
       if (item.error && !next.length && devices.length) return;
-      devices = item.selectable === false ? [] : next;
+      locked = item.locked === true;
+      devices = item.selectable === false && !locked ? [] : next;
       active = devices.find(entry => entry.id === item.active)
         ?? devices.find(entry => entry.name != null && !entry.id.startsWith('loopback:') && entry.name === item.active);
-      trigger.disabled = !devices.length;
+      trigger.disabled = locked || !devices.length;
       placeholder = item.error ? 'deviceError' : 'upstreamAudio';
       renderTrigger();
       if (trigger.disabled) close();

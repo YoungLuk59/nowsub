@@ -27,7 +27,11 @@ pwsh -File scripts/build.ps1 -Fx -Volcengine -Models '模型目录'
 
 NowSub 默认关闭 Spout2 输出。使用时在「额外输出」开启，可在这里设置并保存输出宽高，默认 1000 × 300。安装 OBS 的 [Spout2 插件](https://github.com/Off-World-Live/obs-spout2-plugin) 后，在 OBS 添加「Spout2 Capture」，选择设置页显示的发送端（通常为 `NowSub`），混合模式选「Premultiplied Alpha」可保留透明背景。Spout2 使用独立的字幕页渲染，隐藏浮窗后仍可继续输出。网页源的推荐尺寸为 1000 × 300。
 
-声核 FX 默认从 `%LOCALAPPDATA%\NowSub\runtime` 查找安装版。也可以在启动声核前用 `NOWSUB_HOME` 指定便携版所在目录。将 `dist/NowSub-v0.1.6.fx.audcore` 加入声核通道，再点「打开实时字幕」。FX 原样传递宿主音频。
+将 `NowSub-v0.1.7.fx.audcore` 加到声核的目标通道。双击「实时字幕」打开 NowSub 的「语音识别」页，NowSub 会锁定该插入点。旁通会保留锁定，效果器离线或被移除时恢复之前的输入。FX 原样传递宿主音频，也可以从 NowSub 的「人声输入」选择在线的字幕插入点。
+
+此功能需要 NowSub 0.2.20 或更新版本，以及支持打开外部效果器界面的声核。FX 优先连接已打开的 NowSub，未运行时查找默认安装目录 `%LOCALAPPDATA%\NowSub\runtime`。便携版可以先启动，也可在声核启动前通过 `NOWSUB_HOME` 指定所在目录。
+
+VST3 版也可以作为 NowSub 输入，打开插件界面时进入同一设置页。声核直接打开 NowSub。其他 Windows VST3 宿主可能保留自己的插件窗口，其中只显示打开结果。使用 `scripts/build.ps1 -Fx -Vst3Framework <包含 Interfaces.cpp 和 sdk 的目录>` 构建后打包，可从「语音识别」页的「宿主效果器输入」拖入声核版或查看 VST3 文件。
 
 在「实时翻译」页分别安装所需方向，可同时启用中→英、英→中、中→日、日→中、粤→普通话。程序按识别语言匹配已启用的方向。部署本机翻译运行组件和配置模型下载镜像的方法见[本地模型](docs/models.md)。字幕组件可导入带版本号的 [.skin.nowsub 皮肤](docs/skins.md)。
 

@@ -9,6 +9,7 @@
 #include <dwmapi.h>
 #include <commdlg.h>
 #include <shellapi.h>
+#include <shlobj.h>
 #include <shlwapi.h>
 #include <wrl.h>
 #include <WebView2.h>
@@ -32,6 +33,7 @@ extern "C" void ns_message(void*, int, const char*);
 extern "C" void ns_drain(void*);
 extern "C" void ns_restart(void*);
 extern "C" bool ns_import(void*, const char*, bool);
+extern "C" bool ns_audcore_input(void*, const char*);
 extern "C" void ns_editing(void*, bool, bool);
 extern "C" void ns_spout_status(void*, const char*, bool);
 extern "C" void ns_log_webview_failure(int, unsigned);
@@ -43,6 +45,7 @@ extern "C" const unsigned char* ns_asset(void*, const char*, size_t*);
 namespace {
 constexpr UINT Wake = WM_APP + 1, Tray = WM_APP + 2, ImportSkin = WM_APP + 3, Editing = WM_APP + 4, RestartCore = WM_APP + 5;
 constexpr UINT SpoutStatus = WM_APP + 6;
+constexpr UINT DragEffect = WM_APP + 7;
 constexpr UINT_PTR SpoutStartup = 1;
 constexpr int SettingsView = 1, SpoutView = 2;
 constexpr wchar_t SpoutFramePrefix[] = L"\"NowSub.SpoutFrame:";
@@ -52,6 +55,7 @@ std::atomic<HWND> wake_window;
 constexpr UINT ZOrderOnly = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
 constexpr UINT FirstDynamicMenuItem = 16;
 constexpr ULONG_PTR SkinImportMessage = 0x4e53534b;
+constexpr ULONG_PTR AudcoreInputMessage = 0x4e534658;
 
 void set_topmost(HWND hwnd, bool enabled) {
     const bool topmost = (GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
@@ -199,6 +203,7 @@ struct Host {
     HWND dispatch{};
     bool standalone{}, owns_service{}, exiting{}, hovering_caption{}, settings_positioned{};
     std::wstring runtime, state, profile;
+    std::wstring effect_to_drag;
     View caption, settings, spout;
     std::unique_ptr<SpoutOutput> spout_sender;
     ComPtr<ICoreWebView2SharedBuffer> spout_buffer;
@@ -274,6 +279,16 @@ bool import_dropped_files(Host& host, HDROP drop) {
     }
     return imported;
 }
+
+class EffectDropSource final : public Microsoft::WRL::RuntimeClass<
+    Microsoft::WRL::RuntimeClassFlags<Microsoft::WRL::ClassicCom>, IDropSource> {
+public:
+    HRESULT STDMETHODCALLTYPE QueryContinueDrag(BOOL escape, DWORD keys) override {
+        if (escape) return DRAGDROP_S_CANCEL;
+        return keys & MK_LBUTTON ? S_OK : DRAGDROP_S_DROP;
+    }
+    HRESULT STDMETHODCALLTYPE GiveFeedback(DWORD) override { return DRAGDROP_S_USEDEFAULTCURSORS; }
+};
 
 class FileDropTarget final : public Microsoft::WRL::RuntimeClass<
     Microsoft::WRL::RuntimeClassFlags<Microsoft::WRL::ClassicCom>, IDropTarget> {
@@ -555,12 +570,34 @@ LRESULT CALLBACK dispatch_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lp
     case RestartCore:
         if (host->owns_service) ns_restart(host->app);
         return 0;
+    case DragEffect: {
+        std::wstring file;
+        file.swap(host->effect_to_drag);
+        if (host->exiting || file.empty() || !(GetAsyncKeyState(VK_LBUTTON) & 0x8000)) return 0;
+        ComPtr<IShellItem> item;
+        ComPtr<IDataObject> data;
+        if (FAILED(SHCreateItemFromParsingName(file.c_str(), nullptr, IID_PPV_ARGS(&item))) ||
+            FAILED(item->BindToHandler(nullptr, BHID_DataObject, IID_PPV_ARGS(&data)))) return 0;
+        const auto source = Microsoft::WRL::Make<EffectDropSource>();
+        if (!source) return 0;
+        if (GetCapture() == host->settings.hwnd) ReleaseCapture();
+        DWORD effect{};
+        DoDragDrop(data.Get(), source.Get(), DROPEFFECT_COPY, &effect);
+        return 0;
+    }
     case WM_COPYDATA: {
         const auto data = reinterpret_cast<const COPYDATASTRUCT*>(lparam);
-        if (!data || data->dwData != SkinImportMessage || !data->lpData ||
+        if (!data || !data->lpData ||
             data->cbData < 2 || data->cbData > 65536) return FALSE;
         const auto path = static_cast<const char*>(data->lpData);
         if (path[data->cbData - 1] != '\0') return FALSE;
+        if (data->dwData == AudcoreInputMessage) {
+            if (host->exiting || data->cbData > 65 || strlen(path) + 1 != data->cbData ||
+                !ns_audcore_input(host->app, path)) return FALSE;
+            host->open(host->settings, true);
+            return TRUE;
+        }
+        if (data->dwData != SkinImportMessage) return FALSE;
         ns_import(host->app, path, false);
         return TRUE;
     }
@@ -1214,6 +1251,10 @@ extern "C" void ns_window(int mode, int command, const char* text) {
     if (command == 5) PostMessageW(running->dispatch, ImportSkin, 0, 0);
     if (command == 6 && running->caption.wanted)
         SetWindowPos(running->caption.hwnd, HWND_TOP, 0, 0, 0, 0, ZOrderOnly);
+    if (command == 7 && text && *text && running->effect_to_drag.empty()) {
+        running->effect_to_drag = wide(text);
+        PostMessageW(running->dispatch, DragEffect, 0, 0);
+    }
 }
 
 extern "C" bool ns_copy_source(int mode, const char* text) {

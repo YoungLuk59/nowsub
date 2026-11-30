@@ -38,6 +38,22 @@ foreach ($file in Get-ChildItem -LiteralPath (Join-Path $RuntimeDirectory 'modul
 if ($files.Contains('modules/aud-io.in.nowsub')) {
     $files['licenses/aud-io.txt'] = Join-Path $root 'inputs/aud-io/vendor/LICENSE'
 }
+$effects = Join-Path $RuntimeDirectory 'effects'
+if (Test-Path -LiteralPath $effects -PathType Container) {
+    $effectFiles = Get-ChildItem -LiteralPath $effects -File
+    foreach ($suffix in 'fx.audcore', 'vst3') {
+        $pattern = '^NowSub-v(\d+\.\d+\.\d+)\.' + [regex]::Escape($suffix) + '$'
+        $file = $effectFiles | Where-Object Name -Match $pattern |
+            Sort-Object { [version]([regex]::Match($_.Name, $pattern).Groups[1].Value) } -Descending |
+            Select-Object -First 1
+        if (!$file) { continue }
+        $files["effects/$($file.Name)"] = $file.FullName
+        $files['licenses/aud-io.txt'] = Join-Path $root 'inputs/aud-io/vendor/LICENSE'
+        if ($suffix -eq 'vst3') {
+            $files['licenses/steinberg-vst3.txt'] = Join-Path $effects 'steinberg-vst3-license.txt'
+        }
+    }
+}
 foreach ($file in @('onnxruntime.dll', 'onnxruntime_providers_shared.dll')) {
     foreach ($relative in @($file, ('modules/' + $file))) {
         $source = Join-Path $RuntimeDirectory $relative

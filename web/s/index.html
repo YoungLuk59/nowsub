@@ -46,6 +46,10 @@
             <button type="button" id="input-device" aria-labelledby="input-device-label input-device-name input-device-detail" aria-expanded="false" aria-controls="input-device-menu" disabled>
               <span class="input-device-text"><span id="input-device-name" data-i18n="readingDevices">读取设备中…</span><small id="input-device-detail" hidden></small></span>
             </button>
+            <div class="input-device-locked" hidden>
+              <span class="input-device-text"><span data-i18n="effectInput">效果器输入</span><small></small></span>
+              <span class="input-device-motion" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+            </div>
             <div id="input-device-menu" class="settings-popover input-device-menu" popover>
               <div class="input-device-options" role="radiogroup" aria-labelledby="input-device-label"></div>
             </div>
@@ -64,6 +68,22 @@
               <select class="settings-tab-menu" id="language-menu" aria-labelledby="language-label"></select>
             </div>
           </div>
+          <section class="host-effect-inputs" aria-labelledby="host-effect-inputs-title">
+            <h2 id="host-effect-inputs-title" data-i18n="hostEffectInputs">宿主效果器输入</h2>
+            <div class="host-effect-cards">
+              <button type="button" data-effect-file="fx" data-i18n-title="openHostEffectFile" title="查看效果器文件" disabled>
+                <strong>.fx.audcore</strong>
+                <span data-i18n="hostEffectDrag">拖放我到声核人声效果链</span>
+                <small data-i18n="hostEffectUltraLowLatency">即可超低延迟输入声音</small>
+              </button>
+              <button type="button" data-effect-file="vst3" data-i18n-title="openHostEffectFile" title="查看效果器文件" disabled>
+                <strong>.VST3</strong>
+                <span data-i18n="hostEffectAddVst3">添加 NowSub 效果到宿主</span>
+                <small data-i18n="hostEffectLowLatency">即可低延迟输入声音</small>
+              </button>
+            </div>
+            <p data-i18n="unavailableHostEffect" hidden>当前包未附带此效果器文件</p>
+          </section>
         </section>
         <section class="translation-page" id="page-translation" aria-label="翻译方向" data-i18n-label="directions" hidden>
           <div class="translation-modules">
