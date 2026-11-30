@@ -100,7 +100,7 @@
   "apply": ["应用", "適用", "Apply", "套用", "적용"],
   "spoutSender": ["发送端", "送信元", "Sender", "傳送端", "보내는 쪽"],
   "spoutError": ["Spout2 输出失败。请关闭后重新开启。", "Spout2 出力に失敗しました。オフにしてから再度オンにしてください。", "Spout2 output failed. Turn it off and back on.", "Spout2 輸出失敗。請關閉後重新開啟。", "Spout2 출력에 실패했습니다. 껐다가 다시 켜세요."],
-  "scanToSupport": ["请用对应的应用扫码赞助。", "対応するアプリでコードを読み取って支援できます。", "Scan with the matching app to support NowSub.", "請用對應嘅 App 掃碼贊助。", "해당 앱으로 코드를 스캔해 후원할 수 있습니다."],
+  "scanToSupport": ["谢谢你用 NowSub！如果它帮上了忙，欢迎扫码支持我继续做下去。", "NowSub を使ってくださってありがとうございます。お役に立てたなら、コードを読み取って開発を応援していただけるとうれしいです。", "Thanks for using NowSub! If it’s been helpful, you can scan a code below to help me keep working on it.", "多謝你用 NowSub！如果覺得有幫助，歡迎掃下面嘅碼，支持我繼續做好佢。", "NowSub를 써 주셔서 고마워요! 도움이 됐다면 아래 코드로 후원해 주세요. 계속 개발하는 데 큰 힘이 돼요."],
   "alipay": ["支付宝", "支付宝", "Alipay", "支付寶", "알리페이"],
   "wechatPay": ["微信支付", "微信支付", "WeChat Pay", "微信支付", "위챗페이"],
   "aboutInfo": ["本地实时字幕与翻译。支持独立运行，也可接收声核通道音频。", "端末上で字幕と翻訳を表示します。単独動作と AudCore の音声入力に対応します。", "On-device live captions and translation. Runs standalone or takes audio from an AudCore channel.", "喺本機產生即時字幕同譯文。可以獨立使用，亦可以接收聲核通道嘅音訊。", "기기에서 실시간 자막과 번역을 생성합니다. 독립 실행하거나 AudCore 채널의 오디오를 받을 수 있습니다."],
