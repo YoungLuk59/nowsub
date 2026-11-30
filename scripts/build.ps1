@@ -101,11 +101,15 @@ try {
         if ($LASTEXITCODE) { throw 'Host effect build failed' }
         $source = Get-Content -LiteralPath (Join-Path $root 'audcore-fx/CMakeLists.txt') -Raw
         if ($source -notmatch 'project\(NowSubAudcoreFX VERSION (\d+\.\d+\.\d+) ') { throw 'Host effect version missing' }
-        $effectVersion = $Matches[1]
+        $effectVersions = @{ 'fx.audcore' = $Matches[1] }
+        if ($framework) {
+            if ($source -notmatch 'set\(NOWSUB_VST3_VERSION (\d+\.\d+\.\d+)\)') { throw 'VST3 version missing' }
+            $effectVersions['vst3'] = $Matches[1]
+        }
         $effects = Join-Path $runtime 'effects'
         New-Item -ItemType Directory -Force -Path $effects | Out-Null
         foreach ($suffix in $suffixes) {
-            $file = Join-Path $fxBuild "Release/NowSub-v$effectVersion.$suffix"
+            $file = Join-Path $fxBuild "Release/NowSub-v$($effectVersions[$suffix]).$suffix"
             Copy-Item -LiteralPath $file -Destination $effects
             Copy-Item -LiteralPath $file -Destination (Join-Path $root 'dist')
         }

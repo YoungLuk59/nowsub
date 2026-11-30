@@ -100,9 +100,9 @@ const char* openNowSub(const std::string& source, bool ready) {
 
 }
 
-Source::Source(const char* kind) {
+Source::Source(const char* kind, const char* productVersion) {
     const auto id = nextId.fetch_add(1, std::memory_order_relaxed) + 1;
-    std::string version = NOWSUB_VERSION;
+    std::string version = productVersion;
     std::replace(version.begin(), version.end(), '.', '-');
     name_ = std::string("nowsub-") + kind + "-v" + version + "-" + std::to_string(GetCurrentProcessId())
         + "-" + std::to_string(GetTickCount64()) + "-" + std::to_string(id);

@@ -7,7 +7,7 @@
 namespace nowsub {
 class Source {
 public:
-    explicit Source(const char* kind);
+    Source(const char* kind, const char* productVersion);
     ~Source();
     Source(const Source&) = delete;
     Source& operator=(const Source&) = delete;

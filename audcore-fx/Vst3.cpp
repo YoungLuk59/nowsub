@@ -249,7 +249,7 @@ public:
 private:
     std::atomic<uint32> refs_{1};
     std::atomic<bool> bypassed_{false};
-    Source source_{"vst3"};
+    Source source_{"vst3", NOWSUB_VERSION};
     int32 channels_ = 2;
     uint32 rate_ = 48000;
 };
