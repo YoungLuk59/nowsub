@@ -1,6 +1,6 @@
 # 字幕 WebSocket API v1
 
-默认端点为 `ws://127.0.0.1:45261/v1/captions`，核心启动后即可连接。用 `--port` 指定端口。监听范围为本机回环，连接无需 Token。网页源与本机客户端使用同一个端点。浏览器来源 `https://nowsub.magiconch.com` 可读取字幕和样式。本机程序可以发控制消息。
+默认端点为 `ws://127.0.0.1:45261/v1/captions`，核心启动后即可连接。用 `--port` 指定端口。监听范围为本机回环，连接无需 Token。OBS 网页源与本机客户端使用同一个端点。浏览器来源 `https://nowsub.magiconch.com` 可读取字幕和样式。本机程序可以发控制消息。
 
 OBS 网页源使用 `https://nowsub.magiconch.com/s/`。默认端口直接使用这个短地址，自定义端口由客户端附加查询参数。
 
@@ -49,9 +49,17 @@ OBS 网页源使用 `https://nowsub.magiconch.com/s/`。默认端口直接使用
 
 同一条字幕有多个译文时，首个译文仍在 `data.translation.text`，其余在 `data.translation.additional`，数组中的每项含 `text` 和 `lang`。等待多条译文时，`data.translation.count` 表示译文数量。
 
+## 绘动挂件
+
+绘动中的网页源优先使用绘动的本机组件桥。网页通过 WebView2 订阅，绘动通过同一组件桥返回字幕和样式。角色由绘动按挂件及联动席位决定。
+
+- 订阅字符串为 `edo.captions.subscribe.v1`。
+- 绘动返回消息类型 `edo.captions`、`version` 为 1，`messages` 为字幕或样式消息数组。空数组也表示绘动已接管。样式消息是当前角色的完整快照。
+- 绘动管理的挂件地址带 `edo=1`，只等待绘动的字幕。普通浏览器、OBS 和旧版绘动可连接原来的 NowSub！本机 WebSocket。
+
 ## 框内 API
 
-内置页面可从 `window.nowsub.getState()` 取得消息数组，再用 `window.nowsub.subscribe(callback)` 接收变化。订阅函数返回取消订阅的方法。网页源直接连接 WebSocket。
+内置页面可从 `window.nowsub.getState()` 取得消息数组，再用 `window.nowsub.subscribe(callback)` 接收变化。订阅函数返回取消订阅的方法。OBS 和普通浏览器中的网页源直接连接 WebSocket。
 
 ```js
 const state = await window.nowsub.getState();

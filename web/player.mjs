@@ -1,3 +1,4 @@
+import { connectCaptionFeed } from './edo-captions.mjs';
 import { captionEndpoint, captionLines, captionPreview, defaultStyle, mergeStyle } from './protocol.mjs';
 
 const translationGraceMs = 2500;
@@ -68,10 +69,10 @@ if (settings) {
     if (hasLines && !persistent) expiry = setTimeout(redraw, Math.max(1, remaining));
   }
 
-  function receive(message) {
+  function receive(message, replaceStyle = false) {
     const data = message?.data;
     if (message?.type === 'style') {
-      style = mergeStyle(style, data);
+      style = mergeStyle(replaceStyle ? defaultStyle : style, data);
       redraw();
     } else if (floating && message?.type === 'window') {
       caption.dataset.background = data?.background || 'transparent';
@@ -123,7 +124,8 @@ if (settings) {
   window.addEventListener('resize', redraw);
   redraw();
   if (host) subscribeHost(receive);
-  else connectSource(receive);
+  else connectCaptionFeed(window.chrome?.webview, new URLSearchParams(location.search).get('edo') === '1',
+    receive, connectSource);
   if (floating) {
     caption.addEventListener('dblclick', () => host.showSettings?.());
     window.addEventListener('keydown', event => {
@@ -162,6 +164,8 @@ function connectSource(receive) {
   let closed = false;
   let permission;
   let permissionChecked = false;
+  const events = new AbortController();
+  const { signal } = events;
 
   function start() {
     clearTimeout(timer);
@@ -174,11 +178,12 @@ function connectSource(receive) {
     }
     socket.addEventListener('open', () => { wait = 350; });
     socket.addEventListener('message', event => {
-      if (typeof event.data !== 'string') return;
+      if (closed || typeof event.data !== 'string') return;
       try { receive(JSON.parse(event.data)); } catch { /* 忽略非字幕协议消息。 */ }
     });
     socket.addEventListener('close', () => {
       socket = null;
+      if (closed) return;
       receive({ type: 'caption', data: { text: '' } });
       schedule();
     });
@@ -195,21 +200,27 @@ function connectSource(receive) {
       permission = state;
       permission.addEventListener('change', () => {
         if (permission.state === 'granted') start();
-      });
+      }, { signal });
     }).catch(() => {});
   }
 
-  window.addEventListener('pointerdown', start);
-  window.addEventListener('keydown', start);
-  window.addEventListener('pagehide', () => {
+  function pause() {
     closed = true;
     clearTimeout(timer);
     socket?.close();
-  });
+  }
+
+  window.addEventListener('pointerdown', start, { signal });
+  window.addEventListener('keydown', start, { signal });
+  window.addEventListener('pagehide', pause, { signal });
   window.addEventListener('pageshow', event => {
     if (!event.persisted) return;
     closed = false;
     start();
-  });
+  }, { signal });
   start();
+  return () => {
+    events.abort();
+    pause();
+  };
 }

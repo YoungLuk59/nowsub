@@ -1274,6 +1274,7 @@ fn asset(path: &str) -> Option<&'static [u8]> {
         "/api.html" => include_bytes!("../../../web/api.html"),
         "/api.mjs" => include_bytes!("../../../web/api.mjs"),
         "/player.mjs" => include_bytes!("../../../web/player.mjs"),
+        "/edo-captions.mjs" => include_bytes!("../../../web/edo-captions.mjs"),
         "/spout.html" => include_bytes!("spout.html"),
         "/spout.mjs" => include_bytes!("../../../web/spout.mjs"),
         "/protocol.mjs" => include_bytes!("../../../web/protocol.mjs"),
