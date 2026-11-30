@@ -1,4 +1,6 @@
-# NowSub
+# NowSub！实时字幕
+
+[![NowSub！实时字幕，随声音出现。樱雨物语、初雪来信和命令提示行的循环演示](docs/readme-banner.gif)](https://nowsub.magiconch.com/)
 
 NowSub 是 Windows 本机实时字幕工具。桌面版可选择系统输入设备，声核 FX 可从宿主通道接收音频，两者调用同一套识别核心和模型文件。桌面透明窗口与 OBS 网页源共用一份字幕画布，设置会实时同步。
 
