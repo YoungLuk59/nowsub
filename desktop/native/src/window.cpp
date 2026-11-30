@@ -81,17 +81,29 @@ constexpr RECT fit_settings_rect(RECT bounds, const RECT& area) {
     return {x, y, x + width, y + height};
 }
 
-void keep_settings_on_screen(HWND hwnd) {
+constexpr RECT limit_settings_rect(RECT bounds, const RECT& area) {
+    const auto fit = fit_settings_rect(bounds, area);
+    const LONG width = fit.right - fit.left, height = fit.bottom - fit.top;
+    const LONG x = std::clamp(bounds.left, area.left - width / 2, area.right - width + width / 2);
+    const LONG visible_width = std::min(x + width, area.right) - std::max(x, area.left);
+    // Even at a corner, keep at least half of the window area visible.
+    const auto pixels = static_cast<long long>(width) * height;
+    const LONG visible_height = static_cast<LONG>((pixels + 2LL * visible_width - 1) / (2LL * visible_width));
+    const LONG y = std::clamp(bounds.top, area.top - height + visible_height, area.bottom - visible_height);
+    return {x, y, x + width, y + height};
+}
+
+void keep_settings_on_screen(HWND hwnd, bool fully_visible = false) {
     RECT bounds{}, area{};
     if (IsIconic(hwnd) || !GetWindowRect(hwnd, &bounds)
         || !monitor_work_area(MonitorFromRect(&bounds, MONITOR_DEFAULTTONEAREST), area)) return;
-    const auto fit = fit_settings_rect(bounds, area);
+    const auto fit = fully_visible ? fit_settings_rect(bounds, area) : limit_settings_rect(bounds, area);
     if (!EqualRect(&fit, &bounds))
         SetWindowPos(hwnd, nullptr, fit.left, fit.top, fit.right-fit.left, fit.bottom-fit.top,
             SWP_NOZORDER | SWP_NOACTIVATE);
 }
 
-void constrain_settings_position(HWND hwnd, WINDOWPOS& position) {
+void constrain_settings_position(HWND hwnd, WINDOWPOS& position, HMONITOR monitor) {
     constexpr UINT geometry = SWP_NOMOVE | SWP_NOSIZE;
     if ((position.flags & geometry) == geometry || IsIconic(hwnd)) return;
 
@@ -103,9 +115,10 @@ void constrain_settings_position(HWND hwnd, WINDOWPOS& position) {
     const LONG height = position.flags & SWP_NOSIZE ? current.bottom - current.top : position.cy;
     const RECT proposed{x, y, x + width, y + height};
     RECT area{};
-    if (!monitor_work_area(MonitorFromRect(&proposed, MONITOR_DEFAULTTONEAREST), area)) return;
+    if (!monitor) monitor = MonitorFromRect(&proposed, MONITOR_DEFAULTTONEAREST);
+    if (!monitor_work_area(monitor, area)) return;
 
-    const auto fit = fit_settings_rect(proposed, area);
+    const auto fit = limit_settings_rect(proposed, area);
     if (fit.left != x || fit.top != y) {
         position.x = fit.left;
         position.y = fit.top;
@@ -429,7 +442,13 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpar
     case WM_WINDOWPOSCHANGING:
         if (view->mode == SettingsView) {
             const auto result = DefWindowProcW(hwnd, message, wparam, lparam);
-            constrain_settings_position(hwnd, *reinterpret_cast<WINDOWPOS*>(lparam));
+            HMONITOR monitor{};
+            POINT cursor{};
+            if (view->moving_window && GetCursorPos(&cursor))
+                monitor = MonitorFromPoint(cursor, MONITOR_DEFAULTTONEAREST);
+            else if (view->resize_edge)
+                monitor = MonitorFromRect(&view->initial_bounds, MONITOR_DEFAULTTONEAREST);
+            constrain_settings_position(hwnd, *reinterpret_cast<WINDOWPOS*>(lparam), monitor);
             return result;
         }
         break;
@@ -565,33 +584,37 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpar
             GetCursorPos(&p);
             const int dx = p.x-view->pressed.x, dy = p.y-view->pressed.y;
             if (view->moving_window) {
-                auto r = view->initial_bounds;
-                GetWindowRect(hwnd, &r);
-                OffsetRect(&r, view->initial_bounds.left + dx - r.left, view->initial_bounds.top + dy - r.top);
-                RECT area{};
-                if (monitor_work_area(MonitorFromPoint(p, MONITOR_DEFAULTTONEAREST), area))
-                    r = fit_settings_rect(r, area);
-                SetWindowPos(hwnd, nullptr, r.left, r.top, r.right-r.left, r.bottom-r.top,
-                    SWP_NOZORDER | SWP_NOACTIVATE);
+                SetWindowPos(hwnd, nullptr, view->initial_bounds.left + dx, view->initial_bounds.top + dy,
+                    0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
             } else if (view->resize_edge) {
                 auto r = view->initial_bounds;
                 const UINT dpi = GetDpiForWindow(hwnd);
                 const UINT edge = view->resize_edge;
-                const int min_width = MulDiv(view->mode ? SettingsMinWidth : 220, dpi, 96);
-                const int min_height = MulDiv(view->mode ? SettingsMinHeight : 72, dpi, 96);
-                if (edge == HTLEFT || edge == HTTOPLEFT || edge == HTBOTTOMLEFT)
+                LONG min_width = MulDiv(view->mode ? SettingsMinWidth : 220, dpi, 96);
+                LONG min_height = MulDiv(view->mode ? SettingsMinHeight : 72, dpi, 96);
+                const bool left = edge == HTLEFT || edge == HTTOPLEFT || edge == HTBOTTOMLEFT;
+                const bool top = edge == HTTOP || edge == HTTOPLEFT || edge == HTTOPRIGHT;
+                RECT area{};
+                const bool settings_area = view->mode == SettingsView &&
+                    monitor_work_area(MonitorFromRect(&r, MONITOR_DEFAULTTONEAREST), area);
+                const LONG max_width = area.right - area.left, max_height = area.bottom - area.top;
+                if (settings_area) {
+                    min_width = std::min(min_width, max_width);
+                    min_height = std::min(min_height, max_height);
+                }
+                if (left)
                     r.left = std::min<LONG>(r.left + dx, r.right - min_width);
                 if (edge == HTRIGHT || edge == HTTOPRIGHT || edge == HTBOTTOMRIGHT)
                     r.right = std::max<LONG>(r.right + dx, r.left + min_width);
-                if (edge == HTTOP || edge == HTTOPLEFT || edge == HTTOPRIGHT)
+                if (top)
                     r.top = std::min<LONG>(r.top + dy, r.bottom - min_height);
                 if (edge == HTBOTTOM || edge == HTBOTTOMLEFT || edge == HTBOTTOMRIGHT)
                     r.bottom = std::max<LONG>(r.bottom + dy, r.top + min_height);
-                RECT area{};
-                if (view->mode == SettingsView &&
-                    monitor_work_area(MonitorFromRect(&view->initial_bounds, MONITOR_DEFAULTTONEAREST), area)) {
-                    RECT clipped{};
-                    r = IntersectRect(&clipped, &r, &area) ? clipped : fit_settings_rect(r, area);
+                if (settings_area) {
+                    if (left) r.left = std::max(r.left, r.right - max_width);
+                    else r.right = std::min(r.right, r.left + max_width);
+                    if (top) r.top = std::max(r.top, r.bottom - max_height);
+                    else r.bottom = std::min(r.bottom, r.top + max_height);
                 }
                 SetWindowPos(hwnd, nullptr, r.left, r.top, r.right-r.left, r.bottom-r.top, SWP_NOZORDER | SWP_NOACTIVATE);
             } else if (abs(dx) >= GetSystemMetrics(SM_CXDRAG) || abs(dy) >= GetSystemMetrics(SM_CYDRAG)) {
@@ -617,7 +640,6 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpar
         break;
     case WM_CAPTURECHANGED:
         if (!view->mode && view->resize_edge) keep_caption_on_screen(hwnd);
-        if (view->mode == SettingsView && (view->moving_window || view->resize_edge)) keep_settings_on_screen(hwnd);
         view->drag_pending = false;
         view->moving_window = false;
         view->resize_edge = 0;
@@ -782,7 +804,7 @@ void Host::open(View& view, bool active) {
             SetWindowPos(view.hwnd, nullptr, closest.left, closest.top, width, height, SWP_NOACTIVATE | SWP_NOZORDER);
         }
     }
-    if (view.mode == SettingsView) keep_settings_on_screen(view.hwnd);
+    if (view.mode == SettingsView) keep_settings_on_screen(view.hwnd, true);
     if (!view.wanted) {
         view.wanted = true;
         if (view.mode) {
