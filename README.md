@@ -1,10 +1,10 @@
 # NowSub！实时字幕
 
-[![NowSub！字幕皮肤演示：樱雨物语逐字出字幕，依次切换到初雪来信和命令提示行](docs/readme-banner.gif)](https://nowsub.magiconch.com/)
+[![NowSub！实时字幕，随声音出现。樱雨物语、初雪来信和命令提示行的循环演示](docs/readme-banner.gif)](https://nowsub.magiconch.com/)
 
 NowSub！是一款 Windows 实时字幕工具。选好麦克风或音频通道，说话时就能在透明浮窗里看到字幕。默认在本机识别，也可以加上实时译文，把原文和译文一起放进 OBS。
 
-[官网下载 Windows 版](https://nowsub.magiconch.com/) · [版本更新](https://nowsub.magiconch.com/updates/)
+[官网下载 Windows 版](https://nowsub.magiconch.com/) · [版本更新](https://nowsub.magiconch.com/updates/) · [GitHub 项目](https://github.com/itorr/nowsub)
 
 ## 第一次用
 
