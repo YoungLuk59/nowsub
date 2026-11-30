@@ -1058,7 +1058,7 @@ fn app_main(args: &[String], paths: Paths, language: &str) -> Result<i32> {
         json!({"type":"desktop","hostInput":host_input,"demo":demo,"version":VERSION,
         "api":public_endpoint(&app.endpoint).as_str(),"source":address(&app.endpoint,false),
         "bilibili":BILIBILI, "repository":REPOSITORY, "lab":LAB, "updateHistory":UPDATE_HISTORY,
-        "recentChanges":recent_changes,"thirdParty":THIRD_PARTY}),
+        "recentChanges":recent_changes}),
     );
     app.publish(json!({"type":"window","data":app.window}));
     app.publish_update();
