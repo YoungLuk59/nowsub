@@ -50,7 +50,15 @@ fn hallucination_re() -> &'static Regex {
 
 /// 含假名（平/片）→ 日语
 fn has_kana(s: &str) -> bool {
-    s.chars().any(|c| ('\u{3040}'..='\u{30ff}').contains(&c))
+    s.chars().any(|c| {
+        matches!(
+            c,
+            '\u{3041}'..='\u{3096}'
+                | '\u{30a1}'..='\u{30fa}'
+                | '\u{ff66}'..='\u{ff6f}'
+                | '\u{ff71}'..='\u{ff9d}'
+        )
+    })
 }
 
 /// 含谚文 → 韩语
@@ -81,8 +89,8 @@ fn norm_tag(raw: &str, drop_lower: &[&str]) -> Option<String> {
 }
 
 /// 是否该做繁→简：日/韩，或含假名/谚文，一律不转，避免误伤。
-fn should_simplify(text: &str, lang: &Option<String>) -> bool {
-    if matches!(lang.as_deref(), Some("ja") | Some("ko")) {
+fn should_simplify(text: &str, lang: Option<&str>) -> bool {
+    if matches!(lang, Some("ja" | "ko")) {
         return false;
     }
     if has_kana(text) || has_hangul(text) {
@@ -103,9 +111,16 @@ pub fn is_hallucination(text: &str) -> bool {
     hallucination_re().is_match(text)
 }
 
-/// 综合处理：raw_text + C-API 给的 lang/emotion/event 原始符号（如 "<|zh|>"）。
-pub fn process(raw_text: &str, lang_raw: &str, emotion_raw: &str, event_raw: &str) -> Processed {
-    let lang = norm_tag(lang_raw, &["auto", "nospeech"]);
+/// 综合处理识别文本、固定识别语种和 C-API 提供的原始标签（如 "<|zh|>"）。
+pub fn process(
+    raw_text: &str,
+    lang_raw: &str,
+    forced_lang: Option<&str>,
+    emotion_raw: &str,
+    event_raw: &str,
+) -> Processed {
+    let detected = norm_tag(lang_raw, &["auto", "nospeech"]);
+    let mut lang = detected.as_deref().or(forced_lang);
     let emotion = norm_tag(emotion_raw, &["neutral", "emo_unknown"]);
     let event = norm_tag(event_raw, &["speech", "event_unknown"]);
 
@@ -115,8 +130,13 @@ pub fn process(raw_text: &str, lang_raw: &str, emotion_raw: &str, event_raw: &st
     let sentence_ended = ends_sentence(clean);
     let clean = trailing_period_re().replace(clean, "").into_owned();
 
+    // 中、粤语识别也能输出日文。译向根据实际字幕语种选择。
+    if matches!(lang, None | Some("zh" | "yue")) && has_kana(&clean) {
+        lang = Some("ja");
+    }
+
     // 按语种决定是否繁→简
-    let text = if should_simplify(&clean, &lang) {
+    let text = if should_simplify(&clean, lang) {
         to_simplified(&clean)
     } else {
         clean
@@ -124,9 +144,35 @@ pub fn process(raw_text: &str, lang_raw: &str, emotion_raw: &str, event_raw: &st
 
     Processed {
         text,
-        lang,
+        lang: lang.map(str::to_owned),
         emotion,
         event,
         ends_sentence: sentence_ended,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::process;
+
+    #[test]
+    fn japanese_captions_keep_their_language_in_chinese_recognition() {
+        for (detected, forced) in [("", None), ("<|zh|>", None), ("<|zh|>", Some("zh"))] {
+            let caption = process("夜、少年語り。", detected, forced, "", "");
+            assert_eq!(caption.lang.as_deref(), Some("ja"));
+            assert_eq!(caption.text, "夜、少年語り");
+        }
+        let caption = process("少年夜話", "<|ja|>", Some("zh"), "", "");
+        assert_eq!(caption.lang.as_deref(), Some("ja"));
+        assert_eq!(caption.text, "少年夜話");
+        let caption = process("少年・夜話。", "<|auto|>", Some("zh"), "", "");
+        assert_eq!(caption.lang.as_deref(), Some("zh"));
+        assert_eq!(caption.text, "少年・夜话");
+    }
+
+    #[test]
+    fn detected_language_takes_priority_over_the_selected_profile() {
+        let caption = process("Good evening", "<|en|>", Some("zh"), "", "");
+        assert_eq!(caption.lang.as_deref(), Some("en"));
     }
 }

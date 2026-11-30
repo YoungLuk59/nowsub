@@ -46,7 +46,7 @@ impl Recognizer {
     }
 
     /// 对一段单声道 f32 跑识别，返回后处理结果。空文本返回 None。
-    /// forced_lang：单语固定模式下覆盖检测到的语种。
+    /// forced_lang：识别结果缺少语言标签时使用的单语模式。
     pub fn transcribe(
         &self,
         sample_rate: i32,
@@ -84,12 +84,9 @@ impl Recognizer {
         let emotion = v.get("emotion").and_then(|x| x.as_str()).unwrap_or("");
         let event = v.get("event").and_then(|x| x.as_str()).unwrap_or("");
 
-        let mut p = text::process(raw_text, lang, emotion, event);
+        let p = text::process(raw_text, lang, forced_lang.as_deref(), emotion, event);
         if p.text.is_empty() {
             return None;
-        }
-        if let Some(l) = forced_lang {
-            p.lang = Some(l.clone());
         }
         Some(p)
     }
