@@ -106,7 +106,6 @@
   "aboutInfo": ["本地实时字幕与翻译。支持独立运行，也可接收声核通道音频。", "端末上で字幕と翻訳を表示します。単独動作と AudCore の音声入力に対応します。", "On-device live captions and translation. Runs standalone or takes audio from an AudCore channel.", "喺本機產生即時字幕同譯文。可以獨立使用，亦可以接收聲核通道嘅音訊。", "기기에서 실시간 자막과 번역을 생성합니다. 독립 실행하거나 AudCore 채널의 오디오를 받을 수 있습니다."],
   "thirdParty": ["第三方许可", "第三者ライセンス", "Third-party licenses", "第三方授權", "타사 라이선스"],
   "currentVersion": ["当前版本", "現行版", "Version", "目前版本", "현재 버전"],
-  "bilibiliProfile": ["B 站主页", "Bilibili", "Bilibili", "B 站主頁", "빌리빌리"],
   "projectRepo": ["项目仓库", "開発元", "Repository", "專案儲存庫", "저장소"],
   "recentUpdates": ["最近更新", "更新履歴", "Recent changes", "近期更新", "최근 변경 사항"],
   "magiconchLab": ["神奇海螺试验场", "神奇海螺ラボ", "Magiconch Lab", "神奇海螺試驗場", "Magiconch Lab"],
