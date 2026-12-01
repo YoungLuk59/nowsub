@@ -32,16 +32,7 @@ pub struct Services {
     report: Reporter,
     closing: AtomicBool,
     core: Mutex<Option<Child>>,
-    core_startup: Mutex<CoreStartup>,
     engines: [Mutex<Option<Child>>; PROVIDERS.len()],
-}
-
-type CoreResult = Box<dyn FnOnce(Result<()>) + Send>;
-
-#[derive(Default)]
-struct CoreStartup {
-    pending: Option<(bool, CoreResult)>,
-    running: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -137,39 +128,20 @@ impl Services {
             report,
             closing: AtomicBool::new(false),
             core: Mutex::new(None),
-            core_startup: Mutex::default(),
             engines: std::array::from_fn(|_| Mutex::new(None)),
         })
     }
     pub fn start_core(
         self: &Arc<Self>,
-        restart: bool,
         complete: impl FnOnce(Result<()>) + Send + 'static,
     ) {
-        let mut startup = self.core_startup.lock().unwrap();
-        startup.pending = Some((restart, Box::new(complete)));
-        if startup.running {
-            return;
-        }
-        startup.running = true;
         let service = Arc::clone(self);
-        thread::spawn(move || loop {
-            let (restart, complete) = {
-                let mut startup = service.core_startup.lock().unwrap();
-                let Some(request) = startup.pending.take() else {
-                    startup.running = false;
-                    return;
-                };
-                if service.closing.load(Ordering::Relaxed) {
-                    startup.running = false;
-                    return;
-                }
-                request
-            };
-            match service.launch_core(restart) {
-                Ok(Some(output)) => {
-                    thread::spawn(move || complete(read_core_ready(output)));
-                }
+        thread::spawn(move || {
+            if service.closing.load(Ordering::Relaxed) {
+                return;
+            }
+            match service.launch_core() {
+                Ok(Some(output)) => complete(read_core_ready(output)),
                 Ok(None) => {}
                 Err(error) => {
                     log::error("service", format_args!("launch_failed io_kind={:?}", error.downcast_ref::<io::Error>().map(io::Error::kind)));
@@ -178,11 +150,7 @@ impl Services {
             }
         });
     }
-    fn launch_core(&self, restart: bool) -> Result<Option<ChildStdout>> {
-        if restart {
-            (self.report)("serviceRestarting");
-            stop(&mut self.core.lock().unwrap());
-        }
+    fn launch_core(&self) -> Result<Option<ChildStdout>> {
         let program = std::env::current_exe()?;
         let models = models::recognition();
         if !download::present_cached(&self.paths.state, &models) {
@@ -557,10 +525,9 @@ impl Services {
         self.closing.store(true, Ordering::Relaxed);
         stop(&mut self.core.lock().unwrap());
         for (slot, provider) in self.engines.iter().zip(PROVIDERS) {
-            if let Ok(mut child) = slot.try_lock() {
-                stop(&mut child);
-                let _ = remove_directory(&provider.work(&self.paths));
-            }
+            let mut child = slot.lock().unwrap();
+            stop(&mut child);
+            let _ = remove_directory(&provider.work(&self.paths));
         }
         log::info("service", "shutdown_complete");
     }

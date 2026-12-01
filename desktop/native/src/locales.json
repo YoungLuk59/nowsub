@@ -156,7 +156,6 @@
   "skinApplied": ["已导入并应用字幕皮肤", "スキンを取り込んで適用しました", "Caption skin imported and applied", "已匯入並套用字幕外觀", "자막 스킨을 가져와 적용했습니다"],
   "skinApplyFailed": ["已导入皮肤，应用失败", "スキンを取り込みましたが、適用できません", "Skin imported. Could not apply it", "已匯入外觀，但套用唔到", "스킨을 가져왔으나 적용할 수 없습니다"],
   "skinRemoved": ["已卸载字幕皮肤", "スキンを削除しました", "Caption skin removed", "已移除字幕外觀", "자막 스킨을 제거했습니다"],
-  "serviceRestarting": ["正在重启服务…", "サービスを再起動中…", "Restarting service…", "重新啟動服務中…", "서비스 다시 시작 중…"],
   "recognitionPreparing": ["正在准备识别模型…", "認識モデルを準備中…", "Preparing recognition model…", "準備辨識模型中…", "인식 모델 준비 중…"],
   "recognitionDownloading": ["正在下载识别模型…", "認識モデルを取得中…", "Downloading recognition model…", "下載辨識模型中…", "인식 모델 다운로드 중…"],
   "translationDownloading": ["正在下载翻译模型…", "翻訳モデルを取得中…", "Downloading translation model…", "下載翻譯模型中…", "번역 모델 다운로드 중…"],

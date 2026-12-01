@@ -7,6 +7,7 @@ use std::{
     fs,
     os::windows::ffi::OsStrExt,
     path::{Path, PathBuf},
+    process::Command,
     ptr,
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -143,7 +144,7 @@ fn reveal_file(path: &Path) -> bool {
 enum Notice {
     Frame(Value),
     Service(&'static str),
-    CoreStarted(u64, Result<()>),
+    CoreStarted(Result<()>),
     TranslationProgress(usize, u8),
     TranslationManaged(usize, bool, Result<()>),
     Download(usize, Arc<AtomicBool>, Result<()>),
@@ -158,7 +159,7 @@ struct App {
     demo: bool,
     host_input: bool,
     local: bool,
-    core_start: u64,
+    restart_requested: bool,
     connection: mpsc::Sender<Value>,
     stop: Arc<AtomicBool>,
     notices: mpsc::Sender<Notice>,
@@ -216,14 +217,11 @@ impl App {
             "messages":self.locale.messages(),
         }));
     }
-    fn start_core(&mut self, restart: bool) {
-        log::info("service", format_args!("start_requested restart={restart}"));
-        self.core_start += 1;
+    fn start_core(&mut self) {
         self.publish(json!({"type":"modelLoading","data":true}));
-        let start = self.core_start;
         let sender = self.notices.clone();
-        self.service.start_core(restart, move |result| {
-            send_notice(&sender, Notice::CoreStarted(start, result));
+        self.service.start_core(move |result| {
+            send_notice(&sender, Notice::CoreStarted(result));
         });
     }
     fn status(&mut self, text: &str) {
@@ -473,15 +471,13 @@ impl App {
                 }
             }
             Notice::Service(key) => self.status_text(key),
-            Notice::CoreStarted(start, result) => {
-                if start == self.core_start {
-                    self.publish(json!({"type":"modelLoading","data":false}));
-                    if let Err(error) = result {
-                        log::error("service", "startup_failed");
-                        self.status(&error.to_string());
-                    } else {
-                        log::info("service", "startup_complete");
-                    }
+            Notice::CoreStarted(result) => {
+                self.publish(json!({"type":"modelLoading","data":false}));
+                if let Err(error) = result {
+                    log::error("service", "startup_failed");
+                    self.status(&error.to_string());
+                } else {
+                    log::info("service", "startup_complete");
                 }
             }
             Notice::TranslationProgress(index, percent) => {
@@ -992,12 +988,11 @@ fn option<'a>(args: &'a [String], name: &str) -> Result<Option<&'a str>> {
 
 fn app_main(args: &[String], paths: Paths, language: &str) -> Result<i32> {
     fs::create_dir_all(&paths.state)?;
-    let requested_skin = option(args, "--import-skin")?.or_else(|| {
-        args.first().map(String::as_str).filter(|arg| {
-            !arg.starts_with("--") && arg.to_ascii_lowercase().ends_with(".skin.nowsub")
-        })
+    let explicit_skin = option(args, "--import-skin")?;
+    let positional_skin = args.first().map(String::as_str).filter(|arg| {
+        !arg.starts_with("--") && arg.to_ascii_lowercase().ends_with(".skin.nowsub")
     });
-    let imported_skin = if let Some(requested_skin) = requested_skin {
+    let imported_skin = if let Some(requested_skin) = explicit_skin.or(positional_skin) {
         let file = fs::canonicalize(requested_skin).context("找不到要导入的皮肤文件")?;
         let path = CString::new(file.to_str().context("不支持的皮肤文件路径")?)?;
         match unsafe { ns_import_running(path.as_ptr()) } {
@@ -1144,7 +1139,7 @@ fn app_main(args: &[String], paths: Paths, language: &str) -> Result<i32> {
         demo,
         host_input,
         local,
-        core_start: 0,
+        restart_requested: false,
         connection: commands,
         notices: sender,
         pending,
@@ -1202,7 +1197,7 @@ fn app_main(args: &[String], paths: Paths, language: &str) -> Result<i32> {
             move |message| send_notice(&sender, Notice::Frame(message)),
         );
         if local {
-            app.start_core(false);
+            app.start_core();
             if !host_input {
                 app.command(json!({"type":"get_inputs"}));
             }
@@ -1232,6 +1227,20 @@ fn app_main(args: &[String], paths: Paths, language: &str) -> Result<i32> {
     }
     app.service.shutdown();
     log::info("desktop", format_args!("shutdown_complete code={code}"));
+    if app.restart_requested {
+        let mut restart_args = args.to_vec();
+        if let Some(index) = restart_args.iter().position(|arg| arg == "--import-skin") {
+            restart_args.drain(index..index + 2);
+        }
+        if positional_skin.is_some() {
+            restart_args.remove(0);
+        }
+        let child = Command::new(env::current_exe()?)
+            .args(restart_args)
+            .spawn()
+            .context("无法重新启动 NowSub")?;
+        log::info("desktop", format_args!("restarted child_pid={}", child.id()));
+    }
     Ok(code)
 }
 
@@ -1506,9 +1515,10 @@ unsafe extern "C" fn ns_menu_command(app: *mut c_void, command: *const c_char) {
 #[no_mangle]
 unsafe extern "C" fn ns_restart(app: *mut c_void) {
     let app = &mut *app.cast::<App>();
-    if app.local {
-        app.status_text("serviceRestarting");
-        app.start_core(true);
+    if app.local && !app.restart_requested {
+        log::info("desktop", "restart_requested");
+        app.restart_requested = true;
+        ns_quit();
     }
 }
 

@@ -43,7 +43,7 @@ extern "C" void ns_menu_command(void*, const char*);
 extern "C" const unsigned char* ns_asset(void*, const char*, size_t*);
 
 namespace {
-constexpr UINT Wake = WM_APP + 1, Tray = WM_APP + 2, ImportSkin = WM_APP + 3, Editing = WM_APP + 4, RestartCore = WM_APP + 5;
+constexpr UINT Wake = WM_APP + 1, Tray = WM_APP + 2, ImportSkin = WM_APP + 3, Editing = WM_APP + 4, RestartDesktop = WM_APP + 5;
 constexpr UINT SpoutStatus = WM_APP + 6;
 constexpr UINT DragEffect = WM_APP + 7;
 constexpr UINT_PTR SpoutStartup = 1;
@@ -655,7 +655,9 @@ LRESULT CALLBACK dispatch_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lp
     auto host = reinterpret_cast<Host*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
     if (!host) return DefWindowProcW(hwnd, message, wparam, lparam);
     switch (message) {
-    case Wake: ns_drain(host->app); return 0;
+    case Wake:
+        if (!host->exiting) ns_drain(host->app);
+        return 0;
     case SpoutStatus:
         if (!host->exiting && host->spout.wanted) {
             const auto status = host->spout_sender ? host->spout_sender->status() : SpoutOutput::Status{};
@@ -666,7 +668,7 @@ LRESULT CALLBACK dispatch_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lp
         if (wparam == SpoutStartup && host->spout.wanted)
             host->fail_view(host->spout, HRESULT_FROM_WIN32(WAIT_TIMEOUT));
         return 0;
-    case RestartCore:
+    case RestartDesktop:
         if (host->owns_service) ns_restart(host->app);
         return 0;
     case DragEffect: {
@@ -764,7 +766,7 @@ void Host::menu() {
     if (command >= FirstDynamicMenuItem && command - FirstDynamicMenuItem < rows.commands.size())
         ns_menu_command(app, rows.commands[command - FirstDynamicMenuItem].c_str());
     if (command == 2) open(settings, true);
-    if (command == 3 && owns_service) PostMessageW(dispatch, RestartCore, 0, 0);
+    if (command == 3 && owns_service) PostMessageW(dispatch, RestartDesktop, 0, 0);
     if (command == 4 || command == 5)
         ShellExecuteW(owner, L"open", (command == 4 ? runtime : state).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
     if (command == 6) exit();
