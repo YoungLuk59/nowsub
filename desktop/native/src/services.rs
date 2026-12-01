@@ -163,13 +163,19 @@ impl Services {
                 &|_, _| {},
             )?;
         }
-        let model_path = |name| self.model_path(&models, name);
+        // sherpa-onnx uses narrow Windows file APIs. Keep Unicode in the child's
+        // working directory and pass only the ASCII cache filenames to the library.
+        let model_directory = self.paths.state.join("assets");
+        let model_filename = |name| -> Result<PathBuf> {
+            Ok(self.model_path(&models, name)?.strip_prefix(&model_directory)?.to_owned())
+        };
         let mut core = self.core.lock().unwrap();
         if self.closing.load(Ordering::Relaxed) {
             return Ok(None);
         }
         let mut command = hidden(&program);
         command
+            .current_dir(&model_directory)
             .args([
                 "--service",
                 "--live-language",
@@ -179,11 +185,11 @@ impl Services {
                 &self.port.to_string(),
             ])
             .arg("--model")
-            .arg(model_path("sense-voice/model.int8.onnx")?)
+            .arg(model_filename("sense-voice/model.int8.onnx")?)
             .arg("--tokens")
-            .arg(model_path("sense-voice/tokens.txt")?)
+            .arg(model_filename("sense-voice/tokens.txt")?)
             .arg("--vad-model")
-            .arg(model_path("silero_vad.onnx")?)
+            .arg(model_filename("silero_vad.onnx")?)
             .arg("--runtime")
             .arg(&self.paths.runtime)
             .env("NOWSUB_STATE_DIR", &self.paths.state)
