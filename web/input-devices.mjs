@@ -63,7 +63,7 @@ export function mountInputDevices(row, t, call) {
     detail.hidden = !subtitle;
   }
 
-  function renderOptions(selected = active?.id ?? devices[0]?.id) {
+  function renderOptions() {
     const focused = options.contains(document.activeElement);
     options.replaceChildren(...devices.map(entry => {
       const label = document.createElement('label');
@@ -74,7 +74,7 @@ export function mountInputDevices(row, t, call) {
       input.type = 'radio';
       input.name = 'input-device-choice';
       input.value = entry.id;
-      input.checked = entry.id === selected;
+      input.checked = entry.id === active?.id;
       text.className = 'input-device-text';
       text.append(name, detail);
       setText(name, detail, labels(entry));
@@ -89,13 +89,18 @@ export function mountInputDevices(row, t, call) {
     trigger.hidden = locked;
     lockedInput.hidden = !locked;
     lockedDetail.textContent = locked ? effectLabel(active?.id) : '';
-    const entry = active ?? devices[0];
-    if (entry) {
+    if (active) {
       currentName.removeAttribute('data-i18n');
-      setText(currentName, currentDetail, labels(entry));
+      setText(currentName, currentDetail, labels(active));
     } else {
       currentName.dataset.i18n = placeholder;
-      const fallbacks = { readingDevices: '读取设备中…', deviceError: '无法读取设备', upstreamAudio: '由上游提供音频' };
+      const fallbacks = {
+        readingDevices: '读取设备中…',
+        deviceError: '无法读取设备',
+        upstreamAudio: '由上游提供音频',
+        inputOffline: '识别服务未连接',
+        noActiveInput: '未启用音频输入',
+      };
       setText(currentName, currentDetail, [t(placeholder, fallbacks[placeholder]), '']);
     }
     trigger.title = [currentName.textContent, currentDetail.textContent].filter(Boolean).join(' · ');
@@ -136,7 +141,7 @@ export function mountInputDevices(row, t, call) {
     const selected = event.target.value;
     close();
     trigger.focus();
-    if (selected !== (active ?? devices[0])?.id) void call('setInput', selected);
+    if (selected !== active?.id) void call('setInput', selected);
   }
 
   options.addEventListener('click', select);
@@ -155,7 +160,9 @@ export function mountInputDevices(row, t, call) {
       active = devices.find(entry => entry.id === item.active)
         ?? devices.find(entry => entry.name != null && !entry.id.startsWith('loopback:') && entry.name === item.active);
       trigger.disabled = locked || !devices.length;
-      placeholder = item.error ? 'deviceError' : 'upstreamAudio';
+      placeholder = item.offline ? 'inputOffline'
+        : item.error ? 'deviceError'
+        : devices.length ? 'noActiveInput' : 'upstreamAudio';
       renderTrigger();
       if (trigger.disabled) close();
       else if (isOpen()) renderOptions();

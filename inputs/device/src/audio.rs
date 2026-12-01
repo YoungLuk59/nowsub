@@ -2,7 +2,7 @@
 //! 重采样到 16k 在 pipeline 里用 sherpa 的 LinearResampler 做。对应原 audio.py。
 use anyhow::{anyhow, Result};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use cpal::SampleFormat;
+use cpal::{FromSample, Sample, SampleFormat, SizedSample, StreamConfig};
 use std::sync::mpsc::{channel, Receiver, Sender};
 
 use nowsub_module_api::AudioChunk;
@@ -105,37 +105,20 @@ fn open_device(device: &cpal::Device, loopback: bool) -> Result<AudioStream> {
     );
 
     let (tx, rx) = channel::<AudioChunk>();
-    let err_fn = |err| eprintln!("[audio] stream error: {err:?}");
-
     let stream = match sample_format {
-        SampleFormat::F32 => device.build_input_stream(
-            &config,
-            move |data: &[f32], _| send_mono(&tx, data, channels, mic_sample_rate, |s| s),
-            err_fn,
-            None,
-        )?,
-        SampleFormat::I16 => device.build_input_stream(
-            &config,
-            move |data: &[i16], _| {
-                send_mono(&tx, data, channels, mic_sample_rate, |s| {
-                    s as f32 / i16::MAX as f32
-                })
-            },
-            err_fn,
-            None,
-        )?,
-        SampleFormat::U16 => device.build_input_stream(
-            &config,
-            move |data: &[u16], _| {
-                send_mono(&tx, data, channels, mic_sample_rate, |s| {
-                    (s as f32 - 32768.0) / 32768.0
-                })
-            },
-            err_fn,
-            None,
-        )?,
+        SampleFormat::F32 => build_stream::<f32>(device, &config, tx),
+        SampleFormat::F64 => build_stream::<f64>(device, &config, tx),
+        SampleFormat::I8 => build_stream::<i8>(device, &config, tx),
+        SampleFormat::I16 => build_stream::<i16>(device, &config, tx),
+        SampleFormat::I24 => build_stream::<cpal::I24>(device, &config, tx),
+        SampleFormat::I32 => build_stream::<i32>(device, &config, tx),
+        SampleFormat::I64 => build_stream::<i64>(device, &config, tx),
+        SampleFormat::U8 => build_stream::<u8>(device, &config, tx),
+        SampleFormat::U16 => build_stream::<u16>(device, &config, tx),
+        SampleFormat::U32 => build_stream::<u32>(device, &config, tx),
+        SampleFormat::U64 => build_stream::<u64>(device, &config, tx),
         other => return Err(anyhow!("不支持的采样格式: {other:?}")),
-    };
+    }?;
     stream.play()?;
 
     Ok(AudioStream {
@@ -143,6 +126,24 @@ fn open_device(device: &cpal::Device, loopback: bool) -> Result<AudioStream> {
         rx,
         name: device_name,
     })
+}
+
+fn build_stream<T: SizedSample>(
+    device: &cpal::Device,
+    config: &StreamConfig,
+    tx: Sender<AudioChunk>,
+) -> Result<cpal::Stream, cpal::BuildStreamError>
+where
+    f32: FromSample<T>,
+{
+    let channels = usize::from(config.channels);
+    let sample_rate = config.sample_rate.0 as i32;
+    device.build_input_stream(
+        config,
+        move |data: &[T], _| send_mono(&tx, data, channels, sample_rate, f32::from_sample),
+        |error| eprintln!("[audio] stream error: {error:?}"),
+        None,
+    )
 }
 
 /// 下混单声道并送出

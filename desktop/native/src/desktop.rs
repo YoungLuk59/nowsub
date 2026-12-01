@@ -161,6 +161,7 @@ struct App {
     local: bool,
     restart_requested: bool,
     connection: mpsc::Sender<Value>,
+    connection_commands: Option<mpsc::Receiver<Value>>,
     stop: Arc<AtomicBool>,
     notices: mpsc::Sender<Notice>,
     pending: mpsc::Receiver<Notice>,
@@ -223,6 +224,18 @@ impl App {
         self.service.start_core(move |result| {
             send_notice(&sender, Notice::CoreStarted(result));
         });
+    }
+    fn connect(&mut self) {
+        if let Some(commands) = self.connection_commands.take() {
+            let sender = self.notices.clone();
+            connection::start(
+                self.endpoint.clone(),
+                self.language.clone(),
+                commands,
+                self.stop.clone(),
+                move |message| send_notice(&sender, Notice::Frame(message)),
+            );
+        }
     }
     fn status(&mut self, text: &str) {
         if let Ok(text_c) = CString::new(text) {
@@ -476,8 +489,12 @@ impl App {
                 if let Err(error) = result {
                     log::error("service", "startup_failed");
                     self.status(&error.to_string());
+                    if !self.host_input {
+                        self.publish(json!({"type":"inputs","offline":true}));
+                    }
                 } else {
                     log::info("service", "startup_complete");
+                    self.connect();
                 }
             }
             Notice::TranslationProgress(index, percent) => {
@@ -1141,6 +1158,7 @@ fn app_main(args: &[String], paths: Paths, language: &str) -> Result<i32> {
         local,
         restart_requested: false,
         connection: commands,
+        connection_commands: (!demo).then_some(recv),
         notices: sender,
         pending,
         stop,
@@ -1188,19 +1206,13 @@ fn app_main(args: &[String], paths: Paths, language: &str) -> Result<i32> {
         app.caption_demo();
         app.publish(json!({"type":"translation","enabled":false}));
     } else {
-        let sender = app.notices.clone();
-        connection::start(
-            app.endpoint.clone(),
-            app.language.clone(),
-            recv,
-            app.stop.clone(),
-            move |message| send_notice(&sender, Notice::Frame(message)),
-        );
         if local {
             app.start_core();
             if !host_input {
                 app.command(json!({"type":"get_inputs"}));
             }
+        } else {
+            app.connect();
         }
         if let Some(source) = audcore_input {
             app.use_audcore_input(source);

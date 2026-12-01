@@ -30,7 +30,10 @@ unsafe extern "C" fn open(config: Bytes) -> Handle {
     };
     match stream {
         Ok(stream) => InputStream::into_handle(stream.name, stream.rx, stream.guard),
-        Err(_) => ptr::null_mut(),
+        Err(error) => {
+            eprintln!("[audio] failed to open capture stream: {error:#}");
+            ptr::null_mut()
+        }
     }
 }
 

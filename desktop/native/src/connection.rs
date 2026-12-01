@@ -96,6 +96,9 @@ pub fn start(
                 let _ = socket.close(None);
                 if !shutdown.load(Ordering::Relaxed) {
                     log::warn("connection", "caption_api_disconnected");
+                    if list_inputs {
+                        notify(json!({"type":"inputs","offline":true}));
+                    }
                 }
             } else if !connection_failed {
                 log::warn("connection", "caption_api_waiting");

@@ -297,6 +297,7 @@ pub fn run(
                 log::warn("input", format_args!("stream_disconnected selectable={}", source.selectable()));
                 if source.selectable() {
                     input = None;
+                    inputs_changed = true;
                     continue;
                 }
                 break;
