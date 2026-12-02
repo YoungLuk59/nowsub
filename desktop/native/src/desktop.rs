@@ -153,6 +153,46 @@ enum Notice {
     UpdateDownloaded(Result<updates::Installer>),
 }
 
+#[derive(Clone)]
+struct TranslationPreferences {
+    directions: Vec<&'static str>,
+    downloads: Vec<&'static str>,
+}
+
+impl TranslationPreferences {
+    fn load(state: &Path) -> Self {
+        let saved = nowsub_state::get(state, "translation").unwrap_or_default();
+        let modes = |key| {
+            let items = saved.get(key).and_then(Value::as_array);
+            TRANSLATION_MODES
+                .into_iter()
+                .filter(|mode| {
+                    items.is_some_and(|items| items.iter().any(|item| item.as_str() == Some(*mode)))
+                })
+                .collect()
+        };
+        Self {
+            directions: modes("directions"),
+            downloads: modes("downloads"),
+        }
+    }
+
+    fn save(&self, state: &Path) -> Result<()> {
+        save_setting(
+            state,
+            "translation",
+            &json!({"directions": self.directions, "downloads": self.downloads}),
+        )
+    }
+
+    fn finish_download(&mut self, direction: &'static str, installed: bool) {
+        self.downloads.retain(|mode| *mode != direction);
+        if installed && !self.directions.contains(&direction) {
+            self.directions.push(direction);
+        }
+    }
+}
+
 struct App {
     paths: Paths,
     endpoint: Url,
@@ -167,6 +207,7 @@ struct App {
     pending: mpsc::Receiver<Notice>,
     service: Arc<Services>,
     translation_directions: Vec<&'static str>,
+    translation_preferences: TranslationPreferences,
     translation_tasks: [Option<Arc<AtomicBool>>; TRANSLATION_MODES.len()],
     translation_installed: [bool; TRANSLATION_MODES.len()],
     translation_busy: [Option<bool>; TRANSLATION_MODES.len()],
@@ -334,10 +375,21 @@ impl App {
         if self.translation_busy[index].is_some() || self.translation_installed[index] == install {
             return Ok(());
         }
+        let direction = TRANSLATION_MODES[index];
+        let mut preferences = self.translation_preferences.clone();
+        if install {
+            if !preferences.downloads.contains(&direction) {
+                preferences.downloads.push(direction);
+            }
+        } else {
+            preferences.directions.retain(|mode| *mode != direction);
+            preferences.downloads.retain(|mode| *mode != direction);
+        }
+        self.save_translation(preferences)?;
         if !install {
             let mut remaining = self.translation_directions.clone();
-            remaining.retain(|mode| *mode != TRANSLATION_MODES[index]);
-            self.set_translation(remaining)?;
+            remaining.retain(|mode| *mode != direction);
+            self.apply_translation(remaining);
         }
         self.translation_busy[index] = Some(install);
         self.translation_progress[index] = 0;
@@ -356,12 +408,12 @@ impl App {
         Ok(())
     }
     fn set_translation(&mut self, directions: Vec<&'static str>) -> Result<()> {
-        if self.translation_directions == directions {
+        if directions.is_empty() && !self.translation_available() {
             return Ok(());
         }
         if !directions.is_empty() {
             ensure!(
-                !self.demo && loopback(&self.endpoint),
+                self.translation_available(),
                 "{}",
                 self.text("translationUnavailable")
             );
@@ -379,6 +431,69 @@ impl App {
                 self.text("installTranslationFirst")
             );
             services::ensure_module(&self.paths)?;
+        }
+        let mut preferences = self.translation_preferences.clone();
+        preferences.directions.clone_from(&directions);
+        self.save_translation(preferences)?;
+        self.apply_translation(directions);
+        Ok(())
+    }
+    fn save_translation(&mut self, preferences: TranslationPreferences) -> Result<()> {
+        preferences.save(&self.paths.state)?;
+        self.translation_preferences = preferences;
+        Ok(())
+    }
+    fn restore_translation(&mut self) {
+        if !self.translation_available() {
+            return;
+        }
+        self.apply_saved_translation();
+        for direction in self.translation_preferences.downloads.clone() {
+            let index = TRANSLATION_MODES.iter().position(|mode| *mode == direction).unwrap();
+            let result = if self.translation_installed[index] {
+                self.finish_translation_download(index, true)
+            } else if !self.service.external_translation(index) {
+                self.manage_translation(index, true)
+            } else {
+                Ok(())
+            };
+            if let Err(error) = result {
+                self.status(&error.to_string());
+            }
+        }
+    }
+    fn finish_translation_download(&mut self, index: usize, installed: bool) -> Result<()> {
+        let direction = TRANSLATION_MODES[index];
+        let mut preferences = self.translation_preferences.clone();
+        preferences.finish_download(direction, installed);
+        self.save_translation(preferences)?;
+        if installed {
+            self.apply_saved_translation();
+        }
+        Ok(())
+    }
+    fn apply_saved_translation(&mut self) {
+        let directions = TRANSLATION_MODES
+            .into_iter()
+            .enumerate()
+            .filter_map(|(index, mode)| {
+                (self.translation_installed[index]
+                    && self.translation_busy[index].is_none()
+                    && self.translation_preferences.directions.contains(&mode))
+                .then_some(mode)
+            })
+            .collect::<Vec<_>>();
+        if !directions.is_empty() {
+            if let Err(error) = services::ensure_module(&self.paths) {
+                self.status(&error.to_string());
+                return;
+            }
+        }
+        self.apply_translation(directions);
+    }
+    fn apply_translation(&mut self, directions: Vec<&'static str>) {
+        if self.translation_directions == directions {
+            return;
         }
         for (index, task) in self.translation_tasks.iter_mut().enumerate() {
             if !directions.contains(&TRANSLATION_MODES[index]) {
@@ -400,7 +515,6 @@ impl App {
                 self.prepare(index);
             }
         }
-        Ok(())
     }
     fn prepare(&mut self, index: usize) {
         if self.translation_tasks[index].is_some() {
@@ -508,19 +622,16 @@ impl App {
             Notice::TranslationManaged(index, installed, result) => {
                 self.translation_installed[index] = installed;
                 let operation = self.translation_busy[index].take();
+                if operation == Some(true) {
+                    if let Err(error) = self.finish_translation_download(index, installed && result.is_ok()) {
+                        self.status(&error.to_string());
+                    }
+                }
                 if let Err(error) = result {
                     log::error("translation", format_args!("module_change_failed direction={}", TRANSLATION_MODES[index]));
                     self.status(&error.to_string());
                 } else {
                     log::info("translation", format_args!("module_change_complete direction={} installed={installed}", TRANSLATION_MODES[index]));
-                    if operation == Some(true) && installed {
-                        let mut directions = self.translation_directions.clone();
-                        directions.push(TRANSLATION_MODES[index]);
-                        match self.set_translation(directions) {
-                            Ok(()) => return,
-                            Err(error) => self.status(&error.to_string()),
-                        }
-                    }
                 }
                 self.publish_translation_modules();
             }
@@ -537,7 +648,7 @@ impl App {
                         log::warn("translation", format_args!("prepare_failed direction={}", TRANSLATION_MODES[index]));
                         let mut remaining = self.translation_directions.clone();
                         remaining.retain(|mode| *mode != TRANSLATION_MODES[index]);
-                        let _ = self.set_translation(remaining);
+                        self.apply_translation(remaining);
                         self.status(&error.to_string());
                     }
                 }
@@ -552,7 +663,7 @@ impl App {
                 }
                 Some("translation") => {
                     if let Some(error) = message["error"].as_str() {
-                        let _ = self.set_translation(Vec::new());
+                        self.apply_translation(Vec::new());
                         self.status(error);
                     }
                     self.publish(message);
@@ -860,7 +971,7 @@ fn read_language(state: &Path) -> String {
 }
 
 #[cfg(test)]
-mod language_tests {
+mod preference_tests {
     use super::*;
 
     #[test]
@@ -877,6 +988,36 @@ mod language_tests {
         fs::remove_file(state.join("nowsub.json")).unwrap();
         fs::remove_file(state.join(".nowsub-lock")).unwrap();
         fs::remove_dir(state).unwrap();
+    }
+
+    #[test]
+    fn translation_selection_and_pending_downloads_survive_reload() -> Result<()> {
+        let state = env::temp_dir().join(format!("nowsub-translation-{}", std::process::id()));
+        fs::create_dir(&state)?;
+        let mut settings = TranslationPreferences::load(&state);
+        assert!(settings.directions.is_empty());
+        assert!(settings.downloads.is_empty());
+        settings.directions.push("ja-zh");
+        settings.downloads.extend(["zh-en", "en-zh"]);
+        settings.save(&state)?;
+
+        let mut settings = TranslationPreferences::load(&state);
+        assert_eq!(settings.directions, ["ja-zh"]);
+        assert_eq!(settings.downloads, ["zh-en", "en-zh"]);
+        settings.finish_download("zh-en", true);
+        settings.finish_download("en-zh", false);
+        settings.save(&state)?;
+
+        let mut settings = TranslationPreferences::load(&state);
+        assert_eq!(settings.directions, ["ja-zh", "zh-en"]);
+        assert!(settings.downloads.is_empty());
+        settings.directions.clear();
+        settings.save(&state)?;
+        assert!(TranslationPreferences::load(&state).directions.is_empty());
+        fs::remove_file(state.join("nowsub.json"))?;
+        fs::remove_file(state.join(".nowsub-lock"))?;
+        fs::remove_dir(state)?;
+        Ok(())
     }
 }
 
@@ -1157,6 +1298,7 @@ fn app_main(args: &[String], paths: Paths, language: &str) -> Result<i32> {
     let installed = !demo && paths.runtime.join(".nowsub-installed").is_file();
     let auto_updates = installed && nowsub_state::get(&paths.state, "auto-check-updates") == Some(Value::Bool(true));
     let translation_installed = std::array::from_fn(|index| service.translation_installed(index));
+    let translation_preferences = TranslationPreferences::load(&paths.state);
     let locale = UiLocale::resolve(language);
     let mut app = App {
         paths,
@@ -1172,6 +1314,7 @@ fn app_main(args: &[String], paths: Paths, language: &str) -> Result<i32> {
         stop,
         service,
         translation_directions: Vec::new(),
+        translation_preferences,
         translation_tasks: std::array::from_fn(|_| None),
         translation_installed,
         translation_busy: [None; TRANSLATION_MODES.len()],
@@ -1214,6 +1357,7 @@ fn app_main(args: &[String], paths: Paths, language: &str) -> Result<i32> {
         app.caption_demo();
         app.publish(json!({"type":"translation","enabled":false}));
     } else {
+        app.restore_translation();
         if local {
             app.start_core();
             if !host_input {
