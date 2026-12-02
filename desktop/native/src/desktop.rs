@@ -507,14 +507,22 @@ impl App {
             }
             Notice::TranslationManaged(index, installed, result) => {
                 self.translation_installed[index] = installed;
-                self.translation_busy[index] = None;
-                self.publish_translation_modules();
+                let operation = self.translation_busy[index].take();
                 if let Err(error) = result {
                     log::error("translation", format_args!("module_change_failed direction={}", TRANSLATION_MODES[index]));
                     self.status(&error.to_string());
                 } else {
                     log::info("translation", format_args!("module_change_complete direction={} installed={installed}", TRANSLATION_MODES[index]));
+                    if operation == Some(true) && installed {
+                        let mut directions = self.translation_directions.clone();
+                        directions.push(TRANSLATION_MODES[index]);
+                        match self.set_translation(directions) {
+                            Ok(()) => return,
+                            Err(error) => self.status(&error.to_string()),
+                        }
+                    }
                 }
+                self.publish_translation_modules();
             }
             Notice::Download(index, ticket, result) => {
                 if !self.translation_tasks[index]
