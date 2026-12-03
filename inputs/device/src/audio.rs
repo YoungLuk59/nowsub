@@ -25,20 +25,29 @@ pub fn devices() -> Result<Vec<(String, String)>> {
             Some((format!("{index}:{name}"), name))
         });
     #[cfg(target_os = "windows")]
-    let inputs = inputs.chain(
-        host.output_devices()?
+    let inputs = inputs
+        .chain(host.default_output_device().and_then(|device| {
+            Some(("loopback:default".into(), device.name().ok()?))
+        }))
+        .chain(host.output_devices()?
             .enumerate()
             .filter_map(|(index, device)| {
                 let name = device.name().ok()?;
                 Some((format!("loopback:{index}:{name}"), name))
-            }),
-    );
+            }));
     Ok(inputs.collect())
 }
 
 pub fn open_exact(id: &str) -> Result<AudioStream> {
     if id == "default" {
         return open("");
+    }
+    #[cfg(target_os = "windows")]
+    if id == "loopback:default" {
+        let device = cpal::default_host()
+            .default_output_device()
+            .ok_or_else(|| anyhow!("没有可用的系统输出设备"))?;
+        return open_device(&device, true);
     }
     let loopback = id.strip_prefix("loopback:");
     let (index, name) = loopback

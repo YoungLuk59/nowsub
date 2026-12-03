@@ -200,6 +200,8 @@ struct App {
     demo: bool,
     host_input: bool,
     local: bool,
+    first_run: bool,
+    welcome_input: Option<&'static str>,
     restart_requested: bool,
     connection: mpsc::Sender<Value>,
     connection_commands: Option<mpsc::Receiver<Value>>,
@@ -303,6 +305,39 @@ impl App {
     }
     fn command(&self, value: Value) {
         let _ = self.connection.send(value);
+    }
+    fn publish_welcome(&mut self, error: Option<&str>) {
+        self.publish(json!({
+            "type":"welcome","active":self.first_run,"pending":self.welcome_input.is_some(),"error":error
+        }));
+    }
+    fn complete_welcome(&mut self) -> Result<()> {
+        nowsub_state::set(&self.paths.state, nowsub_state::ONBOARDING_COMPLETE, json!(true))?;
+        self.first_run = false;
+        self.welcome_input = None;
+        self.publish_welcome(None);
+        Ok(())
+    }
+    fn handle_welcome_input(&mut self, message: &Value) {
+        if !self.first_run {
+            return;
+        }
+        let selected = self.welcome_input.filter(|id| message["selection"] == *id);
+        let active = message["active"].as_str();
+        let confirmed = selected.is_some_and(|id| {
+            message["error"].is_null()
+                && (active == Some(id) || id == "default" && active == Some("loopback:default"))
+        });
+        if confirmed || message["effectReady"] == true {
+            if let Err(error) = self.complete_welcome() {
+                log::error("desktop", format_args!("welcome_save_failed {error}"));
+                self.welcome_input = None;
+                self.publish_welcome(Some("welcomeSaveFailed"));
+            }
+        } else if selected.is_some() {
+            self.welcome_input = None;
+            self.publish_welcome(Some("welcomeInputFailed"));
+        }
     }
     fn use_audcore_input(&mut self, source: &str) -> bool {
         if !self.local || self.host_input || !nowsub_core::audcore_source(source) {
@@ -671,11 +706,13 @@ impl App {
                     self.publish(message);
                 }
                 Some("inputs") => {
+                    self.handle_welcome_input(&message);
                     if let Some(error) = message["error"].as_str() {
                         self.status(error);
                     }
                     self.publish(message);
                 }
+                Some("inputSelection") => self.handle_welcome_input(&message),
                 Some("style") => self.publish(message),
                 _ => {}
             },
@@ -699,6 +736,7 @@ impl App {
                 return Ok(Value::Array(
                     [
                         "desktop",
+                        "welcome",
                         "updateCheck",
                         "window",
                         "editing",
@@ -776,6 +814,19 @@ impl App {
                     self.command(json!({"type":"get_inputs"}));
                 }
             }
+            "chooseWelcomeInput" if mode == 1 && self.first_run => {
+                let input = match argument.as_str() {
+                    Some("microphone") => "default",
+                    Some("system") => "loopback:default",
+                    _ => return Err(anyhow!("{}", self.text("invalidInput"))),
+                };
+                if self.welcome_input.is_none() {
+                    self.welcome_input = Some(input);
+                    self.publish_welcome(None);
+                    self.command(json!({"type":"set_input","id":input}));
+                }
+            }
+            "finishWelcome" if mode == 1 && self.first_run => self.complete_welcome()?,
             "setInput" => {
                 ensure!(!self.host_input, "{}", self.text("cannotSelectInput"));
                 let input = argument
@@ -1289,6 +1340,11 @@ fn app_main(args: &[String], paths: Paths, language: &str) -> Result<i32> {
     let audcore_input = option(args, "--audcore-input")?;
     ensure!(audcore_input.is_none_or(nowsub_core::audcore_source), "无效的声核效果器音源");
     let standalone = !demo && !host_input;
+    let first_run = local && standalone && nowsub_state::needs_onboarding(&paths.state)
+        .unwrap_or_else(|error| {
+            log::warn("desktop", format_args!("welcome_state_unavailable {error}"));
+            false
+        });
     log::info("desktop", format_args!("mode local={local} host_input={host_input} demo={demo}"));
     let (commands, recv) = mpsc::channel();
     let (sender, pending) = mpsc::channel();
@@ -1326,6 +1382,8 @@ fn app_main(args: &[String], paths: Paths, language: &str) -> Result<i32> {
         demo,
         host_input,
         local,
+        first_run,
+        welcome_input: None,
         restart_requested: false,
         connection: commands,
         connection_commands: (!demo).then_some(recv),
@@ -1363,6 +1421,7 @@ fn app_main(args: &[String], paths: Paths, language: &str) -> Result<i32> {
         "recentChanges":recent_changes}),
     );
     app.publish(json!({"type":"window","data":app.window}));
+    app.publish_welcome(None);
     app.publish_update();
     app.publish_spout("", false);
     app.publish(json!({"type":"spoutSize","data":{"width":spout_width,"height":spout_height}}));
@@ -1399,7 +1458,7 @@ fn app_main(args: &[String], paths: Paths, language: &str) -> Result<i32> {
             state.as_ptr(),
             standalone,
             local,
-            audcore_input.is_some() || args.iter().any(|arg| arg == "--show-settings"),
+            first_run || audcore_input.is_some() || args.iter().any(|arg| arg == "--show-settings"),
             spout_enabled,
             spout_width,
             spout_height,
@@ -1488,6 +1547,7 @@ fn asset(path: &str) -> Option<&'static [u8]> {
         "/caption-controls.mjs" => include_bytes!("../../../web/caption-controls.mjs"),
         "/balanced-lines.mjs" => include_bytes!("../../../web/balanced-lines.mjs"),
         "/settings.mjs" => include_bytes!("../../../web/settings.mjs"),
+        "/first-run.css" => include_bytes!("../../../web/first-run.css"),
         "/input-devices.mjs" => include_bytes!("../../../web/input-devices.mjs"),
         "/skins.mjs" => include_bytes!("../../../web/skins.mjs"),
         "/style.css" => include_bytes!("../../../web/style.css"),

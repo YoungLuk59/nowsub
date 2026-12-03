@@ -41,6 +41,7 @@
     setStyle: value => call("setStyle", value), setLanguage: value => call("setLanguage", value),
     getSegmentation: () => call("getSegmentation"), setSegmentation: value => call("setSegmentation", value),
     getInputs: () => call("getInputs"), setInput: value => call("setInput", value),
+    chooseWelcomeInput: value => call("chooseWelcomeInput", value), finishWelcome: () => call("finishWelcome"),
     openHostEffect: kind => call("openHostEffect", kind), dragHostEffect: () => call("dragHostEffect"),
     setTranslation: value => call("setTranslation", value), copySource: () => call("copySource"),
     addSourceToEdo: () => call("addSourceToEdo"),

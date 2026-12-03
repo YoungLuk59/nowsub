@@ -76,30 +76,65 @@ export function mountSettings(host) {
   }
   const hostEffects = document.querySelector('.host-effect-inputs');
   const effectFiles = [...hostEffects.querySelectorAll('[data-effect-file]')];
-  const dragEffect = effectFiles[0];
-  let effectPress;
-  let effectDragged = false;
-  dragEffect.addEventListener('pointerdown', event => {
-    if (event.button !== 0 || event.pointerType !== 'mouse') return;
-    effectPress = { x: event.clientX, y: event.clientY };
-    effectDragged = false;
-    dragEffect.setPointerCapture(event.pointerId);
-  });
-  dragEffect.addEventListener('pointermove', event => {
-    if (!effectPress || !(event.buttons & 1) ||
-        Math.hypot(event.clientX - effectPress.x, event.clientY - effectPress.y) < 5) return;
-    effectPress = undefined;
-    effectDragged = true;
-    void call('dragHostEffect');
-  });
-  for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) {
-    dragEffect.addEventListener(event, () => { effectPress = undefined; });
-  }
-  for (const button of effectFiles) {
+  const welcome = settingsPane.querySelector('.first-run');
+  const welcomeStatus = welcome.querySelector('[role="status"]');
+  const welcomeTiles = [...welcome.querySelectorAll('[data-welcome-input]')];
+  const welcomeFx = welcome.querySelector('[data-welcome-input="fx"]');
+  let welcomeState = { active: false };
+  let welcomeInputs;
+  let welcomeFxAvailable = false;
+
+  function wireEffectFile(button, kind) {
+    let press;
+    let dragged = false;
+    if (kind === 'fx') {
+      button.addEventListener('pointerdown', event => {
+        if (event.button !== 0 || event.pointerType !== 'mouse') return;
+        press = { x: event.clientX, y: event.clientY };
+        dragged = false;
+        button.setPointerCapture(event.pointerId);
+      });
+      button.addEventListener('pointermove', event => {
+        if (!press || !(event.buttons & 1) ||
+            Math.hypot(event.clientX - press.x, event.clientY - press.y) < 5) return;
+        press = undefined;
+        dragged = true;
+        void call('dragHostEffect');
+      });
+      for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+        button.addEventListener(event, () => { press = undefined; });
+      }
+    }
     button.addEventListener('click', event => {
-      if (button === dragEffect && effectDragged && event.detail) return;
-      void call('openHostEffect', button.dataset.effectFile);
+      if (dragged && event.detail) return;
+      void call('openHostEffect', kind);
     });
+  }
+
+  for (const button of effectFiles) wireEffectFile(button, button.dataset.effectFile);
+  wireEffectFile(welcomeFx, 'fx');
+  for (const button of welcomeTiles) {
+    const choice = button.dataset.welcomeInput;
+    if (choice === 'fx') continue;
+    button.addEventListener('click', () => {
+      if (!welcomeState.active || button.disabled) return;
+      if (choice === 'custom') void call('finishWelcome');
+      else void call('chooseWelcomeInput', choice);
+    });
+  }
+
+  function renderWelcome() {
+    welcome.hidden = !welcomeState.active;
+    settingsPane.toggleAttribute('data-welcome', welcomeState.active);
+    for (const button of welcomeTiles) {
+      const choice = button.dataset.welcomeInput;
+      button.disabled = choice === 'fx' ? !welcomeFxAvailable
+        : choice !== 'custom' && Boolean(welcomeState.pending || welcomeInputs?.offline || welcomeInputs?.selectable === false);
+    }
+    const key = welcomeState.error || (welcomeInputs?.offline ? 'inputOffline'
+      : welcomeState.pending ? 'welcomeConnecting' : 'welcomeHint');
+    welcomeStatus.dataset.i18n = key;
+    welcomeStatus.textContent = t(key, key === 'welcomeHint' ? '开始识别后，字幕会显示在屏幕上。' : '');
   }
   const languages = document.querySelector('#languages');
   const languageMenu = languages.querySelector('select');
@@ -494,6 +529,8 @@ export function mountSettings(host) {
         }
         inputRow.hidden = Boolean(item.hostInput);
         for (const button of effectFiles) button.disabled = !item.hostEffects?.[button.dataset.effectFile];
+        welcomeFxAvailable = Boolean(item.hostEffects?.fx);
+        renderWelcome();
         hostEffects.querySelector('p').hidden = effectFiles.every(button => !button.disabled);
         if (!item.hostInput && !item.demo && !readInputs) {
           readInputs = true;
@@ -530,7 +567,23 @@ export function mountSettings(host) {
         break;
       case 'inputs':
         inputDevices.update(item);
+        welcomeInputs = item;
+        renderWelcome();
         break;
+      case 'welcome': {
+        const wasActive = welcomeState.active;
+        welcomeState = item;
+        renderWelcome();
+        if (wasActive && !item.active) {
+          navigation.querySelector('[data-page="general"]').click();
+          panel.scrollTop = 0;
+          title.focus();
+        } else if (!wasActive && item.active) {
+          panel.scrollTop = 0;
+          welcome.querySelector('h1').focus();
+        }
+        break;
+      }
       case 'settingsPage':
         if (item.page === 'general') navigation.querySelector('[data-page="general"]').click();
         break;

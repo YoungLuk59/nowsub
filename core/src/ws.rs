@@ -332,6 +332,13 @@ fn service_client(
                 if snapshot["type"] == "inputs"
                     && !accept_inputs(input_revision, &snapshot, true)
                 {
+                    if snapshot["selection"].is_string() {
+                        let reply = json!({"type":"inputSelection","selection":snapshot["selection"],
+                            "active":snapshot["active"],"error":snapshot["error"]});
+                        if !keep_socket(socket.write(Message::Text(reply.to_string()))) {
+                            return false;
+                        }
+                    }
                     continue;
                 }
                 if !keep_socket(socket.write(Message::Text(snapshot.to_string()))) {
@@ -466,6 +473,7 @@ fn service_client(
                         } else if !keep_socket(socket.write(Message::Text(
                             json!({
                                 "type":response_type,
+                                "selection":message["id"],
                                 "error":if response_type == "inputs" {"Input control busy"} else {"翻译控制忙，请重试"}
                             })
                             .to_string(),

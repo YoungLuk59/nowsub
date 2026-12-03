@@ -4,6 +4,7 @@ use serde_json::{json, Value};
 use std::{path::Path, sync::mpsc::SyncSender, time::{Duration, Instant}};
 
 const PREFERENCE: &str = "voice-input";
+pub const DEFAULT_OUTPUT: &str = "loopback:default";
 const EFFECT_CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const EFFECT_OFFLINE_GRACE: Duration = Duration::from_secs(1);
 
@@ -21,7 +22,7 @@ pub struct Request {
 }
 
 struct Lock {
-    previous: String,
+    previous: Option<String>,
     offline_at: Option<Instant>,
 }
 
@@ -54,13 +55,14 @@ impl Inputs {
         let saved = nowsub_state::get(state, PREFERENCE)?;
         let id = saved.as_str()?;
         self.devices = source.list().unwrap_or_default();
-        let selector = if id == "default" || id.starts_with("aud-io:") {
+        let selector = if id == "default" || id == DEFAULT_OUTPUT || id.starts_with("aud-io:") {
             Some(id)
         } else {
             find_device(id, &self.devices)
         }?
         .to_owned();
-        let restored = self.open(&selector, source, aud_io);
+        let restored = if selector == "default" { self.open_default(source) }
+            else { self.open(&selector, source, aud_io) };
         if restored.is_err() {
             log::warn("input", "saved_selection_unavailable");
         }
@@ -85,6 +87,11 @@ impl Inputs {
         Ok(stream)
     }
 
+    fn open_default<'a>(&mut self, source: &'a InputModule) -> anyhow::Result<AudioStream<'a>> {
+        self.open("default", source, None)
+            .or_else(|_| self.open(DEFAULT_OUTPUT, source, None))
+    }
+
     fn lock_effect<'a>(
         &mut self,
         id: &str,
@@ -95,10 +102,10 @@ impl Inputs {
         if self.lock.is_some() && self.active_shared.as_deref() == id.strip_prefix("aud-io:") {
             return Ok(false);
         }
-        let previous = self.lock.as_ref().map(|lock| lock.previous.clone())
-            .or_else(|| self.active_shared.as_ref().map(|id| format!("aud-io:{id}")))
-            .or_else(|| input.as_ref().map(|stream| stream.selector.clone()))
-            .unwrap_or_else(|| "default".into());
+        let previous = self.lock.as_ref().map(|lock| lock.previous.clone()).unwrap_or_else(|| {
+            self.active_shared.as_ref().map(|id| format!("aud-io:{id}"))
+                .or_else(|| input.as_ref().map(|stream| stream.selector.clone()))
+        });
         let stream = self.open(id, source, aud_io)?;
         self.lock = Some(Lock { previous, offline_at: Some(Instant::now() + EFFECT_CONNECT_TIMEOUT) });
         *input = Some(stream);
@@ -114,9 +121,9 @@ impl Inputs {
         state: Option<&Path>,
     ) -> bool {
         if !source.selectable() {
-            let _ = request
-                .reply
-                .try_send(json!({"type":"inputs", "selectable":false,"devices":[],"active":null}));
+            let _ = request.reply.try_send(json!({
+                "type":"inputs", "selectable":false,"devices":[],"active":null,"selection":request.selection
+            }));
             return false;
         }
         let mut changed = false;
@@ -129,6 +136,7 @@ impl Inputs {
             Some(_) if self.lock.is_some() => Err(anyhow::anyhow!("当前输入已锁定到声核效果器")),
             Some(id)
                 if id == "default"
+                    || id == DEFAULT_OUTPUT
                     || id.starts_with("aud-io:")
                     || self.devices.iter().any(|(key, _)| key == id) =>
             {
@@ -141,7 +149,12 @@ impl Inputs {
                         }
                     });
                     if !current {
-                        *input = Some(self.open(id, source, aud_io)?);
+                        let opened = if id == "default" && state.is_some() {
+                            self.open_default(source)
+                        } else {
+                            self.open(id, source, aud_io)
+                        }?;
+                        *input = Some(opened);
                         changed = true;
                     }
                     if let Some(state) = state {
@@ -168,9 +181,11 @@ impl Inputs {
         } else if result.is_err() {
             log::warn("input", "enumeration_failed");
         }
-        let _ = request
-            .reply
-            .try_send(self.snapshot(input, result.err().map(|error| error.to_string())));
+        let mut snapshot = self.snapshot(input, result.err().map(|error| error.to_string()));
+        if let Some(selection) = request.selection {
+            snapshot["selection"] = json!(selection);
+        }
+        let _ = request.reply.try_send(snapshot);
         changed
     }
 
@@ -218,8 +233,10 @@ impl Inputs {
         if let Ok(devices) = source.list() {
             self.devices = devices;
         }
-        let previous = find_device(&previous, &self.devices).unwrap_or(&previous).to_owned();
-        *input = self.open(&previous, source, aud_io).or_else(|_| self.open("default", source, aud_io)).ok();
+        *input = previous.and_then(|previous| {
+            let previous = find_device(&previous, &self.devices).unwrap_or(&previous).to_owned();
+            self.open(&previous, source, aud_io).or_else(|_| self.open_default(source)).ok()
+        });
         true
     }
 
@@ -247,7 +264,10 @@ impl Inputs {
             .chain(self.active_shared.iter().filter(|id| !self.shared.iter().any(|(key, _)| key == *id))
                 .map(|id| json!({"id":format!("aud-io:{id}"),"name":format!("Aud-IO · {id}（等待音源）")})))
             .collect::<Vec<_>>();
-        json!({"type":"inputs","selectable":self.lock.is_none(),"locked":self.lock.is_some(),"devices":devices,"active":active,"error":error,"revision":self.revision})
+        let effect_ready = self.lock.is_some() && self.active_shared.as_ref().is_some_and(|selected| {
+            self.shared.iter().any(|(id, _)| id == selected)
+        });
+        json!({"type":"inputs","selectable":self.lock.is_none(),"locked":self.lock.is_some(),"effectReady":effect_ready,"devices":devices,"active":active,"error":error,"revision":self.revision})
     }
 }
 
@@ -275,7 +295,7 @@ mod tests {
     fn effect_lock_requires_confirmed_absence() {
         let now = Instant::now();
         let mut lock = Lock {
-            previous: "default".into(),
+            previous: Some("default".into()),
             offline_at: Some(now + EFFECT_CONNECT_TIMEOUT),
         };
         assert!(!lock.offline(false, now + EFFECT_OFFLINE_GRACE));

@@ -33,6 +33,7 @@ export function mountInputDevices(row, t, call) {
 
   function labels(entry) {
     if (entry?.name == null) return [t('systemDefault', '系统默认'), ''];
+    if (entry.id === 'loopback:default') return [t('systemDefaultOutput', '系统默认输出'), entry.name];
     const name = entry.name.trimEnd();
     if (entry.id.startsWith('aud-io:')) {
       const source = entry.id.slice('aud-io:'.length);

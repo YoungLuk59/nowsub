@@ -5,224 +5,61 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>NowSub！首次启动预览</title>
   <link rel="stylesheet" href="../web/style.css">
-  <style>
-    .settings {
-      grid-template: "content" minmax(0, 1fr) / minmax(0, 1fr);
-      background: #222329;
-      cursor: default;
-    }
-    .settings-content {
-      display: grid;
-      grid-template-rows: minmax(min-content, 1fr) auto;
-      padding-block: 14px;
-    }
-    .first-run { display: grid; place-items: center; }
-    .welcome-stage {
-      display: grid;
-      grid-template-rows: auto auto minmax(0, 1fr) 2.8em;
-      gap: clamp(5px, 1.5vh, 12px);
-      width: min(100%, 520px, max(288px, calc((100dvh - 100px) * 4 / 3)));
-      aspect-ratio: 4 / 3;
-      container-type: inline-size;
-      align-content: center;
-      text-align: center;
-    }
-    .settings .welcome-stage h1 { font-size: clamp(18px, 4.2vw, 24px); }
-    .quick-grid {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      grid-template-rows: repeat(2, minmax(0, 1fr));
-      gap: 5px;
-    }
-    .quick-grid button {
-      display: grid;
-      place-items: center;
-      align-content: center;
-      grid-template-rows: minmax(0, auto) auto auto;
-      gap: clamp(2px, 0.5vh, 5px);
-      min-width: 0;
-      min-height: 0;
-      padding: 2px 6px;
-      border: 0;
-      background: var(--tile);
-      color: #302b34;
-      font-weight: 650;
-      white-space: normal;
-    }
-    .quick-grid button:focus-visible { outline: 2px solid var(--icon); outline-offset: -4px; }
-    #quick-mic { --tile: #e9dce6; --icon: #774760; border-radius: 24px 5px 5px 5px; }
-    #quick-system { --tile: #dae5ee; --icon: #3e6078; border-radius: 5px 24px 5px 5px; }
-    #quick-custom { --tile: #dceae2; --icon: #386651; border-radius: 5px 5px 5px 24px; }
-    #fx-file { --tile: #efe4d3; --icon: #765536; border-radius: 5px 5px 24px 5px; cursor: grab; }
-    #fx-file:active { cursor: grabbing; }
-    .quick-grid svg { width: clamp(18px, 8cqw, 42px); height: auto; color: var(--icon); }
-    .quick-grid small { font-size: 12px; font-weight: 400; color: #544954; }
-    .quick-status { margin: 0; color: var(--muted); }
-    .demo { width: min(100%, 520px); margin: 12px auto 0; color: var(--muted); }
-    .demo summary { cursor: pointer; }
-    .demo-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-block-start: 6px; }
-    .demo-scenarios { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; min-width: 0; padding: 0; border: 0; }
-    .demo-scenarios legend { float: left; margin-inline-end: 10px; }
-    .demo-scenarios label { display: inline-flex; align-items: center; gap: 4px; }
-    .demo-scenarios input { margin: 0; accent-color: var(--mint); }
-    .demo button { background: transparent; }
-    .demo button:hover:enabled { background: var(--raised); }
-    .demo button[data-drag-over]:enabled { background: var(--selected); }
-    @media (max-width: 540px) {
-      .settings-content { padding-inline: 12px; }
-    }
-    @container (max-width: 360px) {
-      .quick-grid button { line-height: 1.1; }
-      .quick-grid svg { width: 18px; }
-    }
-  </style>
+  <link rel="stylesheet" href="../web/first-run.css">
 </head>
 <body data-view="settings">
-  <main class="settings">
-    <div class="settings-grid">
-      <div class="settings-content">
-        <section class="first-run" id="welcome" aria-labelledby="welcome-title">
-          <div class="welcome-stage">
-            <h1 id="welcome-title" tabindex="-1">欢迎启动 NowSub！</h1>
-            <h2 id="quick-heading">选择字幕使用场景</h2>
-            <div class="quick-grid" role="group" aria-labelledby="quick-heading">
-              <button type="button" id="quick-mic">
-                <svg viewBox="0 0 64 60" fill="none" aria-hidden="true">
-                  <rect x="23" y="9" width="18" height="31" rx="9" fill="currentColor" fill-opacity=".19" stroke="currentColor" stroke-width="2.5"/>
-                  <path d="M18 31a14 14 0 0 0 28 0M32 45v8m-8 0h16" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/>
-                  <circle cx="29" cy="23" r="1.4" fill="currentColor"/><circle cx="35" cy="23" r="1.4" fill="currentColor"/>
-                  <path d="M30 27q2 3 4 0M50 12v8m-4-4h8M11 21l2 4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
-                </svg>
-                <span>给麦克风</span>
-                <small>识别你说的话</small>
-              </button>
-              <button type="button" id="quick-system">
-                <svg viewBox="0 0 64 60" fill="none" aria-hidden="true">
-                  <rect x="8" y="11" width="43" height="33" rx="8" fill="currentColor" fill-opacity=".17" stroke="currentColor" stroke-width="2.5"/>
-                  <path d="M29 44v7m-9 0h18M17 25h6l8-6v18l-8-6h-6z" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>
-                  <path d="M36 24q5 4 0 8m5-11q8 7 0 14M57 8v8m-4-4h8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
-                </svg>
-                <span>给系统声音</span>
-                <small>识别电脑播放的声音</small>
-              </button>
-              <button type="button" id="quick-custom">
-                <svg viewBox="0 0 64 60" fill="none" aria-hidden="true">
-                  <path d="M15 15h34M15 30h34M15 45h34" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/>
-                  <rect x="21" y="10" width="11" height="10" rx="4" fill="#bed8c9" stroke="currentColor" stroke-width="2.3"/>
-                  <rect x="35" y="25" width="11" height="10" rx="4" fill="#bed8c9" stroke="currentColor" stroke-width="2.3"/>
-                  <rect x="24" y="40" width="11" height="10" rx="4" fill="#bed8c9" stroke="currentColor" stroke-width="2.3"/>
-                  <path d="M54 42v8m-4-4h8M9 8v6m-3-3h6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
-                </svg>
-                <span>自定义输入</span>
-                <small>在设置里选择音源</small>
-              </button>
-              <button type="button" id="fx-file" draggable="true" aria-describedby="quick-status" title="可拖到声核通道">
-                <svg viewBox="0 0 64 60" fill="none" aria-hidden="true">
-                  <path d="M25 19V11m14 8V11M32 40v4a7 7 0 0 1-7 7h-5" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/>
-                  <path d="M20 20h24v8a12 12 0 0 1-24 0z" fill="currentColor" fill-opacity=".19" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round"/>
-                  <circle cx="28" cy="27" r="1.25" fill="currentColor"/><circle cx="36" cy="27" r="1.25" fill="currentColor"/>
-                  <path d="M29 31q3 4 6 0M52 17v10m-5-5h10M13 30l-4-3m5 10-4 2" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
-                </svg>
-                <span>声核效果器</span>
-                <small>拖到声核通道取音</small>
-              </button>
-            </div>
-            <p class="quick-status" id="quick-status" role="status"></p>
+  <main class="settings" data-welcome>
+    <div class="settings-content">
+      <section class="first-run" id="welcome" aria-labelledby="welcome-title">
+        <div class="welcome-stage">
+          <h1 id="welcome-title" tabindex="-1" data-i18n="welcomeTitle">欢迎启动 NowSub！</h1>
+          <h2 id="quick-heading" data-i18n="welcomeScene">选择字幕使用场景</h2>
+          <div class="quick-grid" role="group" aria-labelledby="quick-heading">
+            <button type="button" data-welcome-input="microphone">
+              <svg viewBox="0 0 64 60" fill="none" aria-hidden="true">
+                <rect x="23" y="9" width="18" height="31" rx="9" fill="currentColor" fill-opacity=".19" stroke="currentColor" stroke-width="2.5"/>
+                <path d="M18 31a14 14 0 0 0 28 0M32 45v8m-8 0h16" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/>
+                <circle cx="29" cy="23" r="1.4" fill="currentColor"/><circle cx="35" cy="23" r="1.4" fill="currentColor"/>
+                <path d="M30 27q2 3 4 0M50 12v8m-4-4h8M11 21l2 4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+              </svg>
+              <span data-i18n="welcomeMic">给麦克风</span>
+              <small data-i18n="welcomeMicDetail">识别你说的话</small>
+            </button>
+            <button type="button" data-welcome-input="system">
+              <svg viewBox="0 0 64 60" fill="none" aria-hidden="true">
+                <rect x="8" y="11" width="43" height="33" rx="8" fill="currentColor" fill-opacity=".17" stroke="currentColor" stroke-width="2.5"/>
+                <path d="M29 44v7m-9 0h18M17 25h6l8-6v18l-8-6h-6z" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>
+                <path d="M36 24q5 4 0 8m5-11q8 7 0 14M57 8v8m-4-4h8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+              </svg>
+              <span data-i18n="welcomeSystem">给系统声音</span>
+              <small data-i18n="welcomeSystemDetail">识别电脑播放的声音</small>
+            </button>
+            <button type="button" data-welcome-input="custom">
+              <svg viewBox="0 0 64 60" fill="none" aria-hidden="true">
+                <path d="M15 15h34M15 30h34M15 45h34" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/>
+                <rect x="21" y="10" width="11" height="10" rx="4" fill="#bed8c9" stroke="currentColor" stroke-width="2.3"/>
+                <rect x="35" y="25" width="11" height="10" rx="4" fill="#bed8c9" stroke="currentColor" stroke-width="2.3"/>
+                <rect x="24" y="40" width="11" height="10" rx="4" fill="#bed8c9" stroke="currentColor" stroke-width="2.3"/>
+                <path d="M54 42v8m-4-4h8M9 8v6m-3-3h6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+              </svg>
+              <span data-i18n="welcomeCustom">自定义输入</span>
+              <small data-i18n="welcomeCustomDetail">在设置里选择音源</small>
+            </button>
+            <button type="button" data-welcome-input="fx" aria-describedby="quick-status">
+              <svg viewBox="0 0 64 60" fill="none" aria-hidden="true">
+                <path d="M25 19V11m14 8V11M32 40v4a7 7 0 0 1-7 7h-5" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/>
+                <path d="M20 20h24v8a12 12 0 0 1-24 0z" fill="currentColor" fill-opacity=".19" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round"/>
+                <circle cx="28" cy="27" r="1.25" fill="currentColor"/><circle cx="36" cy="27" r="1.25" fill="currentColor"/>
+                <path d="M29 31q3 4 6 0M52 17v10m-5-5h10M13 30l-4-3m5 10-4 2" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+              </svg>
+              <span data-i18n="welcomeFx">声核效果器</span>
+              <small data-i18n="welcomeFxDetail">拖到声核通道取音</small>
+            </button>
           </div>
-        </section>
-        <details class="demo" id="demo">
-          <summary>试用不同设备状态</summary>
-          <div class="demo-controls">
-            <fieldset class="demo-scenarios">
-              <legend>可用音源</legend>
-              <label><input type="radio" name="scenario" value="normal" checked>麦克风和系统声音</label>
-              <label><input type="radio" name="scenario" value="fallback">仅系统声音</label>
-              <label><input type="radio" name="scenario" value="fx">无可用设备</label>
-            </fieldset>
-            <button type="button" id="host">声核通道（模拟）</button>
-            <button type="button" id="connect" disabled>确认效果器生效</button>
-            <button type="button" id="reset">重置预览</button>
-          </div>
-        </details>
-      </div>
+          <p class="quick-status" id="quick-status" role="status" data-i18n="welcomeHint">开始识别后，字幕会显示在屏幕上。</p>
+        </div>
+      </section>
     </div>
   </main>
-  <script>
-    const byId = id => document.getElementById(id);
-    const quickMic = byId('quick-mic');
-    const quickSystem = byId('quick-system');
-    const quickCustom = byId('quick-custom');
-    const statusLine = byId('quick-status');
-    const demo = byId('demo');
-    const fxFile = byId('fx-file');
-    const host = byId('host');
-    const connect = byId('connect');
-    const scenario = () => document.querySelector('input[name="scenario"]:checked').value;
-    const dragType = 'application/x-nowsub-fx-preview';
-
-    function waitForFx() {
-      statusLine.textContent = '已拖到模拟通道。确认效果器生效后，即可使用通道声音。';
-      connect.disabled = false;
-    }
-
-    function resetWelcome(focus = true) {
-      const activeScenario = scenario();
-      const noDevices = activeScenario === 'fx';
-      quickMic.disabled = quickSystem.disabled = noDevices;
-      statusLine.textContent = {
-        fallback: '找不到麦克风时，NowSub 会改用系统声音。',
-        fx: '没有可用的音频设备？可以通过声核效果器接入。',
-      }[activeScenario] ?? '开始识别后，字幕会显示在屏幕上。';
-      connect.disabled = true;
-      if (focus) byId('welcome-title').focus();
-    }
-
-    quickMic.addEventListener('click', () => {
-      if (quickMic.disabled) return;
-      statusLine.textContent = scenario() === 'normal'
-        ? '预览结果：使用系统默认麦克风。'
-        : '预览结果：找不到麦克风，自动改用系统声音。';
-    });
-    quickSystem.addEventListener('click', () => {
-      if (!quickSystem.disabled) statusLine.textContent = '预览结果：使用电脑正在播放的声音。';
-    });
-    quickCustom.addEventListener('click', () => {
-      statusLine.textContent = '客户端会打开原来的「语音识别」设置，在那里选择你想用的音源。';
-    });
-    fxFile.addEventListener('click', () => {
-      demo.open = true;
-      if (connect.disabled) statusLine.textContent = '把这一格拖到下方的「声核通道（模拟）」，或点击通道试试。';
-    });
-    fxFile.addEventListener('dragstart', event => {
-      demo.open = true;
-      event.dataTransfer.setData(dragType, 'fx');
-      event.dataTransfer.effectAllowed = 'copy';
-    });
-    fxFile.addEventListener('dragend', () => host.removeAttribute('data-drag-over'));
-    host.addEventListener('click', waitForFx);
-    host.addEventListener('dragover', event => {
-      if (!event.dataTransfer.types.includes(dragType)) return;
-      event.preventDefault();
-      event.dataTransfer.dropEffect = 'copy';
-      host.setAttribute('data-drag-over', '');
-    });
-    host.addEventListener('dragleave', () => host.removeAttribute('data-drag-over'));
-    host.addEventListener('drop', event => {
-      host.removeAttribute('data-drag-over');
-      if (event.dataTransfer.getData(dragType) !== 'fx') return;
-      event.preventDefault();
-      waitForFx();
-    });
-    connect.addEventListener('click', () => {
-      if (connect.disabled) return;
-      statusLine.textContent = '预览结果：效果器已生效，字幕将使用声核通道声音。';
-      connect.disabled = true;
-    });
-    for (const radio of document.querySelectorAll('input[name="scenario"]')) {
-      radio.addEventListener('change', () => resetWelcome(false));
-    }
-    byId('reset').addEventListener('click', () => resetWelcome());
-    resetWelcome(false);
-  </script>
 </body>
 </html>

@@ -235,20 +235,32 @@ pub fn run(
         .map(std::path::PathBuf::from)
         .filter(|state| state.is_absolute() && source.selectable());
     let mut inputs = Inputs::default();
-    let restored = choice_state
-        .as_deref()
-        .and_then(|state| inputs.restore(state, &source, aud_io.as_ref()));
-    let mut input = match restored.map_or_else(|| source.open(&initial), Ok) {
-        Ok(input) => {
-            log::info("input", format_args!("opened shared_pcm={}", args.pcm_shared.is_some()));
-            Some(input)
+    let waiting_for_choice = choice_state.as_deref().is_some_and(|state| {
+        nowsub_state::get(state, nowsub_state::ONBOARDING_COMPLETE) == Some(serde_json::Value::Bool(false))
+    });
+    let mut input = if waiting_for_choice {
+        None
+    } else {
+        let restored = choice_state.as_deref().and_then(|state| inputs.restore(state, &source, aud_io.as_ref()));
+        let opened = restored.map_or_else(|| source.open(&initial), Ok).or_else(|error| {
+            if choice_state.is_some() && args.input.as_deref().is_none_or(|name| name == "device") {
+                source.open(crate::input_control::DEFAULT_OUTPUT)
+            } else {
+                Err(error)
+            }
+        });
+        match opened {
+            Ok(input) => {
+                log::info("input", format_args!("opened shared_pcm={}", args.pcm_shared.is_some()));
+                Some(input)
+            }
+            Err(error) if source.selectable() => {
+                log::warn("input", "initial_open_failed awaiting_selection=true");
+                eprintln!("[audio] {error:#}");
+                None
+            }
+            Err(error) => return Err(error),
         }
-        Err(error) if source.selectable() => {
-            log::warn("input", "initial_open_failed awaiting_selection=true");
-            eprintln!("[audio] {error:#}");
-            None
-        }
-        Err(error) => return Err(error),
     };
     let mut inputs_changed = false;
     let mut input_sample_rate = 0;
