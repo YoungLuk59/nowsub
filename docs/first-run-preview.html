@@ -13,48 +13,60 @@
       --raised: #323234;
     }
     .settings { cursor: default; }
-    .settings:has(.settings-nav[hidden]) { grid-template: "content" minmax(0, 1fr) / minmax(0, 1fr); }
+    .settings:has(.settings-nav[hidden]) {
+      grid-template: "content" minmax(0, 1fr) / minmax(0, 1fr);
+      background: #222329;
+    }
     .settings-nav button:disabled { opacity: 1; }
     .settings-content { padding-bottom: 22px; }
-    .settings:has(.settings-nav[hidden]) .settings-content > * { max-width: 540px; margin-inline: auto; }
-    .settings:has(.settings-nav[hidden]) .settings-header { justify-content: center; min-height: 100px; }
-    .first-run h2 { margin-block-end: 10px; }
+    .settings:has(.settings-nav[hidden]) .settings-content {
+      display: grid;
+      grid-template-rows: minmax(min-content, 1fr) auto;
+      padding-block: 14px;
+    }
+    .first-run { display: grid; place-items: center; }
+    .welcome-stage {
+      display: grid;
+      grid-template-rows: auto auto minmax(0, 1fr) 2.8em;
+      gap: clamp(5px, 1.5vh, 12px);
+      width: min(100%, 520px, max(288px, calc((100dvh - 100px) * 4 / 3)));
+      aspect-ratio: 4 / 3;
+      container-type: inline-size;
+      align-content: center;
+      text-align: center;
+    }
+    .settings .welcome-stage h1 { font-size: clamp(18px, 4.2vw, 24px); }
     .quick-grid {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
+      grid-template-rows: repeat(2, minmax(0, 1fr));
       gap: 5px;
     }
     .quick-grid button {
       display: grid;
       place-items: center;
       align-content: center;
-      gap: 8px;
+      gap: clamp(3px, 1vh, 8px);
       min-width: 0;
-      min-height: clamp(114px, 24vw, 144px);
-      padding: 12px 6px;
+      min-height: 0;
+      padding: 2px 6px;
       border: 0;
       background: var(--tile);
-      color: var(--text);
+      color: #302b34;
       font-weight: 650;
       white-space: normal;
     }
-    .quick-grid button:focus-visible { outline-offset: -4px; }
-    .quick-grid button[aria-expanded="true"] { background: var(--raised); }
-    #quick-mic { --tile: #352b3a; --icon: #ffc2e0; border-radius: 24px 5px 5px 5px; }
-    #quick-system { --tile: #27343f; --icon: #b1ddff; border-radius: 5px 24px 5px 5px; }
-    #quick-custom { --tile: #273934; --icon: #a6edcd; border-radius: 5px 5px 5px 24px; }
-    #fx-file { --tile: #3b3227; --icon: #ffda9d; border-radius: 5px 5px 24px 5px; cursor: grab; }
+    .quick-grid button:focus-visible { outline: 2px solid var(--icon); outline-offset: -4px; }
+    #quick-mic { --tile: #e9dce6; --icon: #774760; border-radius: 24px 5px 5px 5px; }
+    #quick-system { --tile: #dae5ee; --icon: #3e6078; border-radius: 5px 24px 5px 5px; }
+    #quick-custom { --tile: #dceae2; --icon: #386651; border-radius: 5px 5px 5px 24px; }
+    #fx-file { --tile: #efe4d3; --icon: #765536; border-radius: 5px 5px 24px 5px; cursor: grab; }
     #fx-file:active { cursor: grabbing; }
-    .quick-grid svg { width: 60px; height: 56px; color: var(--icon); }
-    .quick-status { min-height: 2.8em; margin-block: 8px 0; color: var(--muted); }
-    .device-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; align-content: start; margin-block-start: 12px; }
-    .device-choices .input-device-text { justify-items: start; padding-inline: 8px; }
-    .device-choices button { border: 0; padding: 0; min-width: 0; background: transparent; text-align: start; }
-    .device-choices button:hover { background: var(--raised); filter: none; }
-    .device-choices .input-device-text { min-height: var(--setting-row-height); white-space: normal; overflow-wrap: anywhere; }
-    .device-choices p { margin: 0; color: var(--muted); }
+    .quick-grid svg { width: clamp(24px, 10cqw, 54px); height: auto; color: var(--icon); }
+    .quick-status { margin: 0; color: var(--muted); }
     .recognition-status { color: var(--mint); }
     .demo { margin-block-start: 12px; color: var(--muted); }
+    .settings:has(.settings-nav[hidden]) .demo { width: min(100%, 520px); margin-inline: auto; }
     .demo summary { cursor: pointer; }
     .demo-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-block-start: 6px; }
     .demo-scenarios { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; min-width: 0; padding: 0; border: 0; }
@@ -89,81 +101,68 @@
           <button type="button" disabled data-page="about" data-title="NowSub！"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/></svg><span data-i18n="about">关于</span></button>
         </nav>
       <div class="settings-content">
-        <header class="settings-header">
-          <h1 id="settings-title" tabindex="-1">欢迎启动 NowSub！</h1>
-        </header>
-        <section class="first-run" id="welcome" aria-labelledby="settings-title">
-          <h2 id="quick-heading">快速选择</h2>
-          <div class="quick-grid" role="group" aria-labelledby="quick-heading">
-            <button type="button" id="quick-mic">
-              <svg viewBox="0 0 64 60" fill="none" aria-hidden="true">
-                <rect x="23" y="9" width="18" height="31" rx="9" fill="currentColor" fill-opacity=".19" stroke="currentColor" stroke-width="2.5"/>
-                <path d="M18 31a14 14 0 0 0 28 0M32 45v8m-8 0h16" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/>
-                <circle cx="29" cy="23" r="1.4" fill="currentColor"/><circle cx="35" cy="23" r="1.4" fill="currentColor"/>
-                <path d="M30 27q2 3 4 0M50 12v8m-4-4h8M11 21l2 4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
-              </svg>
-              <span>给麦克风</span>
-            </button>
-            <button type="button" id="quick-system">
-              <svg viewBox="0 0 64 60" fill="none" aria-hidden="true">
-                <rect x="8" y="11" width="43" height="33" rx="8" fill="currentColor" fill-opacity=".17" stroke="currentColor" stroke-width="2.5"/>
-                <path d="M29 44v7m-9 0h18M17 25h6l8-6v18l-8-6h-6z" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>
-                <path d="M36 24q5 4 0 8m5-11q8 7 0 14M57 8v8m-4-4h8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
-              </svg>
-              <span>给系统声音</span>
-            </button>
-            <button type="button" id="quick-custom" aria-expanded="false" aria-controls="custom-sources">
-              <svg viewBox="0 0 64 60" fill="none" aria-hidden="true">
-                <path d="M15 15h34M15 30h34M15 45h34" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/>
-                <rect x="21" y="10" width="11" height="10" rx="4" fill="#365d50" stroke="currentColor" stroke-width="2.3"/>
-                <rect x="35" y="25" width="11" height="10" rx="4" fill="#365d50" stroke="currentColor" stroke-width="2.3"/>
-                <rect x="24" y="40" width="11" height="10" rx="4" fill="#365d50" stroke="currentColor" stroke-width="2.3"/>
-                <path d="M54 42v8m-4-4h8M9 8v6m-3-3h6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
-              </svg>
-              <span>自定义输入</span>
-            </button>
-            <button type="button" id="fx-file" draggable="true" aria-describedby="quick-status" title="可拖到声核通道">
-              <svg viewBox="0 0 64 60" fill="none" aria-hidden="true">
-                <path d="M25 19V11m14 8V11M32 40v4a7 7 0 0 1-7 7h-5" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/>
-                <path d="M20 20h24v8a12 12 0 0 1-24 0z" fill="currentColor" fill-opacity=".19" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round"/>
-                <circle cx="28" cy="27" r="1.25" fill="currentColor"/><circle cx="36" cy="27" r="1.25" fill="currentColor"/>
-                <path d="M29 31q3 4 6 0M52 17v10m-5-5h10M13 30l-4-3m5 10-4 2" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
-              </svg>
-              <span>声核效果器</span>
-            </button>
-          </div>
-          <p class="quick-status" id="quick-status" role="status"></p>
-          <div class="device-list" id="custom-sources" hidden>
-            <section class="source-group" data-group="input" aria-labelledby="input-heading">
-              <h2 id="input-heading">输入设备</h2>
-              <div class="input-device-options device-choices">
-                <button type="button" data-source><span class="input-device-text">系统默认麦克风</span></button>
-                <button type="button" data-source><span class="input-device-text">USB 麦克风</span></button>
-                <p hidden>无可用输入设备</p>
-              </div>
-            </section>
-            <section class="source-group" data-group="output" aria-labelledby="output-heading">
-              <h2 id="output-heading">输出回环</h2>
-              <div class="input-device-options device-choices">
-                <button type="button" data-source><span class="input-device-text">系统默认输出</span></button>
-                <button type="button" data-source><span class="input-device-text">耳机</span></button>
-                <p hidden>无可用输出设备</p>
-              </div>
-            </section>
-            <section class="source-group" data-group="extra" aria-labelledby="extra-heading">
-              <h2 id="extra-heading">其他输入</h2>
-              <div class="input-device-options device-choices">
-                <button type="button" data-source><span class="input-device-text">Aud-IO 虚拟音频</span></button>
-                <p hidden>无可用额外输入</p>
-              </div>
-            </section>
+        <section class="first-run" id="welcome" aria-labelledby="welcome-title">
+          <div class="welcome-stage">
+            <h1 id="welcome-title" tabindex="-1">欢迎启动 NowSub！</h1>
+            <h2 id="quick-heading">选择字幕使用场景</h2>
+            <div class="quick-grid" role="group" aria-labelledby="quick-heading">
+              <button type="button" id="quick-mic">
+                <svg viewBox="0 0 64 60" fill="none" aria-hidden="true">
+                  <rect x="23" y="9" width="18" height="31" rx="9" fill="currentColor" fill-opacity=".19" stroke="currentColor" stroke-width="2.5"/>
+                  <path d="M18 31a14 14 0 0 0 28 0M32 45v8m-8 0h16" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/>
+                  <circle cx="29" cy="23" r="1.4" fill="currentColor"/><circle cx="35" cy="23" r="1.4" fill="currentColor"/>
+                  <path d="M30 27q2 3 4 0M50 12v8m-4-4h8M11 21l2 4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+                </svg>
+                <span>给麦克风</span>
+              </button>
+              <button type="button" id="quick-system">
+                <svg viewBox="0 0 64 60" fill="none" aria-hidden="true">
+                  <rect x="8" y="11" width="43" height="33" rx="8" fill="currentColor" fill-opacity=".17" stroke="currentColor" stroke-width="2.5"/>
+                  <path d="M29 44v7m-9 0h18M17 25h6l8-6v18l-8-6h-6z" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>
+                  <path d="M36 24q5 4 0 8m5-11q8 7 0 14M57 8v8m-4-4h8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+                </svg>
+                <span>给系统声音</span>
+              </button>
+              <button type="button" id="quick-custom">
+                <svg viewBox="0 0 64 60" fill="none" aria-hidden="true">
+                  <path d="M15 15h34M15 30h34M15 45h34" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/>
+                  <rect x="21" y="10" width="11" height="10" rx="4" fill="#bed8c9" stroke="currentColor" stroke-width="2.3"/>
+                  <rect x="35" y="25" width="11" height="10" rx="4" fill="#bed8c9" stroke="currentColor" stroke-width="2.3"/>
+                  <rect x="24" y="40" width="11" height="10" rx="4" fill="#bed8c9" stroke="currentColor" stroke-width="2.3"/>
+                  <path d="M54 42v8m-4-4h8M9 8v6m-3-3h6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+                </svg>
+                <span>自定义输入</span>
+              </button>
+              <button type="button" id="fx-file" draggable="true" aria-describedby="quick-status" title="可拖到声核通道">
+                <svg viewBox="0 0 64 60" fill="none" aria-hidden="true">
+                  <path d="M25 19V11m14 8V11M32 40v4a7 7 0 0 1-7 7h-5" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/>
+                  <path d="M20 20h24v8a12 12 0 0 1-24 0z" fill="currentColor" fill-opacity=".19" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round"/>
+                  <circle cx="28" cy="27" r="1.25" fill="currentColor"/><circle cx="36" cy="27" r="1.25" fill="currentColor"/>
+                  <path d="M29 31q3 4 6 0M52 17v10m-5-5h10M13 30l-4-3m5 10-4 2" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+                </svg>
+                <span>声核效果器</span>
+              </button>
+            </div>
+            <p class="quick-status" id="quick-status" role="status"></p>
           </div>
         </section>
         <section class="recognition" id="working" aria-labelledby="settings-title" hidden>
+          <header class="settings-header">
+            <h1 id="settings-title" tabindex="-1">语音识别</h1>
+          </header>
           <div class="setting-row setting-pair" id="input-row">
-            <span>人声输入</span>
-            <div class="input-device-locked">
-              <span class="input-device-text"><output id="working-source"></output></span>
+            <span id="input-device-label">人声输入</span>
+            <button type="button" id="input-device" popovertarget="input-device-menu" aria-labelledby="input-device-label working-source">
+              <span class="input-device-text" id="working-source"></span>
+            </button>
+            <div id="input-device-menu" class="settings-popover input-device-menu" popover>
+              <div class="input-device-options">
+                <button type="button" data-source="input">系统默认麦克风</button>
+                <button type="button" data-source="input">USB 麦克风</button>
+                <button type="button" data-source="output">系统默认输出</button>
+                <button type="button" data-source="output">耳机</button>
+                <button type="button" data-source="extra">Aud-IO 虚拟音频</button>
+              </div>
             </div>
           </div>
           <p class="recognition-status" id="working-note" role="status"></p>
@@ -208,7 +207,8 @@
     const quickMic = byId('quick-mic');
     const quickSystem = byId('quick-system');
     const quickCustom = byId('quick-custom');
-    const customSources = byId('custom-sources');
+    const inputDevice = byId('input-device');
+    const inputMenu = byId('input-device-menu');
     const statusLine = byId('quick-status');
     const demo = byId('demo');
     const settingsTitle = byId('settings-title');
@@ -218,23 +218,22 @@
     const host = byId('host');
     const connect = byId('connect');
     const scenario = () => document.querySelector('input[name="scenario"]:checked').value;
-    const groups = document.querySelectorAll('[data-group]');
+    const sources = inputMenu.querySelectorAll('[data-source]');
     const dragType = 'application/x-nowsub-fx-preview';
     const systemOutput = '系统默认输出 · 输出回环';
 
-    function showCustomSources(show) {
-      quickCustom.setAttribute('aria-expanded', String(show));
-      customSources.hidden = !show;
-    }
-
-    function enterSettings(name, status = '正在识别') {
+    function setSource(name, status) {
       byId('working-source').textContent = name;
       byId('working-note').textContent = status;
+    }
+
+    function enterSettings(name, status = '正在识别', locked = false) {
+      setSource(name, status);
+      inputDevice.disabled = locked || scenario() === 'fx';
       welcome.hidden = true;
       working.hidden = false;
       host.disabled = true;
       connect.disabled = true;
-      settingsTitle.textContent = '语音识别';
       navigation.hidden = false;
       recognitionTab.setAttribute('aria-current', 'page');
       settingsTitle.focus();
@@ -249,13 +248,11 @@
     function resetWelcome(focus = true) {
       const activeScenario = scenario();
       const noDevices = activeScenario === 'fx';
-      for (const group of groups) {
-        const available = group.dataset.group === 'output' ? activeScenario !== 'fx' : activeScenario === 'normal';
-        for (const button of group.querySelectorAll('[data-source]')) button.hidden = !available;
-        group.querySelector('.device-choices p').hidden = available;
+      for (const button of sources) {
+        button.hidden = button.dataset.source === 'output' ? noDevices : activeScenario !== 'normal';
       }
+      if (inputMenu.matches(':popover-open')) inputMenu.hidePopover();
       quickMic.disabled = quickSystem.disabled = noDevices;
-      showCustomSources(false);
       statusLine.textContent = {
         fallback: '没有可用麦克风时，将使用系统声音。',
         fx: '当前没有可用音频设备，可以通过声核效果器接入。',
@@ -264,10 +261,9 @@
       host.disabled = false;
       working.hidden = true;
       welcome.hidden = false;
-      settingsTitle.textContent = '欢迎启动 NowSub！';
       navigation.hidden = true;
       recognitionTab.removeAttribute('aria-current');
-      if (focus) settingsTitle.focus();
+      if (focus) byId('welcome-title').focus();
     }
 
     quickMic.addEventListener('click', () => {
@@ -277,12 +273,24 @@
     quickSystem.addEventListener('click', () => {
       if (!quickSystem.disabled) enterSettings(systemOutput);
     });
-    quickCustom.addEventListener('click', () => showCustomSources(customSources.hidden));
-    for (const button of document.querySelectorAll('[data-source]')) {
+    quickCustom.addEventListener('click', () => {
+      enterSettings(scenario() === 'fx' ? '无可用音频设备' : '请选择音频设备', '');
+    });
+    inputMenu.addEventListener('beforetoggle', event => {
+      if (event.newState !== 'open') return;
+      const anchor = inputDevice.getBoundingClientRect();
+      inputMenu.style.width = `${anchor.width}px`;
+      inputMenu.style.left = `${anchor.left}px`;
+      inputMenu.style.top = `${anchor.bottom + 4}px`;
+      inputMenu.style.maxHeight = `${Math.max(80, innerHeight - anchor.bottom - 12)}px`;
+    });
+    for (const button of sources) {
       button.addEventListener('click', () => {
-        if (button.hidden || welcome.hidden) return;
-        const type = button.closest('[data-group]').dataset.group === 'output' ? ' · 输出回环' : '';
-        enterSettings(button.textContent + type);
+        if (button.hidden || working.hidden || inputDevice.disabled) return;
+        const type = button.dataset.source === 'output' ? ' · 输出回环' : '';
+        setSource(button.textContent + type, '正在识别');
+        inputMenu.hidePopover();
+        inputDevice.focus();
       });
     }
     fxFile.addEventListener('click', () => {
@@ -311,7 +319,7 @@
       waitForFx();
     });
     connect.addEventListener('click', () => {
-      if (!connect.disabled) enterSettings('声核 · 实时字幕 FX');
+      if (!connect.disabled) enterSettings('声核 · 实时字幕 FX', undefined, true);
     });
     for (const radio of document.querySelectorAll('input[name="scenario"]')) {
       radio.addEventListener('change', () => resetWelcome(false));
