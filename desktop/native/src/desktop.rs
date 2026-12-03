@@ -240,6 +240,7 @@ impl App {
             if let Some(url) = self.skins.desktop_font(&message["data"]) {
                 message["data"]["fontFile"] = json!(url);
             }
+            message["fontOverride"] = json!(self.skins.font_override());
             message["web"] = json!(self.skins.desktop_page());
         }
         if let Some(key) = message["type"].as_str() {

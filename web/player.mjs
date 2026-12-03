@@ -33,6 +33,7 @@ if (settings) {
   let style = { ...defaultStyle };
   let lines = [];
   let skinPage;
+  let fontOverride = null;
   let captionLanguage;
   let captionFinal = true;
   let captionSequence = 0;
@@ -78,7 +79,7 @@ if (settings) {
       final: preview || captionFinal,
       preview,
       sequence: captionSequence,
-      layout: { size: style.size, letterSpacing: style.letterSpacing, lineHeight: style.lineHeight },
+      layout: { size: style.size, letterSpacing: style.letterSpacing, lineHeight: style.lineHeight, fontOverride },
     });
     draw(webDraws ? [] : visibleLines, style, placeholder);
     if (hasLines && !persistent) expiry = setTimeout(redraw, Math.max(1, remaining));
@@ -89,6 +90,7 @@ if (settings) {
     if (message?.type === 'style') {
       style = mergeStyle(replaceStyle ? defaultStyle : style, data);
       skinPage = message.web;
+      fontOverride = message.fontOverride ?? null;
       redraw();
     } else if (floating && message?.type === 'window') {
       caption.dataset.background = data?.background || 'transparent';

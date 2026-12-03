@@ -80,10 +80,10 @@ window.addEventListener('message', event => {
 
 - `lines` 依次包含原文和译文，空数组表示清除。若 `placeholder` 为真，后续行是等待翻译时的占位。
 - `lang` 是原文语言标签，未知时为 `null`。`final` 指示本次文字是否已定稿，`preview` 指示是否为预览。
-- `sequence` 在收到新的字幕消息时增加，同一序号可能因排版或显示状态变化重复收到。`layout` 提供当前字号 `size`、字距 `letterSpacing` 和行高 `lineHeight`，网页可选择如何应用。
+- `sequence` 在收到新的字幕消息时增加，同一序号可能因排版或显示状态变化重复收到。`layout` 提供当前字号 `size`、字距 `letterSpacing`、行高 `lineHeight` 和覆盖字体 `fontOverride`。网页可在字幕元素上应用指定的字体名称，并在值为 `null` 或缺省时恢复自己的字体样式。
 
 OBS 网页源和 Spout2 使用清单的常规 `style` 和背景配置显示字幕。网页的动画和排版在字幕浮窗内执行。
 
 需要透明浮窗时，保持 HTML 和 body 背景透明。如果页面声明配色模式，使用 `<meta name="color-scheme" content="light dark">`，让框架内外选用同一模式。
 
-「漫画对话框」将[歌映的漫画气泡](https://www.utae.cn/asr/bubble.html)作为包内网页，由它绘制 SVG 气泡和显示译文。将 `skins/bubble` 中的文件压缩到 ZIP 根目录并保留 `web/` 目录，命名为 `漫画对话框-v0.2.1.skin.nowsub` 即可导入。
+「漫画对话框」将[歌映的漫画气泡](https://www.utae.cn/asr/bubble.html)作为包内网页，由它绘制 SVG 气泡和显示译文。将 `skins/bubble` 中的文件压缩到 ZIP 根目录并保留 `web/` 目录，命名为 `漫画对话框-v0.2.2.skin.nowsub` 即可导入。

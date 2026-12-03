@@ -303,6 +303,9 @@ impl Library {
     }
 
     pub fn desktop_font(&self, style: &Value) -> Option<String> {
+        if self.font_override().is_some() {
+            return None;
+        }
         let id = self.active();
         let resource = self.fonts.get(id)?;
         let skin = &self.items[id];
@@ -405,9 +408,11 @@ impl Library {
     pub fn update_style(&mut self, patch: &Value) -> Result<()> {
         let changes = patch.as_object().context("无效的字幕排版")?;
         ensure!(
-            changes.iter().all(|(key, value)| shared_layout(key)
-                && valid_style(key, value)
-                && (key != "size" || within(value, 25., 75.))),
+            changes.iter().all(|(key, value)| match key.as_str() {
+                "fontOverride" => value.is_null() || valid_font_override(value),
+                "size" => within(value, 25., 75.),
+                _ => shared_layout(key) && valid_style(key, value),
+            }),
             "无效的字幕排版参数"
         );
         let mut next = self.settings.clone();
@@ -422,6 +427,11 @@ impl Library {
         self.settings = next;
         Ok(())
     }
+    pub fn font_override(&self) -> Option<&str> {
+        let value = &self.settings["layout"]["fontOverride"];
+        value.as_str().filter(|_| valid_font_override(value))
+    }
+
     pub fn style(&self) -> Value {
         let mut style = json!({
             "font":null,"hue":116,"size":50,"hold":4,"outline":8,"shadow":55,"blur":5,"distance":3,
@@ -464,7 +474,10 @@ impl Library {
                 json!(default)
             };
         }
-        style["fontFile"] = if style["font"] == skin["style"]["font"] {
+        style["fontFile"] = if let Some(font) = self.font_override() {
+            style["font"] = json!(font);
+            Value::Null
+        } else if style["font"] == skin["style"]["font"] {
             skin["fontFile"].clone()
         } else {
             Value::Null
@@ -869,6 +882,13 @@ fn nonempty(value: &Value, limit: usize) -> bool {
         !s.trim().is_empty() && s.chars().count() <= limit && !s.chars().any(char::is_control)
     })
 }
+fn valid_font_override(value: &Value) -> bool {
+    nonempty(value, 100)
+        && value
+            .as_str()
+            .is_some_and(|name| name.len() <= 120 && name.trim() == name)
+}
+
 fn within(value: &Value, min: f64, max: f64) -> bool {
     value.as_f64().is_some_and(|n| (min..=max).contains(&n))
 }
@@ -983,6 +1003,9 @@ mod tests {
             "active":"default","layout":{"size":150},"styles":{"default":{"hold":6,"shadow":5}}
         }))?;
         let mut library = Library::open(&state);
+        assert_eq!(library.font_override(), None);
+        assert!(library.update_style(&json!({"fontOverride":" "})).is_err());
+        assert!(library.update_style(&json!({"fontOverride":123})).is_err());
         assert_eq!(library.style()["hold"], 6);
         assert_eq!(library.style()["size"], 75.0);
         assert!(library.update_style(&json!({"size":24.5})).is_err());
@@ -1033,8 +1056,15 @@ mod tests {
         let font_url = library.desktop_font(&style).unwrap();
         let route = font_url.strip_prefix("https://app.nowsub.invalid").unwrap();
         assert_eq!(library.font_bytes(route), Some(assets[3].1));
+        library.update_style(&json!({"fontOverride":"KN Maiyuan"}))?;
+        assert_eq!(library.style()["fontFile"], Value::Null);
+        assert!(library.desktop_font(&style).is_none());
+        library.update_style(&json!({"fontOverride":"Microsoft YaHei"}))?;
+        assert_eq!(library.style()["font"], "Microsoft YaHei");
         library.select("default")?;
         let common = library.style();
+        assert_eq!(common["font"], "Microsoft YaHei");
+        assert_eq!(Library::open(&state).font_override(), Some("Microsoft YaHei"));
         assert_eq!(common["size"], 63);
         assert_eq!(common["letterSpacing"], 1.13);
         assert_eq!(common["lineHeight"], 1.36);
@@ -1046,8 +1076,12 @@ mod tests {
         library.select(id)?;
         assert_eq!(Library::open(&state).style()["size"], 63);
         assert!(library.update_style(&json!({"outline":12})).is_err());
+        library.update_style(&json!({"fontOverride":null}))?;
         let reset = library.style();
+        assert_eq!(Library::open(&state).font_override(), None);
         assert_eq!(reset["font"], "KN Maiyuan");
+        assert_eq!(reset["fontFile"], style["fontFile"]);
+        assert_eq!(library.desktop_font(&reset), Some(font_url));
         assert_eq!(reset["outline"], 0);
         assert_eq!(reset["hue"], 246);
         assert_eq!(reset["size"], 63);

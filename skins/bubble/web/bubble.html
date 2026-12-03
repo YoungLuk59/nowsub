@@ -226,6 +226,7 @@ window._addReplacement = addReplacement;
     textEl.style.maxHeight = Math.floor(window.innerHeight * .61) + 'px';
     textEl.style.lineHeight = layout.lineHeight || 1.22;
     textEl.style.letterSpacing = ((layout.letterSpacing ?? 1.1) - 1.1) * .5 + 'em';
+    textEl.style.fontFamily = layout.fontOverride ? JSON.stringify(layout.fontOverride) : '';
     const tokens = tokenize(rawText);
     if (tokens.length === 0) { textEl.textContent = ''; return; }
 

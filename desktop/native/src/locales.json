@@ -72,6 +72,8 @@
   "blue": ["蓝幕", "青", "Blue", "藍幕", "파란색"],
   "black": ["黑底", "黒", "Black", "黑底", "검은색"],
   "fontSize": ["字号", "文字サイズ", "Text size", "字體大小", "글자 크기"],
+  "fontOverride": ["覆盖字体", "書体指定", "Override font", "覆蓋字體", "글꼴 재정의"],
+  "skinFont": ["跟随皮肤", "スキン準拠", "Follow skin", "跟隨皮膚", "스킨 따르기"],
   "letterSpacing": ["字距", "字間", "Letter spacing", "字距", "자간"],
   "lineHeight": ["行高", "行の高さ", "Line height", "行高", "줄 높이"],
   "importSkin": ["导入皮肤", "スキン取込", "Import skin", "匯入外觀", "스킨 가져오기"],

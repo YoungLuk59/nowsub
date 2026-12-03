@@ -57,6 +57,33 @@ export function mountSettings(host) {
     button.addEventListener('click', () => void call(button.dataset.method, direction));
   }
   const controls = [...document.querySelectorAll('[data-style]')];
+  const fontMenu = document.querySelector('#font-override');
+  let fontOverride = '';
+  let savedFontOption;
+
+  function showFontOverride() {
+    savedFontOption?.remove();
+    savedFontOption = undefined;
+    fontMenu.value = fontOverride;
+    if (fontMenu.selectedIndex < 0) {
+      savedFontOption = new Option(fontOverride, fontOverride, false, true);
+      fontMenu.add(savedFontOption);
+    }
+  }
+
+  void call('getFonts').then(fonts => {
+    if (Array.isArray(fonts)) {
+      for (const font of fonts) fontMenu.add(new Option(font, font));
+    }
+    showFontOverride();
+    fontMenu.disabled = false;
+  });
+  fontMenu.addEventListener('change', async () => {
+    fontMenu.disabled = true;
+    await call('setStyle', { fontOverride: fontMenu.value || null });
+    showFontOverride();
+    fontMenu.disabled = false;
+  });
   const setSkinAccent = hue => document.body.style.setProperty('--skin-hue', String(hue * 360 / 256));
   const navigation = document.querySelector('.settings-nav');
   const title = document.querySelector('#settings-title');
@@ -353,6 +380,10 @@ export function mountSettings(host) {
     switch (message?.type) {
       case 'style':
         style = mergeStyle(style, payload);
+        if (fontOverride !== (message.fontOverride ?? '')) {
+          fontOverride = message.fontOverride ?? '';
+          showFontOverride();
+        }
         renderStyle();
         break;
       case 'window':
