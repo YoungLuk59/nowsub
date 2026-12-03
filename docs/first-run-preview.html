@@ -49,12 +49,16 @@
     .sources { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 12px; margin-block-start: 16px; }
     .device-list, .device-card { display: grid; gap: 10px; align-content: start; }
     .device-card label { font-weight: 650; }
-    select {
-      box-sizing: border-box; width: 100%; min-width: 0; min-height: 42px; padding: 7px 32px 7px 10px;
-      border: 1px solid var(--rim); border-radius: 8px; color: var(--text); font: inherit;
-      appearance: none; background: var(--well) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m4 6 4 4 4-4' fill='none' stroke='%23adbcb9' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 9px center / 16px;
+    .device-choices { display: grid; gap: 6px; }
+    .device-pair .device-choices { min-block-size: 90px; }
+    .device-choices button, .device-choices p {
+      min-width: 0; min-height: 42px; padding: 7px 10px; border: 1px solid var(--rim); border-radius: 8px;
+      background: var(--well); font: inherit; text-align: start; white-space: normal;
+      overflow-wrap: anywhere;
     }
-    select:disabled { color: var(--description); opacity: 1; }
+    .device-choices button { color: var(--text); }
+    .device-choices button:hover { background: var(--selected-source); }
+    .device-choices p { align-self: start; color: var(--description); }
     .fx-card { display: flex; flex-direction: column; gap: 10px; }
     .fx-card > p { min-height: 3em; }
     .fx-file {
@@ -71,7 +75,10 @@
     .actions button, .demo button { min-height: 42px; padding-inline: 14px; border: 1px solid var(--rim); border-radius: 8px; font: inherit; cursor: pointer; }
     .actions button.primary { flex: 0 0 auto; min-width: 112px; font-weight: 700; }
     .demo { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-block-start: 14px; color: var(--description); font-size: 14px; }
-    .demo select { width: auto; max-width: 100%; }
+    .demo-scenarios { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+    .demo-scenarios legend { float: left; margin: 0 12px 0 0; }
+    .demo-scenarios label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+    .demo-scenarios input { margin: 0; accent-color: var(--mint); }
     .demo button { background: var(--window); color: var(--text); }
     .demo button:disabled, .actions button:disabled { opacity: .55; cursor: default; }
     .demo button[data-drag-over] { background: var(--selected-source); }
@@ -124,33 +131,30 @@
         <div class="sources">
           <div class="device-list">
             <div class="device-pair">
-              <div class="device-card">
-                <label for="input">输入设备</label>
-                <select id="input" data-source>
-                  <option value="" selected disabled>选择输入设备</option>
-                  <option value="mic">系统默认麦克风</option>
-                  <option value="usb">USB 麦克风</option>
-                  <option value="missing" disabled hidden>无可用输入设备</option>
-                </select>
-              </div>
-              <div class="device-card">
-                <label for="output">输出回环</label>
-                <select id="output" data-source>
-                  <option value="" selected disabled>选择输出设备</option>
-                  <option value="system">系统默认输出</option>
-                  <option value="headset">耳机</option>
-                  <option value="missing" disabled hidden>无可用输出设备</option>
-                </select>
-              </div>
+              <section class="device-card" data-group="input" aria-labelledby="input-heading">
+                <h2 id="input-heading">输入设备</h2>
+                <div class="device-choices">
+                  <button type="button" data-source>系统默认麦克风</button>
+                  <button type="button" data-source>USB 麦克风</button>
+                  <p hidden>无可用输入设备</p>
+                </div>
+              </section>
+              <section class="device-card" data-group="output" aria-labelledby="output-heading">
+                <h2 id="output-heading">输出回环</h2>
+                <div class="device-choices">
+                  <button type="button" data-source>系统默认输出</button>
+                  <button type="button" data-source>耳机</button>
+                  <p hidden>无可用输出设备</p>
+                </div>
+              </section>
             </div>
-            <div class="device-card">
-              <label for="extra">其他输入</label>
-              <select id="extra" data-source>
-                <option value="" selected disabled>选择额外输入</option>
-                <option value="virtual">Aud-IO 虚拟音频</option>
-                <option value="missing" disabled hidden>无可用额外输入</option>
-              </select>
-            </div>
+            <section class="device-card" data-group="extra" aria-labelledby="extra-heading">
+              <h2 id="extra-heading">其他输入</h2>
+              <div class="device-choices">
+                <button type="button" data-source>Aud-IO 虚拟音频</button>
+                <p hidden>无可用额外输入</p>
+              </div>
+            </section>
           </div>
           <section class="fx-card" aria-labelledby="fx-heading">
             <h2 id="fx-heading">FX 效果器</h2>
@@ -188,12 +192,12 @@
     </div>
 
     <section class="demo" aria-label="预览操作">
-      <label for="scenario">预览场景</label>
-      <select id="scenario">
-        <option value="normal">设备正常</option>
-        <option value="fallback">无输入设备</option>
-        <option value="fx">无可用设备</option>
-      </select>
+      <fieldset class="demo-scenarios">
+        <legend>预览场景</legend>
+        <label><input type="radio" name="scenario" value="normal" checked>设备正常</label>
+        <label><input type="radio" name="scenario" value="fallback">无输入设备</label>
+        <label><input type="radio" name="scenario" value="fx">无可用设备</label>
+      </fieldset>
       <button type="button" id="host">模拟声核通道</button>
       <button type="button" id="connect" disabled>模拟 FX 生效</button>
       <button type="button" id="reset">重看欢迎页</button>
@@ -203,18 +207,19 @@
     const byId = id => document.getElementById(id);
     const welcome = byId('welcome');
     const working = byId('working');
-    const scenario = byId('scenario');
     const start = byId('start');
     const fxFile = byId('fx-file');
     const host = byId('host');
     const connect = byId('connect');
     const mode = () => document.querySelector('input[name="mode"]:checked').value;
+    const scenario = () => document.querySelector('input[name="scenario"]:checked').value;
+    const groups = document.querySelectorAll('[data-group]');
     const dragType = 'application/x-nowsub-fx-preview';
     const defaultNote = '没有可用输入设备时，自动使用系统默认输出。';
 
     function preferredDevice() {
-      const inputAvailable = scenario.value === 'normal';
-      const outputAvailable = scenario.value !== 'fx';
+      const inputAvailable = scenario() === 'normal';
+      const outputAvailable = scenario() !== 'fx';
       if (mode() === 'video') {
         if (outputAvailable) return { name: '系统默认输出 · 输出回环' };
         return null;
@@ -250,11 +255,11 @@
 
     function resetWelcome(focus = true) {
       document.querySelector('input[value="microphone"]').checked = true;
-      byId('input').disabled = scenario.value !== 'normal';
-      byId('output').disabled = scenario.value === 'fx';
-      byId('extra').disabled = scenario.value !== 'normal';
-      for (const select of document.querySelectorAll('select[data-source]')) {
-        select.value = select.disabled ? 'missing' : '';
+      const activeScenario = scenario();
+      for (const group of groups) {
+        const available = group.dataset.group === 'output' ? activeScenario !== 'fx' : activeScenario === 'normal';
+        for (const button of group.querySelectorAll('[data-source]')) button.hidden = !available;
+        group.querySelector('.device-choices p').hidden = available;
       }
       byId('fx-status').textContent = '等待效果器接入';
       connect.disabled = true;
@@ -268,13 +273,11 @@
     for (const radio of document.querySelectorAll('input[name="mode"]')) {
       radio.addEventListener('change', updateRecommendation);
     }
-    for (const select of document.querySelectorAll('select[data-source]')) {
-      select.addEventListener('change', () => {
-        const option = select.selectedOptions[0];
-        if (!select.disabled && option?.value && !option.disabled) {
-          const type = select.id === 'output' ? ' · 输出回环' : '';
-          enterSettings(option.textContent + type);
-        }
+    for (const button of document.querySelectorAll('[data-source]')) {
+      button.addEventListener('click', () => {
+        if (button.hidden || welcome.hidden) return;
+        const type = button.closest('[data-group]').dataset.group === 'output' ? ' · 输出回环' : '';
+        enterSettings(button.textContent + type);
       });
     }
     start.addEventListener('click', () => {
@@ -306,7 +309,9 @@
     connect.addEventListener('click', () => {
       if (!connect.disabled) enterSettings('声核 · 实时字幕 FX');
     });
-    scenario.addEventListener('change', () => resetWelcome(false));
+    for (const radio of document.querySelectorAll('input[name="scenario"]')) {
+      radio.addEventListener('change', () => resetWelcome(false));
+    }
     byId('reset').addEventListener('click', () => resetWelcome());
     resetWelcome(false);
   </script>
