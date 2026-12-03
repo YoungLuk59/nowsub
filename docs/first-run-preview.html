@@ -1,0 +1,314 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NowSub！首次启动预览</title>
+  <link rel="stylesheet" href="../web/style.css">
+  <style>
+    :root {
+      --canvas: #101414;
+      --window: #191e1e;
+      --panel: #232a2a;
+      --well: #181e1e;
+      --selected-source: #244139;
+      --rim: #384443;
+      --description: #adbcb9;
+    }
+    body {
+      min-height: 100vh;
+      padding: clamp(16px, 5vw, 56px) 16px;
+      background: radial-gradient(ellipse at 50% 6%, #20312c, transparent 62%), var(--canvas);
+      font: 16px/1.5 "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
+    }
+    .preview { max-width: 940px; margin: 0 auto; }
+    .window { overflow: hidden; border: 1px solid var(--rim); border-radius: 18px; background: var(--window); box-shadow: 0 24px 70px #0006; }
+    .app-bar { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 0 22px; background: var(--panel); font-weight: 650; }
+    .app-bar img { width: 22px; height: 22px; }
+    .workspace { padding: clamp(16px, 4vw, 32px); }
+    h1, h2, p, fieldset { margin: 0; }
+    h1 { font-size: clamp(26px, 4.3vw, 43px); line-height: 1.2; letter-spacing: -.025em; }
+    h2 { font-size: 16px; line-height: 1.5; }
+    .intro { margin-block: 24px 22px; }
+    .intro p { margin-block-start: 8px; color: var(--description); }
+    fieldset { min-width: 0; padding: 0; border: 0; }
+    legend { padding: 0; margin-block-end: 10px; font-weight: 650; }
+    .modes, .device-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    .mode, .device-card, .fx-card { min-width: 0; padding: 14px; border: 1px solid var(--rim); border-radius: 12px; background: var(--panel); }
+    .mode { position: relative; display: flex; align-items: center; gap: 12px; min-height: 78px; cursor: pointer; }
+    .mode:hover, .mode:has(:checked) { background: var(--selected-source); }
+    .mode:has(:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
+    .mode input { position: absolute; opacity: 0; inline-size: 1px; block-size: 1px; }
+    .mode span:last-child { display: grid; }
+    .icon {
+      flex: 0 0 36px; display: grid; place-items: center; width: 36px; height: 36px;
+      border-radius: 9px; background: #31413d; color: var(--mint); font-weight: 700;
+    }
+    .icon svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+    .description, small { color: var(--description); font-size: 14px; }
+    .sources { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 12px; margin-block-start: 16px; }
+    .device-list, .device-card { display: grid; gap: 10px; align-content: start; }
+    .device-card label { font-weight: 650; }
+    select {
+      box-sizing: border-box; width: 100%; min-width: 0; min-height: 42px; padding: 7px 32px 7px 10px;
+      border: 1px solid var(--rim); border-radius: 8px; color: var(--text); font: inherit;
+      appearance: none; background: var(--well) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m4 6 4 4 4-4' fill='none' stroke='%23adbcb9' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 9px center / 16px;
+    }
+    select:disabled { color: var(--description); opacity: 1; }
+    .fx-card { display: flex; flex-direction: column; gap: 10px; }
+    .fx-card > p { min-height: 3em; }
+    .fx-file {
+      display: flex; width: 100%; align-items: center; gap: 10px; min-height: 70px; margin-block-start: auto;
+      padding: 10px; border: 1px dashed #607770; border-radius: 9px; background: var(--well);
+      color: var(--text); font: inherit; text-align: start; cursor: grab;
+    }
+    .fx-file:hover { background: var(--selected-source); }
+    .fx-file strong, .fx-file small { display: block; overflow-wrap: anywhere; }
+    .fx-file:active { cursor: grabbing; }
+    .status { min-height: 3em; font-size: 14px; color: var(--description); }
+    .actions { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-block-start: 16px; }
+    .actions p { color: var(--description); font-size: 14px; }
+    .actions button, .demo button { min-height: 42px; padding-inline: 14px; border: 1px solid var(--rim); border-radius: 8px; font: inherit; cursor: pointer; }
+    .actions button.primary { flex: 0 0 auto; min-width: 112px; font-weight: 700; }
+    .demo { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-block-start: 14px; color: var(--description); font-size: 14px; }
+    .demo select { width: auto; max-width: 100%; }
+    .demo button { background: var(--window); color: var(--text); }
+    .demo button:disabled, .actions button:disabled { opacity: .55; cursor: default; }
+    .demo button[data-drag-over] { background: var(--selected-source); }
+    .settings-preview { display: grid; grid-template-columns: minmax(0, 148px) minmax(0, 1fr); min-height: 430px; }
+    .settings-preview .settings-nav { grid-area: auto; padding: 16px 12px; }
+    .settings-preview .settings-nav span { padding: 8px 12px; color: var(--muted); }
+    .settings-preview .settings-nav [aria-current] { border-radius: 8px; background: var(--selected-source); color: var(--text); font-weight: 650; }
+    .working-card { margin-block-start: 18px; }
+    .working-card output { padding: 10px; border-radius: 8px; background: var(--well); overflow-wrap: anywhere; }
+    .working-status { color: var(--mint); font-size: 14px; }
+    @media (max-width: 650px) {
+      .sources { grid-template-columns: minmax(0, 1fr); }
+      .fx-card > p, .status { min-height: 0; }
+    }
+    @media (max-width: 420px) {
+      .mode { display: grid; align-content: start; gap: 7px; }
+      .device-pair { gap: 8px; }
+      .device-card { padding: 10px; }
+      .settings-preview { grid-template-columns: minmax(0, 1fr); }
+      .settings-preview .settings-nav { flex-direction: row; flex-wrap: wrap; }
+    }
+  </style>
+</head>
+<body>
+  <main class="preview">
+    <div class="window">
+      <header class="app-bar"><img src="../web/nowsub-icon.png" alt="">NowSub！<span class="description">设置</span></header>
+      <div class="workspace" id="welcome">
+        <div class="intro">
+          <h1 id="welcome-heading" tabindex="-1">欢迎启动 NowSub！</h1>
+          <p>选择要识别的声音来源，即可开始生成实时字幕。</p>
+        </div>
+
+        <fieldset>
+          <legend>快速选择工作模式</legend>
+          <div class="modes">
+            <label class="mode">
+              <input type="radio" name="mode" value="microphone" checked>
+              <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="9" y="2.5" width="6" height="12.5" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3.5M9 21.5h6"/></svg></span>
+              <span><strong>麦克风字幕</strong><small>识别说话声音</small></span>
+            </label>
+            <label class="mode">
+              <input type="radio" name="mode" value="video">
+              <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="2.5" y="4.5" width="19" height="15" rx="3"/><path d="m10 8.5 5.5 3.5-5.5 3.5z"/></svg></span>
+              <span><strong>视频字幕</strong><small>识别电脑播放的声音</small></span>
+            </label>
+          </div>
+        </fieldset>
+
+        <div class="sources">
+          <div class="device-list">
+            <div class="device-pair">
+              <div class="device-card">
+                <label for="input">输入设备</label>
+                <select id="input" data-source>
+                  <option value="" selected disabled>选择输入设备</option>
+                  <option value="mic">系统默认麦克风</option>
+                  <option value="usb">USB 麦克风</option>
+                  <option value="missing" disabled hidden>无可用输入设备</option>
+                </select>
+              </div>
+              <div class="device-card">
+                <label for="output">输出回环</label>
+                <select id="output" data-source>
+                  <option value="" selected disabled>选择输出设备</option>
+                  <option value="system">系统默认输出</option>
+                  <option value="headset">耳机</option>
+                  <option value="missing" disabled hidden>无可用输出设备</option>
+                </select>
+              </div>
+            </div>
+            <div class="device-card">
+              <label for="extra">其他输入</label>
+              <select id="extra" data-source>
+                <option value="" selected disabled>选择额外输入</option>
+                <option value="virtual">Aud-IO 虚拟音频</option>
+                <option value="missing" disabled hidden>无可用额外输入</option>
+              </select>
+            </div>
+          </div>
+          <section class="fx-card" aria-labelledby="fx-heading">
+            <h2 id="fx-heading">FX 效果器</h2>
+            <p class="description">把实时字幕 FX 拖到声核的目标通道，再打开效果器。</p>
+            <button class="fx-file" id="fx-file" type="button" draggable="true" aria-describedby="fx-status">
+              <span class="icon" aria-hidden="true">fx</span>
+              <span><strong>实时字幕 FX</strong><small>声核 · .fx.audcore</small></span>
+            </button>
+            <p class="status" id="fx-status" role="status"></p>
+          </section>
+        </div>
+
+        <footer class="actions">
+          <p id="action-note" role="status">没有可用输入设备时，自动使用系统默认输出。</p>
+          <button class="primary" id="start" type="button">开始使用</button>
+        </footer>
+      </div>
+
+      <section class="settings-preview" id="working" aria-labelledby="working-heading" hidden>
+        <nav class="settings-nav" aria-label="设置页面">
+          <span aria-current="page">语音识别</span>
+          <span>翻译</span>
+          <span>字幕样式</span>
+          <span>字幕输出</span>
+        </nav>
+        <div class="workspace">
+          <h1 id="working-heading" tabindex="-1">音频来源</h1>
+          <div class="device-card working-card">
+            <label for="working-source">当前输入</label>
+            <output id="working-source"></output>
+            <p class="working-status" id="working-note" role="status"></p>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <section class="demo" aria-label="预览操作">
+      <label for="scenario">预览场景</label>
+      <select id="scenario">
+        <option value="normal">设备正常</option>
+        <option value="fallback">无输入设备</option>
+        <option value="fx">无可用设备</option>
+      </select>
+      <button type="button" id="host">模拟声核通道</button>
+      <button type="button" id="connect" disabled>模拟 FX 生效</button>
+      <button type="button" id="reset">重看欢迎页</button>
+    </section>
+  </main>
+  <script>
+    const byId = id => document.getElementById(id);
+    const welcome = byId('welcome');
+    const working = byId('working');
+    const scenario = byId('scenario');
+    const start = byId('start');
+    const fxFile = byId('fx-file');
+    const host = byId('host');
+    const connect = byId('connect');
+    const mode = () => document.querySelector('input[name="mode"]:checked').value;
+    const dragType = 'application/x-nowsub-fx-preview';
+    const defaultNote = '没有可用输入设备时，自动使用系统默认输出。';
+
+    function preferredDevice() {
+      const inputAvailable = scenario.value === 'normal';
+      const outputAvailable = scenario.value !== 'fx';
+      if (mode() === 'video') {
+        if (outputAvailable) return { name: '系统默认输出 · 输出回环' };
+        return null;
+      }
+      if (inputAvailable) return { name: '系统默认麦克风' };
+      if (outputAvailable) return { name: '系统默认输出 · 输出回环', fallback: true };
+      return null;
+    }
+
+    function updateRecommendation() {
+      const device = preferredDevice();
+      start.disabled = !device;
+      byId('action-note').textContent = device?.fallback
+        ? '未找到可用输入设备，将通过系统默认输出采集电脑声音。'
+        : device ? defaultNote : '当前没有可用设备，可以通过声核 FX 接入。';
+    }
+
+    function enterSettings(name, status = '正在识别') {
+      byId('working-source').textContent = name;
+      byId('working-note').textContent = status;
+      welcome.hidden = true;
+      working.hidden = false;
+      host.disabled = true;
+      connect.disabled = true;
+      byId('working-heading').focus();
+    }
+
+    function waitForFx() {
+      if (welcome.hidden) return;
+      byId('fx-status').textContent = '等待声核中的 FX 生效…';
+      connect.disabled = false;
+    }
+
+    function resetWelcome(focus = true) {
+      document.querySelector('input[value="microphone"]').checked = true;
+      byId('input').disabled = scenario.value !== 'normal';
+      byId('output').disabled = scenario.value === 'fx';
+      byId('extra').disabled = scenario.value !== 'normal';
+      for (const select of document.querySelectorAll('select[data-source]')) {
+        select.value = select.disabled ? 'missing' : '';
+      }
+      byId('fx-status').textContent = '等待效果器接入';
+      connect.disabled = true;
+      host.disabled = false;
+      working.hidden = true;
+      welcome.hidden = false;
+      updateRecommendation();
+      if (focus) byId('welcome-heading').focus();
+    }
+
+    for (const radio of document.querySelectorAll('input[name="mode"]')) {
+      radio.addEventListener('change', updateRecommendation);
+    }
+    for (const select of document.querySelectorAll('select[data-source]')) {
+      select.addEventListener('change', () => {
+        const option = select.selectedOptions[0];
+        if (!select.disabled && option?.value && !option.disabled) {
+          const type = select.id === 'output' ? ' · 输出回环' : '';
+          enterSettings(option.textContent + type);
+        }
+      });
+    }
+    start.addEventListener('click', () => {
+      const device = preferredDevice();
+      if (device) enterSettings(device.name, device.fallback ? '正在识别 · 已切换到系统输出' : undefined);
+    });
+    fxFile.addEventListener('click', () => {
+      byId('fx-status').textContent = '拖到预览区的「模拟声核通道」，也可以直接点击该按钮。';
+    });
+    fxFile.addEventListener('dragstart', event => {
+      event.dataTransfer.setData(dragType, 'fx');
+      event.dataTransfer.effectAllowed = 'copy';
+    });
+    fxFile.addEventListener('dragend', () => host.removeAttribute('data-drag-over'));
+    host.addEventListener('click', waitForFx);
+    host.addEventListener('dragover', event => {
+      if (host.disabled || !event.dataTransfer.types.includes(dragType)) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = 'copy';
+      host.setAttribute('data-drag-over', '');
+    });
+    host.addEventListener('dragleave', () => host.removeAttribute('data-drag-over'));
+    host.addEventListener('drop', event => {
+      host.removeAttribute('data-drag-over');
+      if (host.disabled || event.dataTransfer.getData(dragType) !== 'fx') return;
+      event.preventDefault();
+      waitForFx();
+    });
+    connect.addEventListener('click', () => {
+      if (!connect.disabled) enterSettings('声核 · 实时字幕 FX');
+    });
+    scenario.addEventListener('change', () => resetWelcome(false));
+    byId('reset').addEventListener('click', () => resetWelcome());
+    resetWelcome(false);
+  </script>
+</body>
+</html>
