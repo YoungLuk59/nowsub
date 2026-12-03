@@ -118,6 +118,22 @@
               <select class="settings-tab-menu" id="language-menu" aria-labelledby="language-label"></select>
             </div>
           </div>
+          <section class="host-effect-inputs" aria-labelledby="host-effect-inputs-title">
+            <h2 id="host-effect-inputs-title" data-i18n="hostEffectInputs">宿主效果器输入</h2>
+            <div class="host-effect-cards">
+              <button type="button" data-effect-file="fx" data-i18n-title="openHostEffectFile" title="查看效果器文件" disabled>
+                <strong>.fx.audcore</strong>
+                <span data-i18n="hostEffectDrag">拖放我到声核人声效果链</span>
+                <small data-i18n="hostEffectUltraLowLatency">即可超低延迟输入声音</small>
+              </button>
+              <button type="button" data-effect-file="vst3" data-i18n-title="openHostEffectFile" title="查看效果器文件" disabled>
+                <strong>.VST3</strong>
+                <span data-i18n="hostEffectAddVst3">添加 NowSub！效果到宿主</span>
+                <small data-i18n="hostEffectLowLatency">即可低延迟输入声音</small>
+              </button>
+            </div>
+            <p data-i18n="unavailableHostEffect" hidden>当前包未附带此效果器文件</p>
+          </section>
           <section id="segmentation-settings" aria-labelledby="segmentation-title" hidden>
             <h2 id="segmentation-title" data-i18n="segmentation">断句</h2>
             <div class="sliders">
@@ -137,22 +153,6 @@
               <label class="range-row"><span data-i18n="recognitionRMS">音量门限</span><input id="recognition-rms" data-segmentation="minRms" type="range" min="0" max=".2" step=".001" value=".012" data-unit=""><output for="recognition-rms"></output></label>
             </div>
             <p data-i18n="recognitionDetectionHint">临时字幕间隔和音量门限都可设为 0 来关闭。</p>
-          </section>
-          <section class="host-effect-inputs" aria-labelledby="host-effect-inputs-title">
-            <h2 id="host-effect-inputs-title" data-i18n="hostEffectInputs">宿主效果器输入</h2>
-            <div class="host-effect-cards">
-              <button type="button" data-effect-file="fx" data-i18n-title="openHostEffectFile" title="查看效果器文件" disabled>
-                <strong>.fx.audcore</strong>
-                <span data-i18n="hostEffectDrag">拖放我到声核人声效果链</span>
-                <small data-i18n="hostEffectUltraLowLatency">即可超低延迟输入声音</small>
-              </button>
-              <button type="button" data-effect-file="vst3" data-i18n-title="openHostEffectFile" title="查看效果器文件" disabled>
-                <strong>.VST3</strong>
-                <span data-i18n="hostEffectAddVst3">添加 NowSub！效果到宿主</span>
-                <small data-i18n="hostEffectLowLatency">即可低延迟输入声音</small>
-              </button>
-            </div>
-            <p data-i18n="unavailableHostEffect" hidden>当前包未附带此效果器文件</p>
           </section>
         </section>
         <section class="translation-page" id="page-translation" aria-label="翻译方向" data-i18n-label="directions" hidden>
