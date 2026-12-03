@@ -60,14 +60,20 @@ pub fn run(args: impl IntoIterator<Item = std::ffi::OsString>) -> anyhow::Result
         .live_language
         .then(|| Arc::new(ws::LanguageSelection::new(&args.sv_language())));
     let (command_tx, command_rx) = std::sync::mpsc::sync_channel(control::QUEUE_CAP);
-    let ws = ws::serve(
+    let (ws, port) = ws::serve(
         args.channel.clone(),
         stop.clone(),
         language.clone(),
         Some(command_tx),
         args.port,
     )?;
-    pipeline::run(&args, ws, stop, language.as_deref(), Some(command_rx))?;
+    pipeline::run(&args, ws, stop, language.as_deref(), Some(command_rx), || {
+        if std::env::var_os("NOWSUB_NOTIFY_READY").is_some() {
+            use std::io::Write;
+            let mut output = std::io::stdout().lock();
+            let _ = writeln!(output, "NOWSUB_READY {port}").and_then(|_| output.flush());
+        }
+    })?;
     Ok(())
 }
 

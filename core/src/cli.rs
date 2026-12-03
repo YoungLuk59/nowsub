@@ -7,7 +7,7 @@ pub const LIVE_LANGUAGES: [&str; 6] = ["auto", "zh", "ja", "yue", "en", "ko"];
 #[derive(Parser, Debug, Clone)]
 #[command(name = "NowSub --service", about = "NowSub 本机实时字幕服务")]
 pub struct Args {
-    /// 独立服务的本机监听端口。
+    /// 本机监听起始端口，占用时依次尝试更高的端口。0 由系统分配。
     #[arg(long, default_value_t = 45261)]
     pub port: u16,
 

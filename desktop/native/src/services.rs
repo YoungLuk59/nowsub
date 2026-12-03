@@ -133,7 +133,7 @@ impl Services {
     }
     pub fn start_core(
         self: &Arc<Self>,
-        complete: impl FnOnce(Result<()>) + Send + 'static,
+        complete: impl FnOnce(Result<u16>) + Send + 'static,
     ) {
         let service = Arc::clone(self);
         thread::spawn(move || {
@@ -202,7 +202,7 @@ impl Services {
             command.env("NOWSUB_DESKTOP_INPUT_STATE", &self.paths.state);
         }
         let mut child = command.spawn().context("无法启动 NowSub 识别服务")?;
-        log::info("service", format_args!("spawned child_pid={} port={}", child.id(), self.port));
+        log::info("service", format_args!("spawned child_pid={} start_port={}", child.id(), self.port));
         let output = child.stdout.take().expect("识别服务已配置输出管道");
         *core = Some(child);
         Ok(Some(output))
@@ -556,7 +556,7 @@ fn remove_directory(path: &Path) -> io::Result<()> {
     }
 }
 
-fn read_core_ready(output: impl io::Read) -> Result<()> {
+fn read_core_ready(output: impl io::Read) -> Result<u16> {
     let mut output = BufReader::new(output);
     let mut line = Vec::new();
     while output
@@ -564,8 +564,10 @@ fn read_core_ready(output: impl io::Read) -> Result<()> {
         .context("无法读取识别服务的启动状态")?
         != 0
     {
-        if line == b"NOWSUB_READY\n" {
-            return Ok(());
+        if let Some(port) = line.strip_prefix(b"NOWSUB_READY ") {
+            let port = std::str::from_utf8(port)?.trim_end().parse::<u16>()?;
+            ensure!(port != 0, "识别服务返回了无效端口");
+            return Ok(port);
         }
         line.clear();
     }
@@ -592,6 +594,13 @@ fn stop(child: &mut Option<Child>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_port_reported_by_the_service() -> Result<()> {
+        assert_eq!(read_core_ready(&b"model log\nNOWSUB_READY 45262\n"[..])?, 45262);
+        assert!(read_core_ready(&b"NOWSUB_READY 0\n"[..]).is_err());
+        Ok(())
+    }
 
     #[test]
     fn uninstall_removes_only_the_requested_direction() -> Result<()> {

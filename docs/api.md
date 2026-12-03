@@ -1,8 +1,8 @@
 # 字幕 WebSocket API v1
 
-默认端点为 `ws://127.0.0.1:45261/v1/captions`，核心启动后即可连接。用 `--port` 指定端口。监听范围为本机回环，连接无需 Token。OBS 网页源与本机客户端使用同一个端点。浏览器来源 `https://nowsub.magiconch.com` 可读取字幕和样式。本机程序可以发控制消息。
+默认从 `ws://127.0.0.1:45261/v1/captions` 开始监听。端口不可用时，按端口号依次尝试，直到成功绑定。可用桌面端的 `--api-port` 或独立服务的 `--port` 指定起始端口。监听范围为本机回环，连接无需 Token。OBS 网页源与本机客户端使用同一个端点。浏览器来源 `https://nowsub.magiconch.com` 可读取字幕和样式。本机程序可以发控制消息。
 
-OBS 网页源使用 `https://nowsub.magiconch.com/s/`。默认端口直接使用这个短地址，自定义端口由客户端附加查询参数。
+多开时，从对应实例的设置复制 OBS 网页源地址。监听 `45261` 的实例使用 `https://nowsub.magiconch.com/s/`，其他实例的地址包含实际端口。
 
 连接后接收 UTF-8 JSON 文本帧。`channel` 默认是 `speech`。`final` 为 `false` 时，字幕会在后续帧中更新。正式结果可携带 Unix 毫秒时间 `t0` 和时长 `dur`。
 

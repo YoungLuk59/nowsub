@@ -2,7 +2,6 @@
 //!
 //! 用 sherpa VAD 的分段能力切 final：VAD 完结一段 → 跑识别发 final（带 t0/dur）。
 //! 说话期间每 interim_every_ms 把当前缓冲整体跑一次识别，发 transient interim。
-use std::io::Write;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::RecvTimeoutError;
 use std::sync::Arc;
@@ -77,6 +76,7 @@ pub fn run(
     stop: Arc<AtomicBool>,
     language: Option<&LanguageSelection>,
     commands: Option<std::sync::mpsc::Receiver<Command>>,
+    ready: impl FnOnce(),
 ) -> anyhow::Result<()> {
     use nowsub_state::log;
     let engine = match args.recognizer.as_str() {
@@ -184,12 +184,7 @@ pub fn run(
         vec![recognizer.create(args)?]
     };
     log::info("recognition", format_args!("models_ready profiles={}", profiles.len()));
-    if std::env::var_os("NOWSUB_NOTIFY_READY").is_some() {
-        let mut output = std::io::stdout().lock();
-        let _ = output
-            .write_all(b"NOWSUB_READY\n")
-            .and_then(|_| output.flush());
-    }
+    ready();
 
     let language_state = || language.map(LanguageSelection::get);
     let transcribe = |samples: &[f32]| loop {

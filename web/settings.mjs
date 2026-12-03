@@ -436,15 +436,19 @@ export function mountSettings(host) {
     void call('selectTranslation', directions);
   });
 
-  document.querySelector('[data-action="copy"]').addEventListener('click', () => void call('copySource'));
+  const copySource = document.querySelector('[data-action="copy"]');
   const addToEdo = document.querySelector('[data-action="add-to-edo"]');
+  const apiDocs = document.querySelector('[data-action="docs"]');
+  let sourceReady = false;
+  copySource.disabled = addToEdo.disabled = apiDocs.disabled = true;
+  copySource.addEventListener('click', () => void call('copySource'));
   addToEdo.hidden = typeof host.addSourceToEdo !== 'function';
   addToEdo.addEventListener('click', async () => {
     addToEdo.disabled = true;
     try {
       await call('addSourceToEdo');
     } finally {
-      addToEdo.disabled = false;
+      addToEdo.disabled = !sourceReady;
     }
   });
   spoutSettings.hidden = typeof host.setSpout !== 'function';
@@ -462,7 +466,7 @@ export function mountSettings(host) {
     spoutEnabled.checked = spoutOn;
     spoutEnabled.disabled = false;
   });
-  document.querySelector('[data-action="docs"]').addEventListener('click', () => void call('openApiDocs'));
+  apiDocs.addEventListener('click', () => void call('openApiDocs'));
   document.querySelector('[data-action="hide"]').addEventListener('click', () => void call('hideWindow'));
   if (typeof host.moveWindow === 'function') {
     settingsPane.querySelector('.settings-resize').hidden = false;
@@ -504,12 +508,12 @@ export function mountSettings(host) {
         break;
       }
       case 'desktop':
-        if (typeof item.api === 'string') {
-          apiAddress.textContent = item.api;
-          apiAddress.hidden = false;
-        }
+        apiAddress.textContent = item.api ?? '';
+        apiAddress.hidden = !item.api;
         if (typeof item.version === 'string') version.textContent = `v${item.version}`;
-        if (typeof item.source === 'string') sourceAddress.textContent = item.source;
+        sourceAddress.textContent = item.source ?? '';
+        sourceReady = Boolean(item.source);
+        copySource.disabled = addToEdo.disabled = apiDocs.disabled = !sourceReady;
         for (const [id, url] of [['bilibili', item.bilibili], ['repo', item.repository], ['lab', item.lab]]) {
           if (typeof url !== 'string') continue;
           const link = document.getElementById(`about-${id}`);

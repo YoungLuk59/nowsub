@@ -145,7 +145,7 @@ fn reveal_file(path: &Path) -> bool {
 enum Notice {
     Frame(Value),
     Service(&'static str),
-    CoreStarted(Result<()>),
+    CoreStarted(Result<u16>),
     TranslationProgress(usize, u8),
     TranslationManaged(usize, bool, Result<()>),
     Download(usize, Arc<AtomicBool>, Result<()>),
@@ -196,7 +196,7 @@ impl TranslationPreferences {
 
 struct App {
     paths: Paths,
-    endpoint: Url,
+    endpoint: Option<Url>,
     demo: bool,
     host_input: bool,
     local: bool,
@@ -271,16 +271,26 @@ impl App {
         });
     }
     fn connect(&mut self) {
-        if let Some(commands) = self.connection_commands.take() {
+        if let (Some(endpoint), Some(commands)) = (&self.endpoint, self.connection_commands.take()) {
             let sender = self.notices.clone();
             connection::start(
-                self.endpoint.clone(),
+                endpoint.clone(),
                 self.language.clone(),
                 commands,
                 self.stop.clone(),
                 move |message| send_notice(&sender, Notice::Frame(message)),
             );
         }
+    }
+    fn publish_desktop(&mut self) {
+        self.publish(json!({
+            "type":"desktop", "hostInput":self.host_input, "demo":self.demo, "version":VERSION,
+            "api":self.endpoint.as_ref().map(public_endpoint).map(|url| url.to_string()),
+            "source":self.endpoint.as_ref().map(|url| address(url, false)),
+            "hostEffects":{"fx":self.host_effect("fx").is_some(),"vst3":self.host_effect("vst3").is_some()},
+            "bilibili":BILIBILI, "repository":REPOSITORY, "lab":LAB, "updateHistory":UPDATE_HISTORY,
+            "recentChanges":recent_release_changes(CHANGELOG),
+        }));
     }
     fn status(&mut self, text: &str) {
         if let Ok(text_c) = CString::new(text) {
@@ -383,7 +393,7 @@ impl App {
         }}));
     }
     fn translation_available(&self) -> bool {
-        !self.demo && loopback(&self.endpoint)
+        self.local || (!self.demo && self.endpoint.as_ref().is_some_and(loopback))
     }
     fn publish_translation_modules(&mut self) {
         let modules = TRANSLATION_MODES.iter().enumerate().map(|(index, mode)| {
@@ -637,15 +647,20 @@ impl App {
             Notice::Service(key) => self.status_text(key),
             Notice::CoreStarted(result) => {
                 self.publish(json!({"type":"modelLoading","data":false}));
-                if let Err(error) = result {
-                    log::error("service", "startup_failed");
-                    self.status(&error.to_string());
-                    if !self.host_input {
-                        self.publish(json!({"type":"inputs","offline":true}));
+                match result {
+                    Ok(port) => {
+                        log::info("service", format_args!("startup_complete port={port}"));
+                        self.endpoint = Some(local_endpoint(port));
+                        self.publish_desktop();
+                        self.connect();
                     }
-                } else {
-                    log::info("service", "startup_complete");
-                    self.connect();
+                    Err(error) => {
+                        log::error("service", "startup_failed");
+                        self.status(&error.to_string());
+                        if !self.host_input {
+                            self.publish(json!({"type":"inputs","offline":true}));
+                        }
+                    }
                 }
             }
             Notice::TranslationProgress(index, percent) => {
@@ -984,12 +999,14 @@ impl App {
                 self.publish(json!({"type":"window","data":self.window}));
             }
             "copySource" => {
-                let address = CString::new(address(&self.endpoint, false))?;
+                let endpoint = self.endpoint.as_ref().context(self.text("recognitionPreparing"))?;
+                let address = CString::new(address(endpoint, false))?;
                 let copied = unsafe { ns_copy_source(mode, address.as_ptr()) };
                 self.status_text(if copied { "sourceCopied" } else { "copyFailed" });
             }
             "addSourceToEdo" => {
-                let link = CString::new(edo_add_source(&self.endpoint))?;
+                let endpoint = self.endpoint.as_ref().context(self.text("recognitionPreparing"))?;
+                let link = CString::new(edo_add_source(endpoint))?;
                 ensure!(
                     unsafe { ns_open_link(mode, link.as_ptr()) },
                     "{}",
@@ -1018,7 +1035,10 @@ impl App {
                 unsafe { ns_set_spout_size(width, height) };
                 self.publish(json!({"type":"spoutSize","data":size}));
             }
-            "openApiDocs" => action(mode, 3, &address(&self.endpoint, true)),
+            "openApiDocs" => {
+                let endpoint = self.endpoint.as_ref().context(self.text("recognitionPreparing"))?;
+                action(mode, 3, &address(endpoint, true));
+            }
             "hideWindow" => action(mode, 0, ""),
             "showSettings" => action(mode, 1, ""),
             "moveWindow" => action(mode, 2, argument.as_str().unwrap_or_default()),
@@ -1167,8 +1187,8 @@ fn edo_add_source(endpoint: &Url) -> String {
 
 #[test]
 fn edo_link_keeps_the_complete_web_source() {
-    for port in [45261, 45678] {
-        let endpoint = Url::parse(&format!("ws://127.0.0.1:{port}/v1/captions")).unwrap();
+    for port in [45261, 45262, 45678] {
+        let endpoint = local_endpoint(port);
         let link = Url::parse(&edo_add_source(&endpoint)).unwrap();
         assert_eq!(link.scheme(), "edo");
         assert_eq!(link.host_str(), Some("add-source"));
@@ -1209,6 +1229,10 @@ pub(crate) fn paths() -> Result<Paths> {
         runtime.join("nowsub-data")
     };
     Ok(Paths { runtime, state })
+}
+
+fn local_endpoint(port: u16) -> Url {
+    Url::parse(&format!("ws://127.0.0.1:{port}/v1/captions")).unwrap()
 }
 
 fn option<'a>(args: &'a [String], name: &str) -> Result<Option<&'a str>> {
@@ -1321,9 +1345,9 @@ fn app_main(args: &[String], paths: Paths, language: &str) -> Result<i32> {
         .transpose()?
         .unwrap_or(45261);
     ensure!(port != 0, "--api-port 需要有效的端口。");
-    let default_endpoint = format!("ws://127.0.0.1:{port}/v1/captions");
-    let endpoint =
-        Url::parse(ws.unwrap_or(&default_endpoint)).context("请填写有效的 WebSocket 地址。")?;
+    let endpoint = ws.map(Url::parse).transpose()
+        .context("请填写有效的 WebSocket 地址。")?
+        .unwrap_or_else(|| local_endpoint(port));
     ensure!(
         matches!(endpoint.scheme(), "ws" | "wss")
             && endpoint.host().is_some()
@@ -1378,7 +1402,7 @@ fn app_main(args: &[String], paths: Paths, language: &str) -> Result<i32> {
     let locale = UiLocale::resolve(language);
     let mut app = App {
         paths,
-        endpoint,
+        endpoint: (!local).then_some(endpoint),
         demo,
         host_input,
         local,
@@ -1412,14 +1436,7 @@ fn app_main(args: &[String], paths: Paths, language: &str) -> Result<i32> {
         latest_update: None,
         update_release: None,
     };
-    let recent_changes = recent_release_changes(CHANGELOG);
-    app.publish(
-        json!({"type":"desktop","hostInput":host_input,"demo":demo,"version":VERSION,
-        "api":public_endpoint(&app.endpoint).as_str(),"source":address(&app.endpoint,false),
-        "hostEffects":{"fx":app.host_effect("fx").is_some(),"vst3":app.host_effect("vst3").is_some()},
-        "bilibili":BILIBILI, "repository":REPOSITORY, "lab":LAB, "updateHistory":UPDATE_HISTORY,
-        "recentChanges":recent_changes}),
-    );
+    app.publish_desktop();
     app.publish(json!({"type":"window","data":app.window}));
     app.publish_welcome(None);
     app.publish_update();
@@ -1740,8 +1757,8 @@ unsafe extern "C" fn ns_menu_items(
                 && app.translation_busy[index].is_none(),
         );
     }
-    add(0, app.text("copySource"), "copySource", Value::Null, false, true);
-    add(0, app.text("apiDocs"), "openApiDocs", Value::Null, false, true);
+    add(0, app.text("copySource"), "copySource", Value::Null, false, app.endpoint.is_some());
+    add(0, app.text("apiDocs"), "openApiDocs", Value::Null, false, app.endpoint.is_some());
 }
 
 #[no_mangle]

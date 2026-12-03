@@ -179,21 +179,34 @@ fn make_handle(tx: SyncSender<Outbound>) -> WsHandle {
     }
 }
 
+fn bind_listener(start: u16) -> anyhow::Result<TcpListener> {
+    for port in start..=u16::MAX {
+        match TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port)) {
+            Ok(listener) => return Ok(listener),
+            // Windows can return WSAEACCES for a reserved or exclusively bound port.
+            Err(error) if port != 0 && (error.kind() == ErrorKind::AddrInUse
+                || (cfg!(windows) && error.raw_os_error() == Some(10013))) => continue,
+            Err(error) => return Err(anyhow::anyhow!("无法监听 127.0.0.1:{port}：{error}")),
+        }
+    }
+    anyhow::bail!("从端口 {start} 到 65535 没有可用的字幕端口")
+}
+
 pub fn serve(
     channel: String,
     stop: Arc<AtomicBool>,
     language: Option<Arc<LanguageSelection>>,
     commands: Option<SyncSender<Command>>,
     port: u16,
-) -> anyhow::Result<WsHandle> {
-    let address = (std::net::Ipv4Addr::LOCALHOST, port);
-    let listener = TcpListener::bind(address).map_err(|error| {
-        nowsub_state::log::error("api", format_args!("listen_failed port={port} kind={:?}", error.kind()));
-        anyhow::anyhow!("无法监听 127.0.0.1:{port}：{error}")
+) -> anyhow::Result<(WsHandle, u16)> {
+    let listener = bind_listener(port).map_err(|error| {
+        nowsub_state::log::error("api", format_args!("listen_failed port={port} {error}"));
+        error
     })?;
     listener.set_nonblocking(true)?;
-    nowsub_state::log::info("api", format_args!("listening port={}", listener.local_addr()?.port()));
-    eprintln!("NowSub API: ws://{}/v1/captions", listener.local_addr()?);
+    let address = listener.local_addr()?;
+    nowsub_state::log::info("api", format_args!("listening port={}", address.port()));
+    eprintln!("NowSub API: ws://{address}/v1/captions");
     let (tx, rx) = sync_channel(QUEUE_CAP);
     thread::Builder::new()
         .name("ws-standalone".into())
@@ -208,7 +221,7 @@ pub fn serve(
                 StyleState::load(),
             )
         })?;
-    Ok(make_handle(tx))
+    Ok((make_handle(tx), address.port()))
 }
 
 struct CaptionEndpoint {
@@ -643,6 +656,21 @@ fn broadcast(clients: &mut Vec<Client>, payload: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn concurrent_listeners_skip_occupied_ports() {
+        let occupied = bind_listener(0).unwrap();
+        let start = occupied.local_addr().unwrap().port();
+        let (first, second) = thread::scope(|scope| {
+            let first = scope.spawn(|| bind_listener(start).unwrap());
+            let second = bind_listener(start).unwrap();
+            (first.join().unwrap(), second)
+        });
+        let first = first.local_addr().unwrap().port();
+        let second = second.local_addr().unwrap().port();
+        assert!(first > start && second > start);
+        assert_ne!(first, second);
+    }
     use tungstenite::client::IntoClientRequest;
 
     #[test]
