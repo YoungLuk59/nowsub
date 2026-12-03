@@ -180,7 +180,14 @@ h1, h2, fieldset { margin: 0; }
 }
 .recognition { max-width: 560px; }
 .recognition #input-row { margin-top: 0; }
-.host-effect-inputs { margin-top: 24px; }
+.host-effect-inputs, #segmentation-settings { margin-top: 24px; }
+#segmentation-settings .sliders { margin-top: var(--setting-row-gap); }
+#segmentation-settings .setting-switch { margin-top: 0; }
+#segmentation-settings p { margin: 5px 0 0; color: var(--muted); font-size: 12px; }
+#segmentation-settings p + h2 { margin-top: 24px; }
+#segmentation-settings .range-row:has(input[data-unit=" ms"]) { --range-value-width: 8ch; }
+#segmentation-settings .range-row:has(input[data-unit=" s"]) { --range-value-width: 4ch; }
+#segmentation-settings .range-row:has(input[data-unit=""]) { --range-value-width: 5ch; }
 .host-effect-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 9px; }
 .host-effect-cards button {
   display: grid;

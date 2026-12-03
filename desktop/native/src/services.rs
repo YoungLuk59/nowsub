@@ -193,6 +193,7 @@ impl Services {
             .arg("--runtime")
             .arg(&self.paths.runtime)
             .env("NOWSUB_STATE_DIR", &self.paths.state)
+            .env("NOWSUB_DESKTOP_SEGMENTATION_STATE", &self.paths.state)
             .env("NOWSUB_NOTIFY_READY", "1")
             .stdout(Stdio::piped());
         if let Some(pcm) = &self.pcm {

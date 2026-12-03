@@ -9,6 +9,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use crate::cli::{Args, LIVE_LANGUAGES};
+use crate::segmentation::Segmentation;
 use crate::ws::{Broadcast, LanguageSelection, LanguageState, WsHandle};
 use crate::{
     audio::InputModule,
@@ -40,11 +41,34 @@ fn effective_char_count(text: &str) -> usize {
     text.chars().filter(|c| c.is_alphanumeric()).count()
 }
 
-fn last_soft_boundary(text: &str) -> Option<usize> {
+fn early_boundary(
+    text: &str,
+    text_chars: usize,
+    ends_sentence: bool,
+    options: Segmentation,
+) -> Option<usize> {
+    if options.text_chars == 0 || text_chars <= options.text_chars {
+        return None;
+    }
     text.char_indices()
         .rev()
-        .find(|(_, c)| matches!(c, '，' | ',' | '。' | '.'))
+        .find(|(_, c)| match c {
+            '，' | ',' => options.comma,
+            '。' | '．' | '.' | '！' | '!' | '？' | '?' => options.sentence_end,
+            _ => false,
+        })
         .map(|(i, c)| i + c.len_utf8())
+        .or_else(|| {
+            // SenseVoice removes trailing periods from the displayed text.
+            if !ends_sentence {
+                return None;
+            }
+            let enabled = match text.trim_end().chars().last()? {
+                '，' | ',' | '、' | '；' | ';' | '：' | ':' => options.comma,
+                _ => options.sentence_end,
+            };
+            enabled.then_some(text.len())
+        })
 }
 
 pub fn run(
@@ -62,7 +86,29 @@ pub fn run(
     };
     log::info("recognition", format_args!("loading engine={engine}"));
     // 模型先加载（慢），再开麦克风
-    let vad = vad::create(args);
+    let settings_path = std::env::var_os("NOWSUB_DESKTOP_SEGMENTATION_STATE")
+        .map(std::path::PathBuf::from)
+        .filter(|path| path.is_absolute());
+    let mut options = settings_path
+        .as_deref()
+        .and_then(Segmentation::load)
+        .unwrap_or(Segmentation {
+            text_chars: args.max_text_chars,
+            interim_ms: args.interim_every_ms,
+            min_rms: f64::from(args.min_rms),
+            ..Segmentation::default()
+        });
+    let mut vad_timing = if settings_path.is_some() {
+        vad::Timing::from(options)
+    } else {
+        vad::Timing {
+            silence_ms: args.silence_ms,
+            min_speech_ms: args.min_speech_ms,
+            max_speech_ms: args.max_speech_ms,
+            threshold: args.vad_threshold,
+        }
+    };
+    let mut vad = vad::create(args, vad_timing)?;
     let recognizer = RecognizerModule::load(args)?;
     let mut translator = Translator::load(args)?;
     let mut translation_target = args
@@ -217,10 +263,9 @@ pub fn run(
     let mut last_interim = Instant::now();
     let mut interim_language = language_state();
 
-    let interim_every = Duration::from_millis(args.interim_every_ms);
-    let interim_enabled = args.interim_every_ms != 0 && args.recognizer != "volcengine";
     let input_wait = Duration::from_millis(if commands.is_some() { 20 } else { 200 });
     let mut next_shared_scan = Instant::now();
+    let mut next_settings_read = Instant::now();
     let mut last_resync = None::<Instant>;
 
     loop {
@@ -257,6 +302,28 @@ pub fn run(
             speech_started = false;
             vad.reset();
         }
+        let mut replayed_utterance = false;
+        if let Some(path) = settings_path.as_deref().filter(|_| Instant::now() >= next_settings_read) {
+            next_settings_read = Instant::now() + Duration::from_millis(100);
+            if let Some(saved) = Segmentation::load(path) {
+                let timing = vad::Timing::from(saved);
+                if timing != vad::Timing::from(options) && timing != vad_timing {
+                    match vad::create(args, timing) {
+                        Ok(next) => {
+                            vad = next;
+                            vad_timing = timing;
+                            // Re-feed the current audio using the new detector without
+                            // stopping input or rebuilding the recognition profiles.
+                            replayed_utterance = speech_started;
+                            speech_started = false;
+                            offset = 0;
+                        }
+                        Err(error) => log::warn("recognition", format_args!("segmentation_timing_failed {error}")),
+                    }
+                }
+                options = saved;
+            }
+        }
         if inputs_changed && ws.send_inputs(inputs.snapshot(&input, None)) {
             inputs_changed = false;
         }
@@ -283,6 +350,7 @@ pub fn run(
                     buffer.clear();
                     offset = 0;
                     speech_started = false;
+                    replayed_utterance = false;
                     vad.reset();
                 }
                 if let Some(ref r) = resampler {
@@ -309,9 +377,11 @@ pub fn run(
             vad.accept_waveform(&buffer[offset..offset + WINDOW]);
             if !speech_started && vad.detected() {
                 speech_started = true;
-                utt_start_wall_ms = now_ms();
-                last_interim = Instant::now();
-                interim_language = language_state();
+                if !replayed_utterance {
+                    utt_start_wall_ms = now_ms();
+                    last_interim = Instant::now();
+                    interim_language = language_state();
+                }
             }
             offset += WINDOW;
         }
@@ -325,24 +395,24 @@ pub fn run(
 
         // interim：说话期间周期性整体重算
         let mut forced_text_cut: Option<Vec<f32>> = None;
-        if speech_started
-            && interim_enabled
-            && (last_interim.elapsed() >= interim_every || interim_language != language_state())
-            && rms_ok(&buffer, args.min_rms)
+        let local_recognizer = args.recognizer != "volcengine";
+        let elapsed_ms = if speech_started { now_ms().saturating_sub(utt_start_wall_ms) } else { 0 };
+        let interim_due = local_recognizer && options.interim_ms != 0
+            && (last_interim.elapsed() >= Duration::from_millis(options.interim_ms)
+                || interim_language != language_state());
+        let time_cut = local_recognizer && (settings_path.is_some() || interim_due)
+            && vad_timing.max_speech_ms > 0 && elapsed_ms >= vad_timing.max_speech_ms as i64
+            && vad.is_empty();
+        if speech_started && (time_cut || interim_due) && rms_ok(&buffer, options.min_rms as f32)
         {
             let (decoded_language, result) = transcribe(&buffer);
             interim_language = decoded_language;
             if let Some(p) = result {
                 let text_chars = effective_char_count(&p.text);
-                let elapsed_ms = now_ms().saturating_sub(utt_start_wall_ms);
-                let boundary = (args.max_text_chars > 0 && text_chars > args.max_text_chars)
-                    .then(|| {
-                        last_soft_boundary(&p.text)
-                            .or_else(|| p.ends_sentence.then_some(p.text.len()))
-                    })
+                let boundary = (options.interim_ms != 0)
+                    .then(|| early_boundary(&p.text, text_chars, p.ends_sentence, options))
                     .flatten();
                 let sentence_cut = boundary.is_some();
-                let time_cut = args.max_speech_ms > 0 && elapsed_ms >= args.max_speech_ms as i64;
                 let should_cut = sentence_cut || time_cut;
                 if should_cut {
                     let mut final_p = p.clone();
@@ -352,7 +422,7 @@ pub fn run(
                         let split_at =
                             buffer.len().saturating_mul(prefix_chars) / text_chars.max(1);
                         // Keep a small overlap so speech immediately after punctuation is not lost.
-                        let tail_from = split_at.saturating_sub(1600);
+                        let tail_from = split_at.saturating_sub(options.overlap_ms as usize * 16);
                         buffer[tail_from..].to_vec()
                     } else {
                         Vec::new()
@@ -393,6 +463,9 @@ pub fn run(
             }
             last_interim = Instant::now();
         }
+        if time_cut && settings_path.is_some() && forced_text_cut.is_none() {
+            forced_text_cut = Some(Vec::new());
+        }
 
         if let Some(retained_audio) = forced_text_cut {
             buffer = retained_audio;
@@ -411,7 +484,7 @@ pub fn run(
                 vad.pop();
 
                 let dur = (seg_samples.len() as f64 / 16000.0 * 1000.0) as i64;
-                if dur >= args.min_speech_ms as i64 && rms_ok(&seg_samples, args.min_rms) {
+                if dur >= vad_timing.min_speech_ms as i64 && rms_ok(&seg_samples, options.min_rms as f32) {
                     if let (decoded_language, Some(p)) = transcribe(&seg_samples) {
                         send(
                             Broadcast {
@@ -447,7 +520,7 @@ pub fn run(
 
 #[cfg(test)]
 mod tests {
-    use super::{effective_char_count, last_soft_boundary};
+    use super::{early_boundary, effective_char_count, Segmentation};
 
     #[test]
     fn effective_chars_ignore_spaces_and_punctuation() {
@@ -457,7 +530,25 @@ mod tests {
     #[test]
     fn soft_boundary_searches_back_from_the_end() {
         let text = "问情像是放纵的纸，你可知道这样会让我";
-        let cut = last_soft_boundary(text).unwrap();
+        let cut = early_boundary(text, effective_char_count(text), false, Segmentation::default()).unwrap();
         assert_eq!(&text[..cut], "问情像是放纵的纸，");
+    }
+
+    #[test]
+    fn early_boundary_respects_threshold_and_punctuation_choices() {
+        let mut options = Segmentation { text_chars: 6, ..Segmentation::default() };
+        let text = "您好。今天，继续。";
+        assert_eq!(early_boundary(text, effective_char_count(text), true, options), None);
+        options.text_chars = 5;
+        options.comma = false;
+        assert_eq!(early_boundary("您好。今天，继续", 6, false, options), Some("您好。".len()));
+        assert_eq!(early_boundary("您好今天继续，", 6, true, options), None);
+        assert_eq!(early_boundary("您好今天继续", 6, true, options), Some("您好今天继续".len()));
+        options.comma = true;
+        options.sentence_end = false;
+        assert_eq!(early_boundary(text, 6, true, options), Some("您好。今天，".len()));
+        assert_eq!(early_boundary("您好今天继续", 6, true, options), None);
+        options.text_chars = 0;
+        assert_eq!(early_boundary(text, 6, true, options), None);
     }
 }

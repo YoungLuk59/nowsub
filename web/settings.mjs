@@ -10,6 +10,70 @@ export function mountSettings(host) {
   const named = (key, fallback, name) => t(key, fallback).replace('{name}', () => name);
   const inputRow = document.querySelector('#input-row');
   const inputDevices = mountInputDevices(inputRow, t, call);
+  const segmentation = document.querySelector('#segmentation-settings');
+  const segmentationInputs = [...segmentation.querySelectorAll('[data-segmentation]')];
+  let appliedSegmentation;
+  let segmentationTimer;
+  let segmentationPending = false;
+  let lastSegmentationSend = -Infinity;
+  const segmentationInterval = 120;
+
+  function showSegmentation(options) {
+    for (const input of segmentationInputs) {
+      const value = options[input.dataset.segmentation];
+      if (input.type === 'checkbox') input.checked = value;
+      else {
+        input.valueAsNumber = value;
+        formatRange(input);
+      }
+    }
+  }
+
+  function readSegmentation() {
+    return Object.fromEntries(segmentationInputs.map(input => [
+      input.dataset.segmentation, input.type === 'checkbox' ? input.checked : input.valueAsNumber,
+    ]));
+  }
+
+  function queueSegmentation(immediate = false) {
+    clearTimeout(segmentationTimer);
+    if (segmentationPending) return;
+    const wait = immediate ? 0 : Math.max(0, segmentationInterval - (performance.now() - lastSegmentationSend));
+    if (wait) segmentationTimer = setTimeout(sendSegmentation, wait);
+    else void sendSegmentation();
+  }
+
+  async function sendSegmentation() {
+    const options = readSegmentation();
+    if (Object.keys(options).every(key => options[key] === appliedSegmentation[key])) return;
+    segmentationPending = true;
+    lastSegmentationSend = performance.now();
+    const applied = await call('setSegmentation', options);
+    segmentationPending = false;
+    if (applied) appliedSegmentation = applied;
+    const latest = readSegmentation();
+    if (Object.keys(options).some(key => options[key] !== latest[key])) queueSegmentation();
+    else if (!applied) showSegmentation(appliedSegmentation);
+  }
+
+  if (typeof host.getSegmentation === 'function') {
+    void call('getSegmentation').then(options => {
+      if (!options) return;
+      appliedSegmentation = options;
+      showSegmentation(options);
+      segmentation.hidden = false;
+    });
+    for (const input of segmentationInputs) {
+      if (input.type === 'checkbox') {
+        input.addEventListener('change', () => queueSegmentation(true));
+      } else {
+        input.addEventListener('input', () => {
+          formatRange(input);
+          queueSegmentation();
+        });
+      }
+    }
+  }
   const hostEffects = document.querySelector('.host-effect-inputs');
   const effectFiles = [...hostEffects.querySelectorAll('[data-effect-file]')];
   const dragEffect = effectFiles[0];

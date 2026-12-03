@@ -1,4 +1,5 @@
 use clap::Parser;
+use crate::segmentation::Segmentation;
 
 pub const DEFAULT_DEVICE: &str = "";
 pub const LIVE_LANGUAGES: [&str; 6] = ["auto", "zh", "ja", "yue", "en", "ko"];
@@ -84,31 +85,31 @@ pub struct Args {
     pub use_itn: bool,
 
     /// 说话期间临时字幕重算间隔（ms）。0 关闭临时字幕
-    #[arg(long, default_value_t = 500)]
+    #[arg(long, default_value_t = Segmentation::default().interim_ms)]
     pub interim_every_ms: u64,
 
     /// 静音多少 ms 判一句结束 → 发 final
-    #[arg(long, default_value_t = 250)]
+    #[arg(long, default_value_t = Segmentation::default().silence_ms)]
     pub silence_ms: u64,
 
     /// 累计说话少于此数视作噪音，丢弃
-    #[arg(long, default_value_t = 200)]
+    #[arg(long, default_value_t = Segmentation::default().min_speech_ms)]
     pub min_speech_ms: u64,
 
     /// 单句最长（ms），超过强制切句（防 SenseVoice 一次吞太长）
-    #[arg(long, default_value_t = 30000)]
+    #[arg(long, default_value_t = Segmentation::default().max_speech_seconds * 1000)]
     pub max_speech_ms: u64,
 
-    /// 临时字幕达到此字数时提前断句。0 关闭此规则。
-    #[arg(long, default_value_t = 14)]
+    /// 临时字幕超过此字数时尝试按标点提前断句。0 关闭此规则。
+    #[arg(long, default_value_t = Segmentation::default().text_chars)]
     pub max_text_chars: usize,
 
     /// VAD 阈值
-    #[arg(long, default_value_t = 0.5)]
+    #[arg(long, default_value_t = Segmentation::default().vad_threshold as f32)]
     pub vad_threshold: f32,
 
     /// RMS 能量门限；低于此整段不送识别。0 = 禁用
-    #[arg(long, default_value_t = 0.012)]
+    #[arg(long, default_value_t = Segmentation::default().min_rms as f32)]
     pub min_rms: f32,
 
     /// 打开 sherpa-onnx 调试日志

@@ -16,6 +16,7 @@ use std::{
     thread,
 };
 use url::Url;
+use nowsub_core::segmentation::{Segmentation, STATE_KEY as SEGMENTATION_KEY};
 use nowsub_state::log;
 
 use crate::{
@@ -721,6 +722,24 @@ impl App {
                 let ptr = unsafe { ns_fonts() };
                 let names = unsafe { CStr::from_ptr(ptr) }.to_string_lossy();
                 return Ok(json!(names.lines().collect::<Vec<_>>()));
+            }
+            "getSegmentation" => {
+                return Ok(if self.local {
+                    json!(Segmentation::load(&self.paths.state).unwrap_or_default())
+                } else {
+                    Value::Null
+                });
+            }
+            "setSegmentation" => {
+                ensure!(self.local, "{}", self.text("invalidSegmentation"));
+                let options: Segmentation = serde_json::from_value(argument.clone())
+                    .ok()
+                    .filter(Segmentation::valid)
+                    .context(self.text("invalidSegmentation"))?;
+                let value = json!(options);
+                save_setting(&self.paths.state, SEGMENTATION_KEY, &value)
+                    .context(self.text("saveSegmentationFailed"))?;
+                return Ok(value);
             }
             "setStyle" => {
                 self.skins.update_style(argument)?;
