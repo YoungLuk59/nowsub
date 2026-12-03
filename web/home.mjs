@@ -21,9 +21,6 @@ function hydrateDownload() {
       if (url.protocol !== 'https:' || !url.pathname.endsWith(`/NowSub-v${release.version}-setup.exe`)) return;
       for (const download of links) {
         download.href = url.href;
-        if (!versionEls.length) {
-          download.textContent = `下载 NowSub！ · v${release.version}`;
-        }
         download.hidden = false;
       }
       for (const ver of versionEls) {

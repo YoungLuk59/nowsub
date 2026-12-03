@@ -61,7 +61,12 @@
   color: var(--text);
   text-decoration: none;
 }
-.home-content a.home-download { background: var(--mint); color: #10201c; font-weight: 700; }
+.home-content a.home-download {
+  padding: 10px 24px;
+  background: var(--mint);
+  color: #10201c;
+  font-weight: 700;
+}
 .home-content a:hover { background: var(--mint); color: #10201c; }
 .home time { color: var(--muted); font-size: 0.9em; font-weight: 400; margin-inline-start: 0.7em; }
 
