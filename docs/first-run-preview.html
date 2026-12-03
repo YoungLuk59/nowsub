@@ -13,6 +13,7 @@
       --raised: #323234;
     }
     .settings { cursor: default; }
+    .settings:has(.settings-nav[hidden]) { grid-template: "content" minmax(0, 1fr) / minmax(0, 1fr); }
     .settings-nav button:disabled { opacity: 1; }
     .settings-content { padding-bottom: 22px; }
     .first-run { max-width: 710px; }
@@ -62,7 +63,7 @@
 <body data-view="settings">
   <main class="settings">
     <div class="settings-grid">
-        <nav class="settings-nav" aria-label="设置页面" data-i18n-label="pages">
+        <nav class="settings-nav" aria-label="设置页面" data-i18n-label="pages" hidden>
           <div class="settings-brand"><img src="../web/nowsub-icon.png" alt="" width="22" height="22">NowSub！</div>
           <button type="button" disabled data-page="general" data-title="语音识别" data-i18n-page-title="recognition" aria-controls="working"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3h4l.6 2.8 2 .9L19 5.5l2 3.5-2 2v2l2 2-2 3.5-2.4-1.2-2 .9L14 21h-4l-.6-2.8-2-.9L5 18.5l-2-3.5 2-2v-2L3 9l2-3.5 2.4 1.2 2-.9z"/><circle cx="12" cy="12" r="3"/></svg><span data-i18n="recognition">语音识别</span></button>
           <button type="button" disabled data-page="translation" data-title="翻译方向" data-i18n-page-title="directions"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h12M9 3v2m4 0c-1 5-4.1 8.4-9 11m2-8c1.3 2.4 3 4.2 5.1 5.5M13 21l4-10 4 10m-6.8-3h5.6"/></svg><span data-i18n="translation">实时翻译</span></button>
@@ -176,7 +177,8 @@
     const working = byId('working');
     const start = byId('start');
     const settingsTitle = byId('settings-title');
-    const recognitionTab = document.querySelector('[data-page="general"]');
+    const navigation = document.querySelector('.settings-nav');
+    const recognitionTab = navigation.querySelector('[data-page="general"]');
     const fxFile = byId('fx-file');
     const host = byId('host');
     const connect = byId('connect');
@@ -214,6 +216,7 @@
       host.disabled = true;
       connect.disabled = true;
       settingsTitle.textContent = '语音识别';
+      navigation.hidden = false;
       recognitionTab.setAttribute('aria-current', 'page');
       settingsTitle.focus();
     }
@@ -239,6 +242,7 @@
       welcome.hidden = false;
       updateRecommendation();
       settingsTitle.textContent = '欢迎启动 NowSub！';
+      navigation.hidden = true;
       recognitionTab.removeAttribute('aria-current');
       if (focus) settingsTitle.focus();
     }
