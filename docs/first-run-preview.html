@@ -6,208 +6,177 @@
   <title>NowSub！首次启动预览</title>
   <link rel="stylesheet" href="../web/style.css">
   <style>
-    :root {
-      --canvas: #101414;
-      --window: #191e1e;
-      --panel: #232a2a;
-      --well: #181e1e;
-      --selected-source: #244139;
-      --rim: #384443;
-      --description: #adbcb9;
+    body[data-view="settings"] {
+      --page: #1b1b1c;
+      --rail: #232324;
+      --card: #282829;
+      --raised: #323234;
     }
-    body {
-      min-height: 100vh;
-      padding: clamp(16px, 5vw, 56px) 16px;
-      background: radial-gradient(ellipse at 50% 6%, #20312c, transparent 62%), var(--canvas);
-      font: 16px/1.5 "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
+    .settings { cursor: default; }
+    .settings-nav button:disabled { opacity: 1; }
+    .settings-content { padding-bottom: 22px; }
+    .first-run { max-width: 710px; }
+    .first-run fieldset, .demo-scenarios { min-width: 0; padding: 0; border: 0; }
+    .first-run legend { margin-bottom: 6px; padding: 0; font-weight: 650; }
+    .first-run .languages {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      padding: 0;
+      background: transparent;
     }
-    .preview { max-width: 940px; margin: 0 auto; }
-    .window { overflow: hidden; border: 1px solid var(--rim); border-radius: 18px; background: var(--window); box-shadow: 0 24px 70px #0006; }
-    .app-bar { display: flex; align-items: center; gap: 10px; min-height: 52px; padding: 0 22px; background: var(--panel); font-weight: 650; }
-    .app-bar img { width: 22px; height: 22px; }
-    .workspace { padding: clamp(16px, 4vw, 32px); }
-    h1, h2, p, fieldset { margin: 0; }
-    h1 { font-size: clamp(26px, 4.3vw, 43px); line-height: 1.2; letter-spacing: -.025em; }
-    h2 { font-size: 16px; line-height: 1.5; }
-    .intro { margin-block: 24px 22px; }
-    .intro p { margin-block-start: 8px; color: var(--description); }
-    fieldset { min-width: 0; padding: 0; border: 0; }
-    legend { padding: 0; margin-block-end: 10px; font-weight: 650; }
-    .modes, .device-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-    .mode, .device-card, .fx-card { min-width: 0; padding: 14px; border: 1px solid var(--rim); border-radius: 12px; background: var(--panel); }
-    .mode { position: relative; display: flex; align-items: center; gap: 12px; min-height: 78px; cursor: pointer; }
-    .mode:hover, .mode:has(:checked) { background: var(--selected-source); }
-    .mode:has(:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
-    .mode input { position: absolute; opacity: 0; inline-size: 1px; block-size: 1px; }
-    .mode span:last-child { display: grid; }
-    .icon {
-      flex: 0 0 36px; display: grid; place-items: center; width: 36px; height: 36px;
-      border-radius: 9px; background: #31413d; color: var(--mint); font-weight: 700;
-    }
-    .icon svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
-    .description, small { color: var(--description); font-size: 14px; }
-    .sources { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 12px; margin-block-start: 16px; }
-    .device-list, .device-card { display: grid; gap: 10px; align-content: start; }
-    .device-card label { font-weight: 650; }
-    .device-choices { display: grid; gap: 6px; }
-    .device-pair .device-choices { min-block-size: 90px; }
-    .device-choices button, .device-choices p {
-      min-width: 0; min-height: 42px; padding: 7px 10px; border: 1px solid var(--rim); border-radius: 8px;
-      background: var(--well); font: inherit; text-align: start; white-space: normal;
-      overflow-wrap: anywhere;
-    }
-    .device-choices button { color: var(--text); }
-    .device-choices button:hover { background: var(--selected-source); }
-    .device-choices p { align-self: start; color: var(--description); }
-    .fx-card { display: flex; flex-direction: column; gap: 10px; }
-    .fx-card > p { min-height: 3em; }
-    .fx-file {
-      display: flex; width: 100%; align-items: center; gap: 10px; min-height: 70px; margin-block-start: auto;
-      padding: 10px; border: 1px dashed #607770; border-radius: 9px; background: var(--well);
-      color: var(--text); font: inherit; text-align: start; cursor: grab;
-    }
-    .fx-file:hover { background: var(--selected-source); }
-    .fx-file strong, .fx-file small { display: block; overflow-wrap: anywhere; }
-    .fx-file:active { cursor: grabbing; }
-    .status { min-height: 3em; font-size: 14px; color: var(--description); }
-    .actions { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-block-start: 16px; }
-    .actions p { color: var(--description); font-size: 14px; }
-    .actions button, .demo button { min-height: 42px; padding-inline: 14px; border: 1px solid var(--rim); border-radius: 8px; font: inherit; cursor: pointer; }
-    .actions button.primary { flex: 0 0 auto; min-width: 112px; font-weight: 700; }
-    .demo { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-block-start: 14px; color: var(--description); font-size: 14px; }
-    .demo-scenarios { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
-    .demo-scenarios legend { float: left; margin: 0 12px 0 0; }
-    .demo-scenarios label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+    .first-run .languages span, .device-choices .input-device-text { justify-items: start; padding-inline: 8px; }
+    .sources { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 18px; margin-block-start: 20px; }
+    .device-list { display: grid; gap: 12px; align-content: start; }
+    .device-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    .device-choices button { border: 0; padding: 0; min-width: 0; background: transparent; text-align: start; }
+    .device-choices button:hover { background: var(--raised); filter: none; }
+    .device-choices .input-device-text { min-height: var(--setting-row-height); white-space: normal; overflow-wrap: anywhere; }
+    .device-choices p { margin: 0; color: var(--muted); }
+    .device-pair .device-choices { min-height: 73px; }
+    .sources .host-effect-inputs { margin-top: 0; min-width: 0; }
+    .sources .host-effect-cards { grid-template-columns: minmax(0, 1fr); }
+    .first-run .actions { margin-block-start: 16px; }
+    .actions p { margin: 0; color: var(--muted); }
+    .actions button { flex: 0 0 auto; }
+    .recognition-status { color: var(--mint); }
+    .demo { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-block-start: 20px; color: var(--muted); }
+    .demo-scenarios { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; }
+    .demo-scenarios legend { float: left; margin-inline-end: 10px; }
+    .demo-scenarios label { display: inline-flex; align-items: center; gap: 4px; }
     .demo-scenarios input { margin: 0; accent-color: var(--mint); }
-    .demo button { background: var(--window); color: var(--text); }
-    .demo button:disabled, .actions button:disabled { opacity: .55; cursor: default; }
-    .demo button[data-drag-over] { background: var(--selected-source); }
-    .settings-preview { display: grid; grid-template-columns: minmax(0, 148px) minmax(0, 1fr); min-height: 430px; }
-    .settings-preview .settings-nav { grid-area: auto; padding: 16px 12px; }
-    .settings-preview .settings-nav span { padding: 8px 12px; color: var(--muted); }
-    .settings-preview .settings-nav [aria-current] { border-radius: 8px; background: var(--selected-source); color: var(--text); font-weight: 650; }
-    .working-card { margin-block-start: 18px; }
-    .working-card output { padding: 10px; border-radius: 8px; background: var(--well); overflow-wrap: anywhere; }
-    .working-status { color: var(--mint); font-size: 14px; }
-    @media (max-width: 650px) {
+    .demo button { background: transparent; }
+    .demo button:hover:enabled { background: var(--raised); }
+    .demo button[data-drag-over]:enabled { background: var(--selected); }
+    @container (width < 420px) {
       .sources { grid-template-columns: minmax(0, 1fr); }
-      .fx-card > p, .status { min-height: 0; }
     }
-    @media (max-width: 420px) {
-      .mode { display: grid; align-content: start; gap: 7px; }
-      .device-pair { gap: 8px; }
-      .device-card { padding: 10px; }
-      .settings-preview { grid-template-columns: minmax(0, 1fr); }
-      .settings-preview .settings-nav { flex-direction: row; flex-wrap: wrap; }
+    .settings-content { container-type: inline-size; }
+    @media (max-width: 540px) {
+      .settings { grid-template-columns: 54px minmax(0, 1fr); }
+      .settings-content { padding-inline: 12px; }
+      .settings-nav { padding-inline: 6px; }
+      .settings-nav button { justify-content: center; padding-inline: 0; font-size: 0; gap: 0; }
+      .settings-brand { margin-inline: auto; font-size: 0; gap: 0; }
     }
   </style>
 </head>
-<body>
-  <main class="preview">
-    <div class="window">
-      <header class="app-bar"><img src="../web/nowsub-icon.png" alt="">NowSub！<span class="description">设置</span></header>
-      <div class="workspace" id="welcome">
-        <div class="intro">
-          <h1 id="welcome-heading" tabindex="-1">欢迎启动 NowSub！</h1>
-          <p>选择要识别的声音来源，即可开始生成实时字幕。</p>
-        </div>
-
-        <fieldset>
-          <legend>快速选择工作模式</legend>
-          <div class="modes">
-            <label class="mode">
-              <input type="radio" name="mode" value="microphone" checked>
-              <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="9" y="2.5" width="6" height="12.5" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3.5M9 21.5h6"/></svg></span>
-              <span><strong>麦克风字幕</strong><small>识别说话声音</small></span>
-            </label>
-            <label class="mode">
-              <input type="radio" name="mode" value="video">
-              <span class="icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="2.5" y="4.5" width="19" height="15" rx="3"/><path d="m10 8.5 5.5 3.5-5.5 3.5z"/></svg></span>
-              <span><strong>视频字幕</strong><small>识别电脑播放的声音</small></span>
-            </label>
-          </div>
-        </fieldset>
-
-        <div class="sources">
-          <div class="device-list">
-            <div class="device-pair">
-              <section class="device-card" data-group="input" aria-labelledby="input-heading">
-                <h2 id="input-heading">输入设备</h2>
-                <div class="device-choices">
-                  <button type="button" data-source>系统默认麦克风</button>
-                  <button type="button" data-source>USB 麦克风</button>
-                  <p hidden>无可用输入设备</p>
-                </div>
-              </section>
-              <section class="device-card" data-group="output" aria-labelledby="output-heading">
-                <h2 id="output-heading">输出回环</h2>
-                <div class="device-choices">
-                  <button type="button" data-source>系统默认输出</button>
-                  <button type="button" data-source>耳机</button>
-                  <p hidden>无可用输出设备</p>
+<body data-view="settings">
+  <main class="settings">
+    <div class="settings-grid">
+        <nav class="settings-nav" aria-label="设置页面" data-i18n-label="pages">
+          <div class="settings-brand"><img src="../web/nowsub-icon.png" alt="" width="22" height="22">NowSub！</div>
+          <button type="button" disabled data-page="general" data-title="语音识别" data-i18n-page-title="recognition" aria-controls="working"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3h4l.6 2.8 2 .9L19 5.5l2 3.5-2 2v2l2 2-2 3.5-2.4-1.2-2 .9L14 21h-4l-.6-2.8-2-.9L5 18.5l-2-3.5 2-2v-2L3 9l2-3.5 2.4 1.2 2-.9z"/><circle cx="12" cy="12" r="3"/></svg><span data-i18n="recognition">语音识别</span></button>
+          <button type="button" disabled data-page="translation" data-title="翻译方向" data-i18n-page-title="directions"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h12M9 3v2m4 0c-1 5-4.1 8.4-9 11m2-8c1.3 2.4 3 4.2 5.1 5.5M13 21l4-10 4 10m-6.8-3h5.6"/></svg><span data-i18n="translation">实时翻译</span></button>
+          <button type="button" disabled data-page="captions" data-title="屏幕组件" data-i18n-page-title="screen"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4M7 13h3m3 0h4"/></svg><span data-i18n="screen">屏幕组件</span></button>
+          <button type="button" disabled data-page="layout" data-title="字幕排版" data-i18n-page-title="layout"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16M4 12h12M4 19h16"/></svg><span data-i18n="layout">字幕排版</span></button>
+          <button type="button" disabled data-page="skins" data-title="字幕皮肤" data-i18n-page-title="skins"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18h1.4a1.7 1.7 0 0 0 1.2-2.9 1.7 1.7 0 0 1 1.2-2.9H18a3 3 0 0 0 3-3A9 9 0 0 0 12 3Z"/><path d="M7.5 10h.01M11 7.5h.01M15 8h.01M7.5 14.5h.01"/></svg><span data-i18n="skins">字幕皮肤</span></button>
+          <button type="button" disabled data-page="source" data-title="额外输出" data-i18n-page-title="extraOutputs"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13.5a3.5 3.5 0 0 0 5 0l3.5-3.5a3.5 3.5 0 1 0-5-5L12 6.5m2 4a3.5 3.5 0 0 0-5 0L5.5 14a3.5 3.5 0 1 0 5 5l1.5-1.5"/></svg><span data-i18n="extraOutputs">额外输出</span></button>
+          <button type="button" disabled data-page="api" data-title="开发接口" data-i18n-page-title="developerApi"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 6-6 6 6 6m8-12 6 6-6 6m-3-14-2 16"/></svg>API</button>
+          <button type="button" disabled data-page="support" data-title="支持开发" data-i18n-page-title="supportDev"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20 4.5 13a4.6 4.6 0 0 1 6.5-6.5l1 1 1-1a4.6 4.6 0 0 1 6.5 6.5Z"/></svg><span data-i18n="support">赞助</span></button>
+          <button type="button" disabled data-page="about" data-title="NowSub！"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/></svg><span data-i18n="about">关于</span></button>
+        </nav>
+      <div class="settings-content">
+        <header class="settings-header">
+          <h1 id="settings-title" tabindex="-1">欢迎启动 NowSub！</h1>
+        </header>
+        <section class="first-run" id="welcome" aria-labelledby="settings-title">
+          <fieldset>
+            <legend>快速选择工作模式</legend>
+            <div class="languages">
+              <label><input type="radio" name="mode" value="microphone" checked><span>麦克风字幕</span></label>
+              <label><input type="radio" name="mode" value="video"><span>视频字幕</span></label>
+            </div>
+          </fieldset>
+          <div class="sources">
+            <div class="device-list">
+              <div class="device-pair">
+                <section class="source-group" data-group="input" aria-labelledby="input-heading">
+                  <h2 id="input-heading">输入设备</h2>
+                  <div class="input-device-options device-choices">
+                    <button type="button" data-source><span class="input-device-text">系统默认麦克风</span></button>
+                    <button type="button" data-source><span class="input-device-text">USB 麦克风</span></button>
+                    <p hidden>无可用输入设备</p>
+                  </div>
+                </section>
+                <section class="source-group" data-group="output" aria-labelledby="output-heading">
+                  <h2 id="output-heading">输出回环</h2>
+                  <div class="input-device-options device-choices">
+                    <button type="button" data-source><span class="input-device-text">系统默认输出</span></button>
+                    <button type="button" data-source><span class="input-device-text">耳机</span></button>
+                    <p hidden>无可用输出设备</p>
+                  </div>
+                </section>
+              </div>
+              <section class="source-group" data-group="extra" aria-labelledby="extra-heading">
+                <h2 id="extra-heading">其他输入</h2>
+                <div class="input-device-options device-choices">
+                  <button type="button" data-source><span class="input-device-text">Aud-IO 虚拟音频</span></button>
+                  <p hidden>无可用额外输入</p>
                 </div>
               </section>
             </div>
-            <section class="device-card" data-group="extra" aria-labelledby="extra-heading">
-              <h2 id="extra-heading">其他输入</h2>
-              <div class="device-choices">
-                <button type="button" data-source>Aud-IO 虚拟音频</button>
-                <p hidden>无可用额外输入</p>
+            <section class="host-effect-inputs" aria-labelledby="fx-heading">
+              <h2 id="fx-heading">FX 效果器</h2>
+              <div class="host-effect-cards">
+                <button type="button" data-effect-file="fx" data-i18n-title="openHostEffectFile" title="拖放到声核通道" id="fx-file" draggable="true" aria-describedby="fx-status">
+                  <strong>.fx.audcore</strong>
+                  <span data-i18n="hostEffectDrag">拖放我到声核人声效果链</span>
+                  <small data-i18n="hostEffectUltraLowLatency">即可超低延迟输入声音</small>
+                </button>
               </div>
+              <p id="fx-status" role="status"></p>
             </section>
           </div>
-          <section class="fx-card" aria-labelledby="fx-heading">
-            <h2 id="fx-heading">FX 效果器</h2>
-            <p class="description">把实时字幕 FX 拖到声核的目标通道，再打开效果器。</p>
-            <button class="fx-file" id="fx-file" type="button" draggable="true" aria-describedby="fx-status">
-              <span class="icon" aria-hidden="true">fx</span>
-              <span><strong>实时字幕 FX</strong><small>声核 · .fx.audcore</small></span>
-            </button>
-            <p class="status" id="fx-status" role="status"></p>
-          </section>
-        </div>
-
-        <footer class="actions">
-          <p id="action-note" role="status">没有可用输入设备时，自动使用系统默认输出。</p>
-          <button class="primary" id="start" type="button">开始使用</button>
-        </footer>
-      </div>
-
-      <section class="settings-preview" id="working" aria-labelledby="working-heading" hidden>
-        <nav class="settings-nav" aria-label="设置页面">
-          <span aria-current="page">语音识别</span>
-          <span>翻译</span>
-          <span>字幕样式</span>
-          <span>字幕输出</span>
-        </nav>
-        <div class="workspace">
-          <h1 id="working-heading" tabindex="-1">音频来源</h1>
-          <div class="device-card working-card">
-            <label for="working-source">当前输入</label>
-            <output id="working-source"></output>
-            <p class="working-status" id="working-note" role="status"></p>
+          <footer class="setting-row actions">
+            <p id="action-note" role="status">没有可用输入设备时，自动使用系统默认输出。</p>
+            <button class="primary" id="start" type="button">开始使用</button>
+          </footer>
+        </section>
+        <section class="recognition" id="working" aria-labelledby="settings-title" hidden>
+          <div class="setting-row setting-pair" id="input-row">
+            <span>人声输入</span>
+            <div class="input-device-locked">
+              <span class="input-device-text"><output id="working-source"></output></span>
+            </div>
           </div>
-        </div>
-      </section>
+          <p class="recognition-status" id="working-note" role="status"></p>
+          <section class="host-effect-inputs" aria-labelledby="host-effect-inputs-title">
+            <h2 id="host-effect-inputs-title" data-i18n="hostEffectInputs">宿主效果器输入</h2>
+            <div class="host-effect-cards">
+              <button type="button" data-effect-file="fx" data-i18n-title="openHostEffectFile" title="查看效果器文件" disabled>
+                <strong>.fx.audcore</strong>
+                <span data-i18n="hostEffectDrag">拖放我到声核人声效果链</span>
+                <small data-i18n="hostEffectUltraLowLatency">即可超低延迟输入声音</small>
+              </button>
+              <button type="button" data-effect-file="vst3" data-i18n-title="openHostEffectFile" title="查看效果器文件" disabled>
+                <strong>.VST3</strong>
+                <span data-i18n="hostEffectAddVst3">添加 NowSub！效果到宿主</span>
+                <small data-i18n="hostEffectLowLatency">即可低延迟输入声音</small>
+              </button>
+            </div>
+            <p data-i18n="unavailableHostEffect" hidden>当前包未附带此效果器文件</p>
+          </section>
+        </section>
+        <section class="demo" aria-label="预览操作">
+          <fieldset class="demo-scenarios">
+            <legend>预览场景</legend>
+            <label><input type="radio" name="scenario" value="normal" checked>设备正常</label>
+            <label><input type="radio" name="scenario" value="fallback">无输入设备</label>
+            <label><input type="radio" name="scenario" value="fx">无可用设备</label>
+          </fieldset>
+          <button type="button" id="host">模拟声核通道</button>
+          <button type="button" id="connect" disabled>模拟 FX 生效</button>
+          <button type="button" id="reset">重看欢迎页</button>
+        </section>
+      </div>
     </div>
-
-    <section class="demo" aria-label="预览操作">
-      <fieldset class="demo-scenarios">
-        <legend>预览场景</legend>
-        <label><input type="radio" name="scenario" value="normal" checked>设备正常</label>
-        <label><input type="radio" name="scenario" value="fallback">无输入设备</label>
-        <label><input type="radio" name="scenario" value="fx">无可用设备</label>
-      </fieldset>
-      <button type="button" id="host">模拟声核通道</button>
-      <button type="button" id="connect" disabled>模拟 FX 生效</button>
-      <button type="button" id="reset">重看欢迎页</button>
-    </section>
   </main>
   <script>
     const byId = id => document.getElementById(id);
     const welcome = byId('welcome');
     const working = byId('working');
     const start = byId('start');
+    const settingsTitle = byId('settings-title');
+    const recognitionTab = document.querySelector('[data-page="general"]');
     const fxFile = byId('fx-file');
     const host = byId('host');
     const connect = byId('connect');
@@ -244,7 +213,9 @@
       working.hidden = false;
       host.disabled = true;
       connect.disabled = true;
-      byId('working-heading').focus();
+      settingsTitle.textContent = '语音识别';
+      recognitionTab.setAttribute('aria-current', 'page');
+      settingsTitle.focus();
     }
 
     function waitForFx() {
@@ -267,7 +238,9 @@
       working.hidden = true;
       welcome.hidden = false;
       updateRecommendation();
-      if (focus) byId('welcome-heading').focus();
+      settingsTitle.textContent = '欢迎启动 NowSub！';
+      recognitionTab.removeAttribute('aria-current');
+      if (focus) settingsTitle.focus();
     }
 
     for (const radio of document.querySelectorAll('input[name="mode"]')) {
