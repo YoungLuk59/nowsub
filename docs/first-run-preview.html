@@ -6,20 +6,12 @@
   <title>NowSub！首次启动预览</title>
   <link rel="stylesheet" href="../web/style.css">
   <style>
-    body[data-view="settings"] {
-      --page: #1b1b1c;
-      --rail: #232324;
-      --card: #282829;
-      --raised: #323234;
-    }
-    .settings { cursor: default; }
-    .settings:has(.settings-nav[hidden]) {
+    .settings {
       grid-template: "content" minmax(0, 1fr) / minmax(0, 1fr);
       background: #222329;
+      cursor: default;
     }
-    .settings-nav button:disabled { opacity: 1; }
-    .settings-content { padding-bottom: 22px; }
-    .settings:has(.settings-nav[hidden]) .settings-content {
+    .settings-content {
       display: grid;
       grid-template-rows: minmax(min-content, 1fr) auto;
       padding-block: 14px;
@@ -46,7 +38,8 @@
       display: grid;
       place-items: center;
       align-content: center;
-      gap: clamp(3px, 1vh, 8px);
+      grid-template-rows: minmax(0, auto) auto auto;
+      gap: clamp(2px, 0.5vh, 5px);
       min-width: 0;
       min-height: 0;
       padding: 2px 6px;
@@ -62,11 +55,10 @@
     #quick-custom { --tile: #dceae2; --icon: #386651; border-radius: 5px 5px 5px 24px; }
     #fx-file { --tile: #efe4d3; --icon: #765536; border-radius: 5px 5px 24px 5px; cursor: grab; }
     #fx-file:active { cursor: grabbing; }
-    .quick-grid svg { width: clamp(24px, 10cqw, 54px); height: auto; color: var(--icon); }
+    .quick-grid svg { width: clamp(18px, 8cqw, 42px); height: auto; color: var(--icon); }
+    .quick-grid small { font-size: 12px; font-weight: 400; color: #544954; }
     .quick-status { margin: 0; color: var(--muted); }
-    .recognition-status { color: var(--mint); }
-    .demo { margin-block-start: 12px; color: var(--muted); }
-    .settings:has(.settings-nav[hidden]) .demo { width: min(100%, 520px); margin-inline: auto; }
+    .demo { width: min(100%, 520px); margin: 12px auto 0; color: var(--muted); }
     .demo summary { cursor: pointer; }
     .demo-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-block-start: 6px; }
     .demo-scenarios { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; min-width: 0; padding: 0; border: 0; }
@@ -77,29 +69,17 @@
     .demo button:hover:enabled { background: var(--raised); }
     .demo button[data-drag-over]:enabled { background: var(--selected); }
     @media (max-width: 540px) {
-      .settings { grid-template-columns: 54px minmax(0, 1fr); }
       .settings-content { padding-inline: 12px; }
-      .settings-nav { padding-inline: 6px; }
-      .settings-nav button { justify-content: center; padding-inline: 0; font-size: 0; gap: 0; }
-      .settings-brand { margin-inline: auto; font-size: 0; gap: 0; }
+    }
+    @container (max-width: 360px) {
+      .quick-grid button { line-height: 1.1; }
+      .quick-grid svg { width: 18px; }
     }
   </style>
 </head>
 <body data-view="settings">
   <main class="settings">
     <div class="settings-grid">
-        <nav class="settings-nav" aria-label="设置页面" data-i18n-label="pages" hidden>
-          <div class="settings-brand"><img src="../web/nowsub-icon.png" alt="" width="22" height="22">NowSub！</div>
-          <button type="button" disabled data-page="general" data-title="语音识别" data-i18n-page-title="recognition" aria-controls="working"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3h4l.6 2.8 2 .9L19 5.5l2 3.5-2 2v2l2 2-2 3.5-2.4-1.2-2 .9L14 21h-4l-.6-2.8-2-.9L5 18.5l-2-3.5 2-2v-2L3 9l2-3.5 2.4 1.2 2-.9z"/><circle cx="12" cy="12" r="3"/></svg><span data-i18n="recognition">语音识别</span></button>
-          <button type="button" disabled data-page="translation" data-title="翻译方向" data-i18n-page-title="directions"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h12M9 3v2m4 0c-1 5-4.1 8.4-9 11m2-8c1.3 2.4 3 4.2 5.1 5.5M13 21l4-10 4 10m-6.8-3h5.6"/></svg><span data-i18n="translation">实时翻译</span></button>
-          <button type="button" disabled data-page="captions" data-title="屏幕组件" data-i18n-page-title="screen"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4M7 13h3m3 0h4"/></svg><span data-i18n="screen">屏幕组件</span></button>
-          <button type="button" disabled data-page="layout" data-title="字幕排版" data-i18n-page-title="layout"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16M4 12h12M4 19h16"/></svg><span data-i18n="layout">字幕排版</span></button>
-          <button type="button" disabled data-page="skins" data-title="字幕皮肤" data-i18n-page-title="skins"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18h1.4a1.7 1.7 0 0 0 1.2-2.9 1.7 1.7 0 0 1 1.2-2.9H18a3 3 0 0 0 3-3A9 9 0 0 0 12 3Z"/><path d="M7.5 10h.01M11 7.5h.01M15 8h.01M7.5 14.5h.01"/></svg><span data-i18n="skins">字幕皮肤</span></button>
-          <button type="button" disabled data-page="source" data-title="额外输出" data-i18n-page-title="extraOutputs"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13.5a3.5 3.5 0 0 0 5 0l3.5-3.5a3.5 3.5 0 1 0-5-5L12 6.5m2 4a3.5 3.5 0 0 0-5 0L5.5 14a3.5 3.5 0 1 0 5 5l1.5-1.5"/></svg><span data-i18n="extraOutputs">额外输出</span></button>
-          <button type="button" disabled data-page="api" data-title="开发接口" data-i18n-page-title="developerApi"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8 6-6 6 6 6m8-12 6 6-6 6m-3-14-2 16"/></svg>API</button>
-          <button type="button" disabled data-page="support" data-title="支持开发" data-i18n-page-title="supportDev"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20 4.5 13a4.6 4.6 0 0 1 6.5-6.5l1 1 1-1a4.6 4.6 0 0 1 6.5 6.5Z"/></svg><span data-i18n="support">赞助</span></button>
-          <button type="button" disabled data-page="about" data-title="NowSub！"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/></svg><span data-i18n="about">关于</span></button>
-        </nav>
       <div class="settings-content">
         <section class="first-run" id="welcome" aria-labelledby="welcome-title">
           <div class="welcome-stage">
@@ -114,6 +94,7 @@
                   <path d="M30 27q2 3 4 0M50 12v8m-4-4h8M11 21l2 4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
                 </svg>
                 <span>给麦克风</span>
+                <small>识别你说的话</small>
               </button>
               <button type="button" id="quick-system">
                 <svg viewBox="0 0 64 60" fill="none" aria-hidden="true">
@@ -122,6 +103,7 @@
                   <path d="M36 24q5 4 0 8m5-11q8 7 0 14M57 8v8m-4-4h8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
                 </svg>
                 <span>给系统声音</span>
+                <small>识别电脑播放的声音</small>
               </button>
               <button type="button" id="quick-custom">
                 <svg viewBox="0 0 64 60" fill="none" aria-hidden="true">
@@ -132,6 +114,7 @@
                   <path d="M54 42v8m-4-4h8M9 8v6m-3-3h6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
                 </svg>
                 <span>自定义输入</span>
+                <small>在设置里选择音源</small>
               </button>
               <button type="button" id="fx-file" draggable="true" aria-describedby="quick-status" title="可拖到声核通道">
                 <svg viewBox="0 0 64 60" fill="none" aria-hidden="true">
@@ -141,60 +124,24 @@
                   <path d="M29 31q3 4 6 0M52 17v10m-5-5h10M13 30l-4-3m5 10-4 2" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
                 </svg>
                 <span>声核效果器</span>
+                <small>拖到声核通道取音</small>
               </button>
             </div>
             <p class="quick-status" id="quick-status" role="status"></p>
           </div>
         </section>
-        <section class="recognition" id="working" aria-labelledby="settings-title" hidden>
-          <header class="settings-header">
-            <h1 id="settings-title" tabindex="-1">语音识别</h1>
-          </header>
-          <div class="setting-row setting-pair" id="input-row">
-            <span id="input-device-label">人声输入</span>
-            <button type="button" id="input-device" popovertarget="input-device-menu" aria-labelledby="input-device-label working-source">
-              <span class="input-device-text" id="working-source"></span>
-            </button>
-            <div id="input-device-menu" class="settings-popover input-device-menu" popover>
-              <div class="input-device-options">
-                <button type="button" data-source="input">系统默认麦克风</button>
-                <button type="button" data-source="input">USB 麦克风</button>
-                <button type="button" data-source="output">系统默认输出</button>
-                <button type="button" data-source="output">耳机</button>
-                <button type="button" data-source="extra">Aud-IO 虚拟音频</button>
-              </div>
-            </div>
-          </div>
-          <p class="recognition-status" id="working-note" role="status"></p>
-          <section class="host-effect-inputs" aria-labelledby="host-effect-inputs-title">
-            <h2 id="host-effect-inputs-title" data-i18n="hostEffectInputs">宿主效果器输入</h2>
-            <div class="host-effect-cards">
-              <button type="button" data-effect-file="fx" data-i18n-title="openHostEffectFile" title="查看效果器文件" disabled>
-                <strong>.fx.audcore</strong>
-                <span data-i18n="hostEffectDrag">拖放我到声核人声效果链</span>
-                <small data-i18n="hostEffectUltraLowLatency">即可超低延迟输入声音</small>
-              </button>
-              <button type="button" data-effect-file="vst3" data-i18n-title="openHostEffectFile" title="查看效果器文件" disabled>
-                <strong>.VST3</strong>
-                <span data-i18n="hostEffectAddVst3">添加 NowSub！效果到宿主</span>
-                <small data-i18n="hostEffectLowLatency">即可低延迟输入声音</small>
-              </button>
-            </div>
-            <p data-i18n="unavailableHostEffect" hidden>当前包未附带此效果器文件</p>
-          </section>
-        </section>
         <details class="demo" id="demo">
-          <summary>预览操作</summary>
+          <summary>试用不同设备状态</summary>
           <div class="demo-controls">
             <fieldset class="demo-scenarios">
-              <legend>预览场景</legend>
-              <label><input type="radio" name="scenario" value="normal" checked>设备正常</label>
-              <label><input type="radio" name="scenario" value="fallback">无输入设备</label>
+              <legend>可用音源</legend>
+              <label><input type="radio" name="scenario" value="normal" checked>麦克风和系统声音</label>
+              <label><input type="radio" name="scenario" value="fallback">仅系统声音</label>
               <label><input type="radio" name="scenario" value="fx">无可用设备</label>
             </fieldset>
-            <button type="button" id="host">模拟声核通道</button>
-            <button type="button" id="connect" disabled>模拟 FX 生效</button>
-            <button type="button" id="reset">重看欢迎页</button>
+            <button type="button" id="host">声核通道（模拟）</button>
+            <button type="button" id="connect" disabled>确认效果器生效</button>
+            <button type="button" id="reset">重置预览</button>
           </div>
         </details>
       </div>
@@ -202,101 +149,49 @@
   </main>
   <script>
     const byId = id => document.getElementById(id);
-    const welcome = byId('welcome');
-    const working = byId('working');
     const quickMic = byId('quick-mic');
     const quickSystem = byId('quick-system');
     const quickCustom = byId('quick-custom');
-    const inputDevice = byId('input-device');
-    const inputMenu = byId('input-device-menu');
     const statusLine = byId('quick-status');
     const demo = byId('demo');
-    const settingsTitle = byId('settings-title');
-    const navigation = document.querySelector('.settings-nav');
-    const recognitionTab = navigation.querySelector('[data-page="general"]');
     const fxFile = byId('fx-file');
     const host = byId('host');
     const connect = byId('connect');
     const scenario = () => document.querySelector('input[name="scenario"]:checked').value;
-    const sources = inputMenu.querySelectorAll('[data-source]');
     const dragType = 'application/x-nowsub-fx-preview';
-    const systemOutput = '系统默认输出 · 输出回环';
-
-    function setSource(name, status) {
-      byId('working-source').textContent = name;
-      byId('working-note').textContent = status;
-    }
-
-    function enterSettings(name, status = '正在识别', locked = false) {
-      setSource(name, status);
-      inputDevice.disabled = locked || scenario() === 'fx';
-      welcome.hidden = true;
-      working.hidden = false;
-      host.disabled = true;
-      connect.disabled = true;
-      navigation.hidden = false;
-      recognitionTab.setAttribute('aria-current', 'page');
-      settingsTitle.focus();
-    }
 
     function waitForFx() {
-      if (welcome.hidden) return;
-      statusLine.textContent = '等待声核中的 FX 生效…';
+      statusLine.textContent = '已拖到模拟通道。确认效果器生效后，即可使用通道声音。';
       connect.disabled = false;
     }
 
     function resetWelcome(focus = true) {
       const activeScenario = scenario();
       const noDevices = activeScenario === 'fx';
-      for (const button of sources) {
-        button.hidden = button.dataset.source === 'output' ? noDevices : activeScenario !== 'normal';
-      }
-      if (inputMenu.matches(':popover-open')) inputMenu.hidePopover();
       quickMic.disabled = quickSystem.disabled = noDevices;
       statusLine.textContent = {
-        fallback: '没有可用麦克风时，将使用系统声音。',
-        fx: '当前没有可用音频设备，可以通过声核效果器接入。',
-      }[activeScenario] ?? '';
+        fallback: '找不到麦克风时，NowSub 会改用系统声音。',
+        fx: '没有可用的音频设备？可以通过声核效果器接入。',
+      }[activeScenario] ?? '开始识别后，字幕会显示在屏幕上。';
       connect.disabled = true;
-      host.disabled = false;
-      working.hidden = true;
-      welcome.hidden = false;
-      navigation.hidden = true;
-      recognitionTab.removeAttribute('aria-current');
       if (focus) byId('welcome-title').focus();
     }
 
     quickMic.addEventListener('click', () => {
-      if (scenario() === 'normal') enterSettings('系统默认麦克风');
-      else if (scenario() === 'fallback') enterSettings(systemOutput, '正在识别 · 已切换到系统输出');
+      if (quickMic.disabled) return;
+      statusLine.textContent = scenario() === 'normal'
+        ? '预览结果：使用系统默认麦克风。'
+        : '预览结果：找不到麦克风，自动改用系统声音。';
     });
     quickSystem.addEventListener('click', () => {
-      if (!quickSystem.disabled) enterSettings(systemOutput);
+      if (!quickSystem.disabled) statusLine.textContent = '预览结果：使用电脑正在播放的声音。';
     });
     quickCustom.addEventListener('click', () => {
-      enterSettings(scenario() === 'fx' ? '无可用音频设备' : '请选择音频设备', '');
+      statusLine.textContent = '客户端会打开原来的「语音识别」设置，在那里选择你想用的音源。';
     });
-    inputMenu.addEventListener('beforetoggle', event => {
-      if (event.newState !== 'open') return;
-      const anchor = inputDevice.getBoundingClientRect();
-      inputMenu.style.width = `${anchor.width}px`;
-      inputMenu.style.left = `${anchor.left}px`;
-      inputMenu.style.top = `${anchor.bottom + 4}px`;
-      inputMenu.style.maxHeight = `${Math.max(80, innerHeight - anchor.bottom - 12)}px`;
-    });
-    for (const button of sources) {
-      button.addEventListener('click', () => {
-        if (button.hidden || working.hidden || inputDevice.disabled) return;
-        const type = button.dataset.source === 'output' ? ' · 输出回环' : '';
-        setSource(button.textContent + type, '正在识别');
-        inputMenu.hidePopover();
-        inputDevice.focus();
-      });
-    }
     fxFile.addEventListener('click', () => {
-      if (!connect.disabled) return;
       demo.open = true;
-      statusLine.textContent = '把效果器拖到声核通道。也可以点击「模拟声核通道」体验。';
+      if (connect.disabled) statusLine.textContent = '把这一格拖到下方的「声核通道（模拟）」，或点击通道试试。';
     });
     fxFile.addEventListener('dragstart', event => {
       demo.open = true;
@@ -306,7 +201,7 @@
     fxFile.addEventListener('dragend', () => host.removeAttribute('data-drag-over'));
     host.addEventListener('click', waitForFx);
     host.addEventListener('dragover', event => {
-      if (host.disabled || !event.dataTransfer.types.includes(dragType)) return;
+      if (!event.dataTransfer.types.includes(dragType)) return;
       event.preventDefault();
       event.dataTransfer.dropEffect = 'copy';
       host.setAttribute('data-drag-over', '');
@@ -314,12 +209,14 @@
     host.addEventListener('dragleave', () => host.removeAttribute('data-drag-over'));
     host.addEventListener('drop', event => {
       host.removeAttribute('data-drag-over');
-      if (host.disabled || event.dataTransfer.getData(dragType) !== 'fx') return;
+      if (event.dataTransfer.getData(dragType) !== 'fx') return;
       event.preventDefault();
       waitForFx();
     });
     connect.addEventListener('click', () => {
-      if (!connect.disabled) enterSettings('声核 · 实时字幕 FX', undefined, true);
+      if (connect.disabled) return;
+      statusLine.textContent = '预览结果：效果器已生效，字幕将使用声核通道声音。';
+      connect.disabled = true;
     });
     for (const radio of document.querySelectorAll('input[name="scenario"]')) {
       radio.addEventListener('change', () => resetWelcome(false));
