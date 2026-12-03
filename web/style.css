@@ -156,7 +156,7 @@ h1, h2, fieldset { margin: 0; }
 }
 .settings-resize [data-edge="sw"] { transform: scaleY(-1); }
 .settings-resize [data-edge="se"] { transform: scale(-1); }
-.settings-content { grid-area: content; min-width: 0; min-height: 0; padding-inline: 22px; padding-block-end: 100px; overflow: hidden auto; scrollbar-width: none; }
+.settings-content { grid-area: content; min-width: 0; min-height: 0; padding: 22px; padding-block-start: 0; overflow: hidden auto; scrollbar-width: none; }
 .settings-content::-webkit-scrollbar { display: none; }
 .settings-scrollbar {
   position: fixed;
