@@ -49,8 +49,6 @@
     installTranslation: direction => call("installTranslation", direction),
     uninstallTranslation: direction => call("uninstallTranslation", direction),
     setWindow: value => call("setWindow", value),
-    getWindowGeometry: () => call("getWindowGeometry"),
-    setWindowGeometry: value => call("setWindowGeometry", value),
     setCaptionGeometry: value => call("setCaptionGeometry", value),
     setSpout: enabled => call("setSpout", enabled),
     setSpoutSize: size => call("setSpoutSize", size),

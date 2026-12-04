@@ -24,8 +24,6 @@ fn main() {
     );
     println!("cargo:rerun-if-env-changed=NOWSUB_WEBVIEW2_SDK");
     println!("cargo:rerun-if-changed=src/window.cpp");
-    println!("cargo:rerun-if-changed=src/window_geometry.cpp");
-    println!("cargo:rerun-if-changed=src/window_geometry.h");
     println!("cargo:rerun-if-changed=src/screen_toast.cpp");
     println!("cargo:rerun-if-changed=src/screen_toast.h");
     println!("cargo:rerun-if-changed=../Preview.manifest");
@@ -34,7 +32,6 @@ fn main() {
         .cpp(true)
         .static_crt(true)
         .file("src/window.cpp")
-        .file("src/window_geometry.cpp")
         .file("src/screen_toast.cpp")
         .include(sdk.join("include"))
         .flag("/std:c++17")

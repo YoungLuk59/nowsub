@@ -17,6 +17,7 @@ const LAYOUT: [(&str, f64); 4] = [
     ("lineHeight", 1.18),
     ("hold", 4.0),
 ];
+const TEXT_OVERRIDES: [&str; 3] = ["textColor", "outlineColor", "outline"];
 
 fn shared_layout(key: &str) -> bool {
     LAYOUT.iter().any(|(item, _)| *item == key)
@@ -411,6 +412,7 @@ impl Library {
             changes.iter().all(|(key, value)| match key.as_str() {
                 "fontOverride" => value.is_null() || valid_font_override(value),
                 "size" => within(value, 25., 75.),
+                key if TEXT_OVERRIDES.contains(&key) => value.is_null() || valid_style(key, value),
                 _ => shared_layout(key) && valid_style(key, value),
             }),
             "无效的字幕排版参数"
@@ -473,6 +475,12 @@ impl Library {
             } else {
                 json!(default)
             };
+        }
+        for key in TEXT_OVERRIDES {
+            let value = &self.settings["layout"][key];
+            if valid_style(key, value) {
+                style[key] = value.clone();
+            }
         }
         style["fontFile"] = if let Some(font) = self.font_override() {
             style["font"] = json!(font);
@@ -1075,7 +1083,17 @@ mod tests {
         assert!(library.font_bytes(route).is_none());
         library.select(id)?;
         assert_eq!(Library::open(&state).style()["size"], 63);
-        assert!(library.update_style(&json!({"outline":12})).is_err());
+        assert!(library.update_style(&json!({"outline":25})).is_err());
+        library.update_style(&json!({
+            "outline":12,"textColor":"#123456","outlineColor":"#abcdef"
+        }))?;
+        let text_style = Library::open(&state).style();
+        assert_eq!(text_style["outline"], 12);
+        assert_eq!(text_style["textColor"], "#123456");
+        assert_eq!(text_style["outlineColor"], "#abcdef");
+        library.update_style(&json!({
+            "outline":null,"textColor":null,"outlineColor":null
+        }))?;
         library.update_style(&json!({"fontOverride":null}))?;
         let reset = library.style();
         assert_eq!(Library::open(&state).font_override(), None);

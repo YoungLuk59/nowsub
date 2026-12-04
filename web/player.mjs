@@ -1,5 +1,5 @@
 import { connectCaptionFeed } from './edo-captions.mjs';
-import { captionEndpoint, captionLines, captionPreview, defaultStyle, mergeStyle, createCaptionHistory, captionLayoutKey, readCaptionLayout, arrangeCaptionRows } from './protocol.mjs';
+import { captionEndpoint, captionLines, captionPreview, defaultStyle, mergeStyle } from './protocol.mjs';
 
 const translationGraceMs = 2500;
 const host = location.origin === 'https://app.nowsub.invalid' ? window.nowsub : null;
@@ -14,7 +14,6 @@ if (settings) {
   subscribeHost(mountSettings(host));
 } else {
   const { createRenderer } = await import('./renderer.mjs');
-  const { mountCaptionWindowControls, captionTextStyle, captionTextStyleKey } = await import('./window-controls.mjs');
   const caption = document.querySelector('#caption');
   const [drawCaptionControls, showLoading] = floating ? await Promise.all([
     import('./caption-controls.mjs').then(module => module.drawCaptionControls),
@@ -24,26 +23,15 @@ if (settings) {
   const controls = document.querySelector('#caption-controls');
   caption.hidden = false;
   const raster = caption.querySelector('#raster');
-  if (floating) mountCaptionWindowControls(host, caption);
   const publishFrame = spout ? (await import('./spout.mjs')).mountSpout(raster) : undefined;
   let outlineBounds;
   let lastGeometry;
   const draw = createRenderer(caption, raster, undefined, publishFrame, floating ? bounds => {
     outlineBounds = bounds;
     redrawControls();
-  } : undefined);
+  } : undefined, Boolean(floating));
   let style = { ...defaultStyle };
   let lines = [];
-  const history = createCaptionHistory();
-  let rolling = false;
-  let localLayout = readCaptionLayout();
-  window.addEventListener('storage', event => {
-    if(event.key===captionTextStyleKey)redraw();
-    if (event.key === captionLayoutKey || event.key === null) {
-      localLayout = readCaptionLayout();
-      redraw();
-    }
-  });
   let skinPage;
   let fontOverride = null;
   let captionLanguage;
@@ -63,7 +51,7 @@ if (settings) {
   let loadingLabel;
   let previewTranslation;
   const redrawControls = () => {
-    const geometry = drawCaptionControls?.(controls, hovering, locked, outlineBounds);
+    const geometry = drawCaptionControls?.(controls, hovering, locked && !editing, outlineBounds);
     if (!geometry) return;
     const key = geometry.map(value => Math.round(value * 10000)).join(',');
     if (key !== lastGeometry) {
@@ -76,17 +64,13 @@ if (settings) {
     clearTimeout(expiry);
     const hold = style.hold * 1000;
     const remaining = (awaitingFinalTranslation ? Math.max(hold, translationGraceMs) : hold) - (Date.now() - arrived);
-    if (!persistent && remaining <= 0) { lines = []; history.reset(); }
+    if (!persistent && remaining <= 0) lines = [];
     const hasLines = lines.some(Boolean);
     const preview = editing && (!hasLines || persistent);
     const hasDirection = previewTranslation?.enabled
       && (previewTranslation.direction || previewTranslation.directions?.length);
     const sampleLanguage = previewLanguage === 'auto' && !hasDirection ? previewLocale : previewLanguage;
-    const historyMode = Boolean(floating && !skinPage);
-    const sample = captionPreview(sampleLanguage, previewTranslation);
-    const previewLines = historyMode ? arrangeCaptionRows(['历史句字幕预览', '当前句字幕预览'], localLayout) : sample;
-    const contentLines = rolling ? arrangeCaptionRows(lines, localLayout) : lines;
-    const visibleLines = loading ? [] : preview ? previewLines : contentLines;
+    const visibleLines = loading ? [] : preview ? captionPreview(sampleLanguage, previewTranslation) : lines;
     const placeholder = !preview && translationPlaceholder;
     const webDraws = webSkin?.(skinPage, {
       lines: visibleLines.filter(Boolean),
@@ -97,8 +81,7 @@ if (settings) {
       sequence: captionSequence,
       layout: { size: style.size, letterSpacing: style.letterSpacing, lineHeight: style.lineHeight, fontOverride },
     });
-    const paintStyle=floating?captionTextStyle(style):style;
-    draw(webDraws ? [] : visibleLines, historyMode ? { ...paintStyle, history: true, historyOrder: localLayout.order, historyAlign: localLayout.historyAlign, currentAlign: localLayout.currentAlign, historyPosition: localLayout.historyPosition, currentPosition: localLayout.currentPosition, rowGap: localLayout.gap, previousSize: localLayout.previousSize, currentSize: localLayout.currentSize, lineHeight: Math.max(1.2, style.lineHeight) } : paintStyle, placeholder);
+    draw(webDraws ? [] : visibleLines, style, placeholder);
     if (hasLines && !persistent) expiry = setTimeout(redraw, Math.max(1, remaining));
   }
 
@@ -140,18 +123,11 @@ if (settings) {
       redrawControls();
       redraw();
     } else if (message?.type === 'caption') {
-      rolling = Boolean(floating && !skinPage && !data?.demo);
-      if (rolling) {
-        const result = history.accept(data, data?.final !== false && message.transient !== true);
-        lines = result.lines;
-        if (!result.changed) { redraw(); return; }
-      } else { history.reset(); }
-      if (!rolling)
       lines = captionLines(data);
       captionLanguage = typeof data?.lang === 'string' ? data.lang : null;
       captionFinal = data?.final !== false && message.transient !== true;
       captionSequence++;
-      translationPlaceholder = !rolling && (data?.translation?.pending === true || data?.translation?.unavailable === true)
+      translationPlaceholder = (data?.translation?.pending === true || data?.translation?.unavailable === true)
         && !(typeof data.translation.text === 'string' && data.translation.text.trim());
       awaitingFinalTranslation = data?.translation?.pending === true && Number.isFinite(data?.dur);
       persistent = Boolean(host && data?.demo === true);

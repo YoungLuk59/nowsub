@@ -25,7 +25,6 @@
 #include <vector>
 #include "screen_toast.h"
 #include "spout_output.h"
-#include "window_geometry.h"
 
 using Microsoft::WRL::Callback;
 using Microsoft::WRL::ComPtr;
@@ -36,8 +35,6 @@ extern "C" void ns_restart(void*);
 extern "C" bool ns_import(void*, const char*, bool);
 extern "C" bool ns_audcore_input(void*, const char*);
 extern "C" void ns_editing(void*, bool, bool);
-extern "C" void ns_restore_window_geometry(void*);
-extern "C" void ns_window_geometry_changed(void*);
 extern "C" void ns_spout_status(void*, const char*, bool);
 extern "C" void ns_log_webview_failure(int, unsigned);
 extern "C" const char* ns_text(const void*, const char*);
@@ -49,7 +46,6 @@ namespace {
 constexpr UINT Wake = WM_APP + 1, Tray = WM_APP + 2, ImportSkin = WM_APP + 3, Editing = WM_APP + 4, RestartDesktop = WM_APP + 5;
 constexpr UINT SpoutStatus = WM_APP + 6;
 constexpr UINT DragEffect = WM_APP + 7;
-constexpr UINT WindowGeometryChanged = WM_APP + 8;
 constexpr UINT_PTR SpoutStartup = 1;
 constexpr int SettingsView = 1, SpoutView = 2;
 constexpr wchar_t SkinOrigin[] = L"https://skins.nowsub.invalid/";
@@ -260,7 +256,6 @@ struct Host {
     void* app{};
     HWND dispatch{};
     bool standalone{}, owns_service{}, exiting{}, hovering_caption{}, settings_positioned{};
-    bool geometry_pending{};
     std::wstring runtime, state, profile;
     std::wstring effect_to_drag;
     View caption, settings, spout;
@@ -280,12 +275,6 @@ struct Host {
         spout.mode = SpoutView;
     }
     void open(View& view, bool active);
-    void notify_geometry() {
-        if (!exiting && !geometry_pending) {
-            geometry_pending = true;
-            PostMessageW(dispatch, WindowGeometryChanged, 0, 0);
-        }
-    }
     void start(View& view);
     HRESULT init(View& view, unsigned serial, ICoreWebView2Controller*, ICoreWebView2CompositionController*);
     void set_spout(bool enabled);
@@ -435,13 +424,9 @@ LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lpar
             return 0;
         }
         break;
-    case WM_SIZE:
-        view->resize();
-        if (!view->mode && view->wanted && !IsIconic(hwnd)) host.notify_geometry();
-        return 0;
+    case WM_SIZE: view->resize(); return 0;
     case WM_MOVE:
         if (view->controller) view->controller->NotifyParentWindowPositionChanged();
-        if (!view->mode && view->wanted && !IsIconic(hwnd)) host.notify_geometry();
         return 0;
     case WM_WINDOWPOSCHANGING:
         if (view->mode != SpoutView) {
@@ -718,10 +703,6 @@ LRESULT CALLBACK dispatch_proc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lp
         return TRUE;
     }
     case Editing: if (!host->exiting) ns_editing(host->app, host->settings.wanted, host->hovering_caption); return 0;
-    case WindowGeometryChanged:
-        host->geometry_pending = false;
-        if (!host->exiting) ns_window_geometry_changed(host->app);
-        return 0;
     case ImportSkin: {
         wchar_t file[32768]{};
         OPENFILENAMEW dialog{};
@@ -1238,7 +1219,6 @@ extern "C" int ns_run(void* app, const char* runtime, const char* state, bool st
         ns_drain(app);
         host.update_tray();
         if (host.caption_options.visible) host.open(host.caption, !standalone && !show_settings);
-        ns_restore_window_geometry(app);
         if (show_settings) host.open(host.settings, true);
         HRESULT hr = CreateCoreWebView2EnvironmentWithOptions(nullptr, host.profile.c_str(), nullptr,
             Callback<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler>(
@@ -1303,9 +1283,9 @@ extern "C" void ns_set_spout_size(int width, int height) {
 void Host::apply_caption_options() {
     auto& view = caption;
     const auto [visible, frame, taskbar, lock_saved, through_saved, topmost, opacity_saved] = caption_options;
-    const bool locked = lock_saved;
-    const bool through = through_saved;
-    const auto opacity = std::clamp(opacity_saved, 1u, 100u);
+    const bool locked = lock_saved && !settings.wanted;
+    const bool through = through_saved && !settings.wanted;
+    const auto opacity = settings.wanted ? 100u : std::clamp(opacity_saved, 1u, 100u);
     view.locked = locked;
     view.through = through;
     if ((locked || through) && GetCapture() == view.hwnd) ReleaseCapture();
@@ -1325,8 +1305,6 @@ void Host::apply_caption_options() {
     POINT origin{};
     const bool keep_client = frame_changed && !IsIconic(view.hwnd) && !IsZoomed(view.hwnd)
         && GetClientRect(view.hwnd, &client) && ClientToScreen(view.hwnd, &origin);
-    const bool refresh_taskbar = ((oldEx ^ extended) & WS_EX_APPWINDOW) && IsWindowVisible(view.hwnd);
-    if (refresh_taskbar) ShowWindow(view.hwnd, SW_HIDE);
     if (style_changed) {
         SetWindowLongPtrW(view.hwnd, GWL_STYLE, style);
         SetWindowLongPtrW(view.hwnd, GWL_EXSTYLE, extended);
@@ -1345,7 +1323,6 @@ void Host::apply_caption_options() {
     }
     set_topmost(view.hwnd, topmost);
     update_settings_z_order();
-    if (refresh_taskbar) ShowWindow(view.hwnd, SW_SHOWNOACTIVATE);
 }
 
 void Host::update_tray() {
@@ -1365,17 +1342,6 @@ extern "C" void ns_caption_geometry(double top, double bottom, double x, double 
     view.content_bottom = bottom;
     view.handle_x = x;
     view.handle_y = y;
-}
-
-extern "C" const char* ns_get_window_geometry() {
-    static std::string result;
-    if (!running) return nullptr;
-    result = caption_window_geometry(running->caption.hwnd);
-    return result.empty() ? nullptr : result.c_str();
-}
-
-extern "C" bool ns_set_window_geometry(int monitor, int x, int y, int width, int height, const char* device) {
-    return running && set_caption_window_geometry(running->caption.hwnd, monitor, x, y, width, height, device);
 }
 
 extern "C" void ns_caption_options(bool visible, bool frame, bool taskbar, bool locked, bool through, bool topmost, UINT opacity) {
