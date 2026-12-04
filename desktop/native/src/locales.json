@@ -128,8 +128,6 @@
   "shadowDistance": ["投影距离", "影の距離", "Shadow offset", "陰影距離", "그림자 거리"],
   "textColor": ["文字颜色", "文字色", "Text color", "文字顏色", "글자 색"],
   "outlineColor": ["描边颜色", "縁色", "Outline color", "描邊顏色", "외곽선 색"],
-  "captionColorHint": ["#fff 或 RGB", "#fff または RGB", "#fff or RGB", "#fff 或 RGB", "#fff 또는 RGB"],
-  "invalidCaptionColor": ["请输入 HEX 或 RGB 颜色。", "HEX または RGB 色を入力してください。", "Enter a HEX or RGB color.", "請輸入 HEX 或 RGB 色彩。", "HEX 또는 RGB 색상을 입력하세요."],
   "rangeValueHint": ["数值", "数値", "Value", "數值", "값"],
   "websocket": ["本机 WebSocket", "ローカル WebSocket", "Local WebSocket", "本機 WebSocket", "로컬 WebSocket"],
   "websocketInfo": ["连接后接收实时字幕、译文和样式。浏览器源可直接添加到 OBS。", "接続すると字幕、翻訳、様式を受信します。ブラウザーソースは OBS に追加できます。", "Connect to receive live captions, translations, and styles. Add the browser source to OBS.", "連線後會收到即時字幕、譯文同樣式。瀏覽器來源可以直接加到 OBS。", "연결하면 실시간 자막, 번역, 스타일을 받습니다. OBS에 브라우저 소스를 추가할 수 있습니다."],

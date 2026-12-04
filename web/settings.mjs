@@ -1,4 +1,4 @@
-import { defaultStyle, mergeStyle, parseCaptionColor } from './protocol.mjs';
+import { defaultStyle, mergeStyle } from './protocol.mjs';
 import { mountSkins } from './skins.mjs';
 import { mountInputDevices } from './input-devices.mjs';
 
@@ -334,9 +334,7 @@ export function mountSettings(host) {
     }
     for (const input of colorFields) {
       const key = input.dataset.styleColor;
-      if (document.activeElement === input || Object.hasOwn(patch, key)) continue;
-      input.value = style[key];
-      input.setCustomValidity('');
+      if (!Object.hasOwn(patch, key) && input.value !== style[key]) input.value = style[key];
     }
   }
 
@@ -359,26 +357,10 @@ export function mountSettings(host) {
 
   for (const input of colorFields) {
     const key = input.dataset.styleColor;
-    function readColor() {
-      const text = input.value.trim();
-      const color = parseCaptionColor(text);
-      input.setCustomValidity(!text || color ? '' : t('invalidCaptionColor', '请输入 HEX 或 RGB 颜色。'));
-      return color;
-    }
-    input.addEventListener('input', readColor);
-    input.addEventListener('change', () => {
-      const color = readColor();
-      if (!input.reportValidity()) return;
-      if (color) {
-        input.value = color;
-        changeStyle(key, color);
-      } else {
-        queueStyle(key, null);
-      }
-    });
-    input.addEventListener('keydown', event => {
-      if (event.key === 'Enter' && input.reportValidity()) input.blur();
-    });
+    input.addEventListener('change', () => changeStyle(key, input.value));
+  }
+  for (const button of document.querySelectorAll('[data-reset-style-color]')) {
+    button.addEventListener('click', () => queueStyle(button.dataset.resetStyleColor, null));
   }
 
   for (const control of controls) {

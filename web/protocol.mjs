@@ -8,21 +8,6 @@ const limits = {
   backgroundScale: [1, 4], blur: [0, 16], distance: [0, 32], letterSpacing: [.8, 1.5], lineHeight: [.8, 2],
 };
 
-export function parseCaptionColor(input) {
-  const text = input.trim();
-  const hex = text.match(/^#?([a-f\d]{6}|[a-f\d]{3})$/i);
-  if (hex) {
-    const digits = hex[1].toLowerCase();
-    return '#' + (digits.length === 3 ? digits.replace(/./g, digit => digit + digit) : digits);
-  }
-  const channels = text.match(/^rgb\s*\(([^()]*)\)$/i)?.[1] ?? text;
-  const rgb = channels.match(/^\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*$/);
-  if (!rgb) return null;
-  const values = rgb.slice(1).map(Number);
-  return values.every(value => value <= 255)
-    ? '#' + values.map(value => value.toString(16).padStart(2, '0')).join('') : null;
-}
-
 export function mergeStyle(current, update) {
   const result = { ...current };
   if (!update || typeof update !== 'object') return result;

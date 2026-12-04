@@ -185,9 +185,6 @@ h1, h2, fieldset { margin: 0; }
 #segmentation-settings .setting-switch { margin-top: 0; }
 #segmentation-settings p { margin: 5px 0 0; color: var(--muted); font-size: 12px; }
 #segmentation-settings p + h2 { margin-top: 24px; }
-#segmentation-settings .range-row:has(input[data-unit=" ms"]) { --range-value-width: 8ch; }
-#segmentation-settings .range-row:has(input[data-unit=" s"]) { --range-value-width: 4ch; }
-#segmentation-settings .range-row:has(input[data-unit=""]) { --range-value-width: 5ch; }
 .host-effect-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 9px; }
 .host-effect-cards button {
   display: grid;
@@ -351,7 +348,9 @@ legend { padding: 0; color: var(--muted); font-size: 12px; }
   grid-template-columns: minmax(0, var(--setting-key-width)) minmax(0, 1fr);
   justify-content: stretch;
 }
-.setting-pair :is(select, input[type="number"], input[data-style-color]) { min-width: 0; width: 100%; }
+.setting-pair :is(select, input[type="number"]) { min-width: 0; width: 100%; }
+.caption-color-setting { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+.caption-color-setting input { width: 100%; min-width: 0; height: 36px; }
 .settings-popover { position: fixed; inset: auto; margin: 0; padding: 5px; border: 1px solid var(--edge); border-radius: 8px; box-shadow: 0 8px 24px #0006; background: var(--card); color: var(--text); }
 .skin-menu:popover-open { display: grid; min-width: 150px; }
 .settings-popover button { width: 100%; min-width: 0; min-height: 31px; background: transparent; text-align: start; overflow: hidden; text-overflow: ellipsis; }
@@ -421,17 +420,21 @@ input::placeholder { color: #a3a3a3; }
 .sliders { display: grid; gap: var(--setting-row-gap); }
 .range-row {
   display: grid;
-  grid-template-columns: minmax(0, var(--setting-key-width)) minmax(0, 1fr) var(--range-value-width, 6ch);
+  grid-template-columns: minmax(0, var(--setting-key-width)) minmax(0, 1fr) 8ch;
   align-items: center;
   gap: 12px;
   min-height: var(--setting-row-height);
 }
 .range-row > :is(span, label):first-child { grid-area: 1 / 1; }
 .range-row output { grid-area: 1 / 3; text-align: right; color: var(--mint); font-variant-numeric: tabular-nums; }
-.range-row:has(.range-entry) { --range-value-width: 7ch; }
-.range-row:has(.range-entry):has(input[data-unit="%"]) { --range-value-width: 6ch; }
-.range-row:has(.range-entry):has(input[data-unit="px"]) { --range-value-width: 8ch; }
-.range-entry { grid-area: 1 / 3; display: flex; align-items: center; gap: .3ch; white-space: nowrap; }
+.range-entry {
+  grid-area: 1 / 3;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 2.2ch;
+  align-items: center;
+  gap: .3ch;
+  white-space: nowrap;
+}
 .range-entry input {
   appearance: textfield;
   width: 100%;

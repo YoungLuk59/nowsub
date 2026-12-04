@@ -274,14 +274,20 @@
                   <option value="" data-i18n="skinFont">跟随皮肤</option>
                 </select>
               </label>
-              <label class="setting-row setting-pair">
-                <span data-i18n="textColor">文字颜色</span>
-                <input type="text" data-style-color="textColor" placeholder="#fff 或 rgb(255,255,255)" data-i18n-placeholder="captionColorHint" spellcheck="false">
-              </label>
-              <label class="setting-row setting-pair">
-                <span data-i18n="outlineColor">描边颜色</span>
-                <input type="text" data-style-color="outlineColor" placeholder="#fff 或 rgb(255,255,255)" data-i18n-placeholder="captionColorHint" spellcheck="false">
-              </label>
+              <div class="setting-row setting-pair">
+                <label id="text-color-label" for="text-color" data-i18n="textColor">文字颜色</label>
+                <div class="caption-color-setting">
+                  <input id="text-color" type="color" data-style-color="textColor" value="#ffffff">
+                  <button type="button" data-reset-style-color="textColor" data-i18n="skinFont" aria-describedby="text-color-label">跟随皮肤</button>
+                </div>
+              </div>
+              <div class="setting-row setting-pair">
+                <label id="outline-color-label" for="outline-color" data-i18n="outlineColor">描边颜色</label>
+                <div class="caption-color-setting">
+                  <input id="outline-color" type="color" data-style-color="outlineColor" value="#000000">
+                  <button type="button" data-reset-style-color="outlineColor" data-i18n="skinFont" aria-describedby="outline-color-label">跟随皮肤</button>
+                </div>
+              </div>
               <div class="range-row">
                 <label id="size-label" for="size" data-i18n="fontSize">字号</label>
                 <input id="size" data-style="size" type="range" min="50" max="150" step="1" value="100" data-unit="%">
