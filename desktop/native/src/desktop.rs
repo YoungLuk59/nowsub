@@ -22,7 +22,7 @@ use nowsub_state::log;
 use crate::{
     connection, download, locale::UiLocale, models,
     services::{self, Paths, Services},
-    skin, updates,
+    skin, updates, window_geometry,
 };
 
 const TRANSLATION_MODES: [&str; 5] = ["zh-ja", "ja-zh", "yue-zh", "zh-en", "en-zh"];
@@ -98,6 +98,8 @@ extern "C" {
     fn ns_toast(text: *const c_char) -> bool;
     fn ns_window(mode: i32, command: i32, text: *const c_char);
     fn ns_caption_geometry(top: f64, bottom: f64, dot_x: f64, dot_y: f64);
+    fn ns_get_window_geometry() -> *const c_char;
+    fn ns_set_window_geometry(monitor: i32, x: i32, y: i32, width: i32, height: i32, device: *const c_char) -> bool;
     fn ns_caption_options(
         visible: bool,
         frame: bool,
@@ -218,6 +220,7 @@ struct App {
     language: String,
     locale: UiLocale,
     window: Value,
+    window_geometry: Option<Value>,
     spout_enabled: bool,
     snapshot: HashMap<String, Value>,
     startup_status: Option<String>,
@@ -238,6 +241,30 @@ fn send_notice(out: &mpsc::Sender<Notice>, event: Notice) {
 }
 
 impl App {
+    fn window_geometry(&self) -> Result<Value> {
+        let ptr = unsafe { ns_get_window_geometry() };
+        ensure!(!ptr.is_null(), "字幕窗体尚未创建");
+        let value: Value = serde_json::from_slice(unsafe { CStr::from_ptr(ptr).to_bytes() })?;
+        ensure!(window_geometry::parse(&value).is_some(), "无法读取字幕窗体位置");
+        Ok(value)
+    }
+    fn record_window_geometry(&mut self) -> Result<Value> {
+        let value = self.window_geometry()?;
+        let saved = window_geometry::saved(&value);
+        if self.window_geometry.as_ref() != Some(&saved) {
+            save_setting(&self.paths.state, window_geometry::STATE_KEY, &saved)?;
+            self.window_geometry = Some(saved);
+        }
+        self.publish(json!({"type":"windowGeometry","data":value}));
+        Ok(value)
+    }
+    fn set_window_geometry(&mut self, value: &Value) -> Result<Value> {
+        let rect = window_geometry::parse(value).context("无效的字幕窗体位置或尺寸")?;
+        let device = CString::new(rect.device)?;
+        ensure!(unsafe { ns_set_window_geometry(rect.monitor, rect.x, rect.y, rect.width, rect.height, device.as_ptr()) },
+            "无法设置字幕窗体位置或尺寸");
+        self.record_window_geometry()
+    }
     fn publish(&mut self, mut message: Value) {
         if message["type"] == "style" {
             if let Some(url) = self.skins.desktop_font(&message["data"]) {
@@ -765,6 +792,7 @@ impl App {
                         "skins",
                         "spout",
                         "spoutSize",
+                        "windowGeometry",
                     ]
                     .iter()
                     .filter_map(|key| self.snapshot.get(*key).cloned())
@@ -975,6 +1003,8 @@ impl App {
                     && top < bottom, "无效的字幕范围");
                 unsafe { ns_caption_geometry(top, bottom, dot_x, dot_y) };
             }
+            "getWindowGeometry" => return self.window_geometry(),
+            "setWindowGeometry" if mode == 1 => return self.set_window_geometry(argument),
             "setWindow" => {
                 let changes = argument.as_object().context(self.text("invalidWindow"))?;
                 let mut next = self.window.clone();
@@ -1400,6 +1430,8 @@ fn app_main(args: &[String], paths: Paths, language: &str) -> Result<i32> {
     let translation_installed = std::array::from_fn(|index| service.translation_installed(index));
     let translation_preferences = TranslationPreferences::load(&paths.state);
     let locale = UiLocale::resolve(language);
+    let saved_window_geometry = nowsub_state::get(&paths.state, window_geometry::STATE_KEY)
+        .filter(|value| window_geometry::parse(value).is_some());
     let mut app = App {
         paths,
         endpoint: (!local).then_some(endpoint),
@@ -1424,6 +1456,7 @@ fn app_main(args: &[String], paths: Paths, language: &str) -> Result<i32> {
         language: language.to_owned(),
         locale,
         window,
+        window_geometry: saved_window_geometry,
         spout_enabled,
         snapshot: Default::default(),
         startup_status: None,
@@ -1560,6 +1593,7 @@ fn asset(path: &str) -> Option<&'static [u8]> {
         "/spout.mjs" => include_bytes!("../../../web/spout.mjs"),
         "/protocol.mjs" => include_bytes!("../../../web/protocol.mjs"),
         "/renderer.mjs" => include_bytes!("../../../web/renderer.mjs"),
+        "/window-controls.mjs" => include_bytes!("../../../web/window-controls.mjs"),
         "/loading-shader.mjs" => include_bytes!("../../../web/loading-shader.mjs"),
         "/caption-controls.mjs" => include_bytes!("../../../web/caption-controls.mjs"),
         "/balanced-lines.mjs" => include_bytes!("../../../web/balanced-lines.mjs"),
@@ -1650,6 +1684,23 @@ unsafe extern "C" fn ns_drain(app: *mut c_void) {
     }
     while let Ok(event) = app.pending.try_recv() {
         app.receive(event);
+    }
+}
+
+#[no_mangle]
+unsafe extern "C" fn ns_restore_window_geometry(app: *mut c_void) {
+    let app = &mut *app.cast::<App>();
+    if let Some(value) = app.window_geometry.clone() {
+        if let Err(error) = app.set_window_geometry(&value) {
+            log::warn("desktop", format_args!("window_geometry_restore_failed {error}"));
+        }
+    }
+}
+
+#[no_mangle]
+unsafe extern "C" fn ns_window_geometry_changed(app: *mut c_void) {
+    if let Err(error) = (&mut *app.cast::<App>()).record_window_geometry() {
+        log::warn("desktop", format_args!("window_geometry_save_failed {error}"));
     }
 }
 
