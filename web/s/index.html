@@ -274,10 +274,45 @@
                   <option value="" data-i18n="skinFont">跟随皮肤</option>
                 </select>
               </label>
-              <label class="range-row"><span data-i18n="fontSize">字号</span><input id="size" data-style="size" type="range" min="50" max="150" step="1" value="100" data-unit="%"><output for="size"></output></label>
-              <label class="range-row"><span data-i18n="letterSpacing">字距</span><input id="letter-spacing" data-style="letterSpacing" type="range" min=".8" max="1.5" step=".01" data-unit="×"><output for="letter-spacing"></output></label>
-              <label class="range-row"><span data-i18n="lineHeight">行高</span><input id="line-height" data-style="lineHeight" type="range" min=".8" max="2" step=".01" data-unit="×"><output for="line-height"></output></label>
-              <label class="range-row"><span data-i18n="hold">维持时间</span><input id="hold" data-style="hold" type="range" min=".5" max="30" step=".1" data-unit="s"><output for="hold"></output></label>
+              <div class="setting-row setting-pair">
+                <label id="text-color-label" for="text-color" data-i18n="textColor">文字颜色</label>
+                <div class="caption-color-setting">
+                  <input id="text-color" type="color" data-style-color="textColor" value="#ffffff">
+                  <button type="button" data-reset-style-color="textColor" data-i18n="skinFont" aria-describedby="text-color-label">跟随皮肤</button>
+                </div>
+              </div>
+              <div class="setting-row setting-pair">
+                <label id="outline-color-label" for="outline-color" data-i18n="outlineColor">描边颜色</label>
+                <div class="caption-color-setting">
+                  <input id="outline-color" type="color" data-style-color="outlineColor" value="#000000">
+                  <button type="button" data-reset-style-color="outlineColor" data-i18n="skinFont" aria-describedby="outline-color-label">跟随皮肤</button>
+                </div>
+              </div>
+              <div class="range-row">
+                <label id="size-label" for="size" data-i18n="fontSize">字号</label>
+                <input id="size" data-style="size" type="range" min="50" max="150" step="1" value="100" data-unit="%">
+                <span class="range-entry"><input data-range-value="size" type="number" aria-labelledby="size-label" placeholder="数值" data-i18n-placeholder="rangeValueHint"><span aria-hidden="true">%</span></span>
+              </div>
+              <div class="range-row">
+                <label id="letter-spacing-label" for="letter-spacing" data-i18n="letterSpacing">字距</label>
+                <input id="letter-spacing" data-style="letterSpacing" type="range" min=".8" max="1.5" step=".01" data-unit="×">
+                <span class="range-entry"><input data-range-value="letter-spacing" type="number" aria-labelledby="letter-spacing-label" placeholder="数值" data-i18n-placeholder="rangeValueHint"><span aria-hidden="true">×</span></span>
+              </div>
+              <div class="range-row">
+                <label id="line-height-label" for="line-height" data-i18n="lineHeight">行高</label>
+                <input id="line-height" data-style="lineHeight" type="range" min=".8" max="2" step=".01" data-unit="×">
+                <span class="range-entry"><input data-range-value="line-height" type="number" aria-labelledby="line-height-label" placeholder="数值" data-i18n-placeholder="rangeValueHint"><span aria-hidden="true">×</span></span>
+              </div>
+              <div class="range-row">
+                <label id="hold-label" for="hold" data-i18n="hold">维持时间</label>
+                <input id="hold" data-style="hold" type="range" min=".5" max="30" step=".1" data-unit="s">
+                <span class="range-entry"><input data-range-value="hold" type="number" aria-labelledby="hold-label" placeholder="数值" data-i18n-placeholder="rangeValueHint"><span aria-hidden="true">s</span></span>
+              </div>
+              <div class="range-row">
+                <label id="outline-width-label" for="outline-width" data-i18n="outline">描边</label>
+                <input id="outline-width" data-style="outline" type="range" min="0" max="24" step=".1" data-unit="px">
+                <span class="range-entry"><input data-range-value="outline-width" type="number" aria-labelledby="outline-width-label" placeholder="数值" data-i18n-placeholder="rangeValueHint"><span aria-hidden="true">px</span></span>
+              </div>
             </div>
           </div>
         </section>
