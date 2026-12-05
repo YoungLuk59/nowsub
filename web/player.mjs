@@ -29,7 +29,7 @@ if (settings) {
   const draw = createRenderer(caption, raster, undefined, publishFrame, floating ? bounds => {
     outlineBounds = bounds;
     redrawControls();
-  } : undefined);
+  } : undefined, Boolean(floating));
   let style = { ...defaultStyle };
   let lines = [];
   let skinPage;

@@ -156,6 +156,7 @@ export function mountSettings(host) {
     button.addEventListener('click', () => void call(button.dataset.method, direction));
   }
   const controls = [...document.querySelectorAll('[data-style]')];
+  const colorFields = [...document.querySelectorAll('[data-style-color]')];
   const fontMenu = document.querySelector('#font-override');
   let fontOverride = '';
   let savedFontOption;
@@ -310,6 +311,10 @@ export function mountSettings(host) {
     const input = event.target.closest('input[type="range"]');
     if (!input || input.disabled) return;
     const key = input.dataset.style;
+    if (key === 'outline') {
+      queueStyle(key, null);
+      return;
+    }
     const value = key ? displayValue(key, defaultStyle[key]) : Number(input.defaultValue);
     if (!Number.isFinite(value)) return;
     input.valueAsNumber = value;
@@ -324,6 +329,12 @@ export function mountSettings(host) {
       const value = String(displayValue(key, style[key]) ?? '');
       if (control.value !== value) control.value = value;
       formatRange(control);
+      const number = control.parentElement.querySelector('[data-range-value]');
+      if (number && document.activeElement !== number) number.value = control.value;
+    }
+    for (const input of colorFields) {
+      const key = input.dataset.styleColor;
+      if (!Object.hasOwn(patch, key) && input.value !== style[key]) input.value = style[key];
     }
   }
 
@@ -336,8 +347,20 @@ export function mountSettings(host) {
 
   function changeStyle(key, value) {
     style = mergeStyle(style, { [key]: value });
-    patch[key] = style[key];
+    queueStyle(key, style[key]);
+  }
+
+  function queueStyle(key, value) {
+    patch[key] = value;
     if (!frame) frame = requestAnimationFrame(flush);
+  }
+
+  for (const input of colorFields) {
+    const key = input.dataset.styleColor;
+    input.addEventListener('change', () => changeStyle(key, input.value));
+  }
+  for (const button of document.querySelectorAll('[data-reset-style-color]')) {
+    button.addEventListener('click', () => queueStyle(button.dataset.resetStyleColor, null));
   }
 
   for (const control of controls) {
@@ -354,6 +377,33 @@ export function mountSettings(host) {
       changeStyle(key, key === 'size' ? value * defaultStyle.size / 100 : value);
       formatRange(control);
     });
+    const number = control.parentElement.querySelector('[data-range-value]');
+    if (!number) continue;
+    for (const attribute of ['min', 'max', 'step']) number[attribute] = control[attribute];
+    const syncNumber = () => { number.value = control.value; };
+    const applyNumber = () => {
+      if (!Number.isFinite(number.valueAsNumber)) return;
+      control.valueAsNumber = number.valueAsNumber;
+      control.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+    control.addEventListener('input', syncNumber);
+    number.addEventListener('change', applyNumber);
+    number.addEventListener('blur', syncNumber);
+    number.addEventListener('keydown', event => {
+      if (event.key === 'Escape') syncNumber();
+      if (event.key === 'Escape' || event.key === 'Enter') {
+        event.preventDefault();
+        number.blur();
+      }
+    });
+    control.addEventListener('wheel', event => {
+      if (event.ctrlKey || event.deltaY === 0 || control.disabled) return;
+      event.preventDefault();
+      const previous = control.value;
+      if (event.deltaY < 0) control.stepUp();
+      else control.stepDown();
+      if (control.value !== previous) control.dispatchEvent(new Event('input', { bubbles: true }));
+    }, { passive: false });
   }
 
   renderStyle();

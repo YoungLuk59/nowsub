@@ -323,7 +323,7 @@ function drawCompactBackground(context, image, width, height, frame) {
 }
 
 export function createRenderer(container, raster = container.querySelector('#raster'),
-  composite = container.querySelector('#composite'), publishFrame, publishBounds) {
+  composite = container.querySelector('#composite'), publishFrame, publishBounds, wideCaption = false) {
   const context = raster.getContext('2d', { alpha: true });
   const shadowMask = document.createElement('canvas');
   const shadowContext = shadowMask.getContext('2d', { alpha: true });
@@ -511,7 +511,9 @@ export function createRenderer(container, raster = container.querySelector('#ras
       ? compactFrame(background, pixelsWide, Math.min(pixelsHigh, compactHeight), style.backgroundSlices)
       : null;
     const insets = background ? style.backgroundInsets : null;
-    const defaultInset = fillWindow ? width * .21 : (width - Math.min(860, width * .92)) / 2;
+    const plainWideCaption = wideCaption && !imageSource && !bubble && !fillWindow;
+    const defaultInset = fillWindow ? width * .21
+      : (width - Math.min(plainWideCaption ? width : 860, width * .92)) / 2;
     const leftInset = Math.max(frame ? frame.left / dpr : defaultInset, (insets?.[0] ?? 0) * width);
     const rightInset = Math.max(frame ? frame.right / dpr : defaultInset, (insets?.[1] ?? 0) * width);
     const bubbleUnit = Math.min(viewportScale, width / 360, height / 180);

@@ -1285,7 +1285,7 @@ void Host::apply_caption_options() {
     const auto [visible, frame, taskbar, lock_saved, through_saved, topmost, opacity_saved] = caption_options;
     const bool locked = lock_saved && !settings.wanted;
     const bool through = through_saved && !settings.wanted;
-    const auto opacity = settings.wanted ? 100u : std::clamp(opacity_saved, 1u, 100u);
+    const auto opacity = std::clamp(opacity_saved, 1u, 100u);
     view.locked = locked;
     view.through = through;
     if ((locked || through) && GetCapture() == view.hwnd) ReleaseCapture();
