@@ -1367,9 +1367,20 @@ extern "C" bool ns_toast(const char* text) {
 
 extern "C" bool ns_open_link(int mode, const char* text) {
     if (!running) return false;
+    auto address = wide(text);
+    if (address.rfind(L"edo://add-source?", 0) == 0 && address.size() <= 32767) {
+        // Send the same source request as the Edo launcher. The running instance asks for confirmation.
+        if (const HWND edo = FindWindowW(L"UtaeMainWindow", nullptr)) {
+            COPYDATASTRUCT request{0x45445352, static_cast<DWORD>((address.size() + 1) * sizeof(wchar_t)),
+                address.data()};
+            DWORD_PTR accepted = FALSE;
+            if (SendMessageTimeoutW(edo, WM_COPYDATA, 0, reinterpret_cast<LPARAM>(&request),
+                SMTO_ABORTIFHUNG | SMTO_BLOCK, 1500, &accepted) && accepted != FALSE) return true;
+        }
+    }
     const auto hwnd = (mode ? running->settings : running->caption).hwnd;
     return reinterpret_cast<INT_PTR>(
-        ShellExecuteW(hwnd, L"open", wide(text).c_str(), nullptr, nullptr, SW_SHOWNORMAL)) > 32;
+        ShellExecuteW(hwnd, L"open", address.c_str(), nullptr, nullptr, SW_SHOWNORMAL)) > 32;
 }
 
 extern "C" void ns_window(int mode, int command, const char* text) {
