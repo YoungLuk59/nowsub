@@ -1,6 +1,17 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { defaultStyle, mergeStyle } from '../web/protocol.mjs';
 import { mountWebSkin } from '../web/web-skin.mjs';
+
+test('bundled Comic Bubble supplies a readable browser-source style alongside its web page', () => {
+  const manifest = JSON.parse(readFileSync(new URL('../skins/bubble/manifest.json', import.meta.url), 'utf8'));
+  assert.equal(manifest.web, 'web/bubble.html');
+  const style = mergeStyle(defaultStyle, { ...manifest.style, bubble: manifest.bubble });
+  assert.equal(style.bubble, true);
+  assert.equal(style.textColor, '#000000');
+  assert.equal(style.outline, 0);
+});
 
 test('web skin receives the latest captions and stops receiving them after a switch', () => {
   const frames = [];

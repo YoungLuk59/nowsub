@@ -86,4 +86,4 @@ OBS 网页源和 Spout2 使用清单的常规 `style` 和背景配置显示字�
 
 需要透明浮窗时，保持 HTML 和 body 背景透明。如果页面声明配色模式，使用 `<meta name="color-scheme" content="light dark">`，让框架内外选用同一模式。
 
-「漫画对话框」将[歌映的漫画气泡](https://www.utae.cn/asr/bubble.html)作为包内网页，由它绘制 SVG 气泡和显示译文。将 `skins/bubble` 中的文件压缩到 ZIP 根目录并保留 `web/` 目录，命名为 `漫画对话框-v0.2.2.skin.nowsub` 即可导入。
+「漫画对话框」将[歌映的漫画气泡](https://www.utae.cn/asr/bubble.html)作为包内网页，在字幕浮窗内绘制 SVG 气泡和显示译文。OBS 网页源和 Spout2 通过清单顶层的 `"bubble": true` 绘制白底黑边气泡，并采用 `style` 中的黑色字幕。将 `skins/bubble` 中的文件压缩到 ZIP 根目录并保留 `web/` 目录，命名为 `漫画对话框-v0.2.3.skin.nowsub` 即可导入。

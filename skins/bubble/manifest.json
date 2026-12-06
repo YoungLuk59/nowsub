@@ -10,11 +10,20 @@
     "ja": "吹き出し",
     "ko": "만화 말풍선"
   },
-  "version": "0.2.2",
+  "version": "0.2.3",
   "author": {
     "name": "NowSub"
   },
   "link": "https://www.utae.cn/asr/bubble.html",
   "preview": "cover.png",
-  "web": "web/bubble.html"
+  "web": "web/bubble.html",
+  "bubble": true,
+  "style": {
+    "font": "Microsoft YaHei",
+    "outline": 0,
+    "shadow": 0,
+    "blur": 0,
+    "distance": 0,
+    "textColor": "#000000"
+  }
 }
