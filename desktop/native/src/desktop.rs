@@ -1938,6 +1938,7 @@ fn asset(path: &str) -> Option<&'static [u8]> {
         "/caption-controls.mjs" => include_bytes!("../../../web/caption-controls.mjs"),
         "/balanced-lines.mjs" => include_bytes!("../../../web/balanced-lines.mjs"),
         "/settings.mjs" => include_bytes!("../../../web/settings.mjs"),
+        "/ui-appearance.mjs" => include_bytes!("../../../web/ui-appearance.mjs"),
         "/range-wheel.mjs" => include_bytes!("../../../web/range-wheel.mjs"),
         "/settings-design.mjs" => include_bytes!("../../../web/settings-design.mjs"),
         "/settings-design.css" => include_bytes!("../../../web/settings-design.css"),

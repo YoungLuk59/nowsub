@@ -1,7 +1,9 @@
 import { defaultStyle } from './protocol.mjs';
+import { mountUiAppearance } from './ui-appearance.mjs';
 
 // Presentation only: configuration continues through the existing host bindings.
 export function mountSettingsDesign(host) {
+  mountUiAppearance();
   const nav = document.querySelector('.settings-nav');
   const descriptions = {
     general: ['designRecognitionHint', '选择声音来源，调整语言与断句，让字幕跟上说话的节奏。'],
