@@ -26,7 +26,12 @@ test('normal and smart sliders apply the specified steps exactly once and emit i
  for(const prefix of ['', 'smart-']){
   const cases=[['caption-row-gap',3,1,0,100],['caption-outline-width',6.2,1,0,24],
    ['letter-spacing',1.15,.1,.8,1.5],['line-height',1.18,.01,.8,2],['hold',4,.1,.5,30],
-   ['caption-previous-size',80,1,1,150],['caption-current-size',100,1,1,150]];
+   ['caption-previous-size',80,1,1,150],['caption-current-size',100,1,1,150],
+   ['segmentation-chars',14,1,0,120],['segmentation-silence',250,5,50,2500],
+   ['segmentation-limit',30,1,1,60],['segmentation-overlap',100,5,0,500],
+   ['recognition-interim',500,5,0,5000],['recognition-min-speech',200,5,0,2000],
+   ['recognition-vad',.5,.01,.01,.99],['recognition-rms',.012,.001,0,.2],
+   ['background-opacity',80,1,0,100],['text-opacity',90,1,0,100]];
   for(const [id,start,step,min,max]of cases){
    const slider=new Slider(prefix+id,start,min,max);let inputs=0,changes=0;
    slider.addEventListener('input',()=>inputs++);slider.addEventListener('change',()=>changes++);
@@ -56,4 +61,22 @@ test('offset wheels change only signed pixels while percentage drag values remai
   wheel(slider,120);assert.equal(pixels.valueAsNumber,-2);assert.equal(inputs,2);
   pixels.valueAsNumber=32768;wheel(slider,-120);assert.equal(pixels.valueAsNumber,32768);assert.equal(inputs,2);
  }
+});
+
+test('fine millisecond wheels restore the original pointer drag grid',()=>{
+ for(const [id,step]of [['segmentation-silence',25],['segmentation-overlap',10],['recognition-interim',50],['recognition-min-speech',25]]){
+  const slider=new Slider(id,250,0,2500);slider.step=String(step);
+  mountRangeWheel({querySelectorAll:()=>[slider],querySelector:()=>null});
+  wheel(slider,-120);assert.equal(slider.valueAsNumber,255);assert.equal(slider.step,'5');
+  slider.dispatchEvent(new Event('pointerdown'));assert.equal(slider.step,String(step));
+ }
+});
+
+test('interim wheels preserve the backend off-or-at-least-50ms constraint',()=>{
+ const slider=new Slider('recognition-interim',0,0,5000);slider.step='50';
+ mountRangeWheel({querySelectorAll:()=>[slider],querySelector:()=>null});
+ wheel(slider,-120);assert.equal(slider.valueAsNumber,50);
+ wheel(slider,-120);assert.equal(slider.valueAsNumber,55);
+ wheel(slider,120);assert.equal(slider.valueAsNumber,50);
+ wheel(slider,120);assert.equal(slider.valueAsNumber,0);
 });
